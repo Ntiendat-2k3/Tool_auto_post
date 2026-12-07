@@ -10,6 +10,23 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-08-dang-bai-facebook-design.md`. Kế hoạch này giả định Kế hoạch A đã xong, gồm `createApp(deps)`, `parseEnv`, `createDb`, `createBoss`, `http`, `AppShell` và `menuItems`.
 
+## Bổ sung từ review Kế hoạch A (bắt buộc)
+Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi việc thuộc về task được ghi trong ngoặc:
+- **Chặn Host và Origin** (Task 2, trước khi có token): thêm middleware trong `createApp`.
+  - Từ chối request có `Host` khác `127.0.0.1:<PORT>` / `localhost:<PORT>`. Khi dev, cho phép thêm cổng web 5173, hoặc đặt proxy Vite `changeOrigin: true`.
+  - Từ chối request thay đổi dữ liệu (POST/PUT/PATCH/DELETE) nếu có `Origin` mà không cùng origin.
+  - Lý do: API không có đăng nhập. Không chặn thì trang web khác đang mở trong trình duyệt có thể gửi form POST tới API, hoặc dùng DNS rebinding để đọc dữ liệu và đăng bài.
+  - Test: `Host` lạ ⇒ 403. POST có `Origin: https://evil.example` ⇒ 403. Cùng origin ⇒ qua.
+- `drizzle(pool, { schema })` trong `db/client.ts`, và `connectionTimeoutMillis: 5000` cho Pool (Task 3).
+- `createBoss(url, opts?)` nhận thêm tuỳ chọn. Process API chỉ dùng boss để gửi job nên tắt supervise/schedule. API tắt gọn cả boss lẫn pool khi nhận SIGINT/SIGTERM (Task 9).
+- `http()` phía web:
+  - thêm tuỳ chọn `json?: unknown` (tự `JSON.stringify` và tự đặt `content-type`);
+  - response sai schema thì bọc thành `ApiError(status, 'invalid_response')`, không ném ZodError ra ngoài.
+  - Có test cho cả hai (Task 12).
+- Worker (Task 11):
+  - `boss.start()` lỗi (ví dụ DB chưa lên) thì thử lại có backoff, không để chết hẳn;
+  - `boss.stop({ graceful: true, timeout: 10_000 })` phải xong trước mốc hard-exit 15 giây.
+
 ## Global Constraints
 - Múi giờ khung giờ và hiển thị: `Asia/Ho_Chi_Minh`. DB dùng `timestamptz`.
 - Phiên bản Graph API ghim trong một hằng số duy nhất là `GRAPH_VERSION` (`apps/server/src/modules/facebook/graph-version.ts`). Lấy bản ổn định mới nhất lúc làm.
