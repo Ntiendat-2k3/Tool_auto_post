@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'drizzle-kit'
 
-process.loadEnvFile(resolve(import.meta.dirname, '../../.env'))
+// drizzle-kit chạy với cwd = apps/server (import.meta.dirname không có sẵn ở đây).
+const envFile = resolve(process.cwd(), '../../.env')
+if (existsSync(envFile)) process.loadEnvFile(envFile)
 
 export default defineConfig({
   dialect: 'postgresql',
