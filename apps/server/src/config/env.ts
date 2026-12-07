@@ -13,7 +13,9 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
     const details = result.error.issues
       .map((i) => `${i.path.join('.')}: ${i.message}`)
       .join('; ')
-    throw new Error(`Biến môi trường không hợp lệ: ${details}`)
+    throw new Error(
+      `Biến môi trường không hợp lệ: ${details} (sao chép .env.example thành .env ở thư mục gốc)`,
+    )
   }
   return result.data
 }
