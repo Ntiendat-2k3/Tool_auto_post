@@ -1,0 +1,21 @@
+# Bản cài và bản giải nén LoHa (phần mềm bên thứ ba, quá giới hạn 100 MB của GitHub)
+*.exe
+_reference/
+
+# Phụ thuộc và build
+node_modules/
+dist/
+coverage/
+
+# Môi trường
+.env
+.env.*
+!.env.example
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.log
