@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "scripts": {
-    "dev": "pnpm -r --parallel dev",
+    "dev": "concurrently -k -n web,api,worker -c cyan,green,yellow \"pnpm --filter web dev\" \"pnpm --filter server dev\" \"pnpm --filter server worker\"",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "test": "vitest run",
@@ -11,6 +11,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
+    "concurrently": "^10.1.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
