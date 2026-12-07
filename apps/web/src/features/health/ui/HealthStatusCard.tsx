@@ -20,7 +20,7 @@ export function HealthStatusCard({ query }: Props) {
       ) : isPending || !data ? (
         <StatusBadge status="loading" label="Đang kiểm tra..." />
       ) : (
-        <Space direction="vertical">
+        <Space orientation="vertical">
           <StatusBadge
             status={data.api}
             label={`API: ${data.api === 'ok' ? 'OK' : 'Lỗi'}`}
