@@ -1,0 +1,10 @@
+/* antd chỉ áp font cho component của nó; phần tử thường (div, h1, table tự dựng) kế thừa từ body. */
+html,
+body,
+#root {
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
