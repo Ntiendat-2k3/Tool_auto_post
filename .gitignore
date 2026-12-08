@@ -22,3 +22,6 @@ Thumbs.db
 
 # Dữ liệu cục bộ
 data/
+
+# Cache của TanStack Router
+.tanstack/

@@ -9,8 +9,8 @@ export const menuItems = [
   { key: '/', number: '01', text: 'Tổng quan', enabled: true },
   { key: '/compose', number: '02', text: 'Soạn bài', enabled: false },
   { key: '/queue', number: '03', text: 'Hàng đợi', enabled: false },
-  { key: '/pages', number: '04', text: 'Fanpage', enabled: false },
-  { key: '/settings', number: '05', text: 'Cài đặt', enabled: false },
+  { key: '/fanpage', number: '04', text: 'Fanpage', enabled: true },
+  { key: '/cai-dat', number: '05', text: 'Cài đặt', enabled: true },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -99,7 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </>
           )
           return m.enabled ? (
-            <Link key={m.key} to="/" style={style}>
+            <Link key={m.key} to={m.key} style={style}>
               {content}
             </Link>
           ) : (

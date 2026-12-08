@@ -8,6 +8,7 @@ describe('buildTheme', () => {
     expect(t.token?.borderRadius).toBe(8)
     expect(t.token?.fontFamily).toContain('Be Vietnam Pro')
     expect(t.token?.colorBgLayout).toBe('#F3F0E9')
+    expect(t.token?.colorBgElevated).toBe('#FBF9F5')
     expect(t.components?.Button?.borderRadius).toBe(999)
   })
   it('theme tối khác thuật toán và nền', () => {

@@ -15,9 +15,15 @@ export class ApiError extends Error {
 
 export async function http<T = unknown>(
   path: string,
-  init?: RequestInit & { schema?: ZodType<T> },
+  init?: RequestInit & { schema?: ZodType<T>; json?: unknown },
 ): Promise<T> {
-  const { schema, ...rest } = init ?? {}
+  const { schema, json, ...rest } = init ?? {}
+  if (json !== undefined) {
+    const headers = new Headers(rest.headers)
+    headers.set('Content-Type', 'application/json')
+    rest.headers = headers
+    rest.body = JSON.stringify(json)
+  }
   let res: Response
   try {
     res = await fetch(`${env.apiBase}${path}`, rest)
@@ -37,5 +43,14 @@ export async function http<T = unknown>(
       e?.message ?? res.statusText,
     )
   }
-  return schema ? schema.parse(body) : (body as T)
+  if (!schema) return body as T
+  const parsed = schema.safeParse(body)
+  if (!parsed.success) {
+    throw new ApiError(
+      res.status,
+      'invalid_response',
+      'Phản hồi máy chủ không hợp lệ',
+    )
+  }
+  return parsed.data
 }

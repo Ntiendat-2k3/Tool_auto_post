@@ -10,33 +10,53 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CaiDatRouteImport } from './routes/cai-dat'
+import { Route as FanpageRouteImport } from './routes/fanpage'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CaiDatRoute = CaiDatRouteImport.update({
+  id: '/cai-dat',
+  path: '/cai-dat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FanpageRoute = FanpageRouteImport.update({
+  id: '/fanpage',
+  path: '/fanpage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/cai-dat': typeof CaiDatRoute
+  '/fanpage': typeof FanpageRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/cai-dat': typeof CaiDatRoute
+  '/fanpage': typeof FanpageRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/cai-dat': typeof CaiDatRoute
+  '/fanpage': typeof FanpageRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/cai-dat' | '/fanpage'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/cai-dat' | '/fanpage'
+  id: '__root__' | '/' | '/cai-dat' | '/fanpage'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CaiDatRoute: typeof CaiDatRoute
+  FanpageRoute: typeof FanpageRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +68,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cai-dat': {
+      id: '/cai-dat'
+      path: '/cai-dat'
+      fullPath: '/cai-dat'
+      preLoaderRoute: typeof CaiDatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/fanpage': {
+      id: '/fanpage'
+      path: '/fanpage'
+      fullPath: '/fanpage'
+      preLoaderRoute: typeof FanpageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CaiDatRoute: CaiDatRoute,
+  FanpageRoute: FanpageRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

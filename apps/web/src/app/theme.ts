@@ -101,6 +101,7 @@ export function buildTheme(mode: ThemeMode): ThemeConfig {
       colorPrimary: p.accent,
       colorBgLayout: p.bg,
       colorBgContainer: p.panel,
+      colorBgElevated: p.panel,
       colorText: p.text,
       colorTextSecondary: p.muted,
       colorBorder: p.inputBorder,
