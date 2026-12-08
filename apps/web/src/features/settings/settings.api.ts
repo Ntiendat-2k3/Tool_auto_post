@@ -1,5 +1,5 @@
 import {
-  type Settings,
+  type SettingsInput,
   type SettingsResponse,
   settingsResponseSchema,
 } from '@tap/shared'
@@ -9,7 +9,7 @@ export function fetchSettings(): Promise<SettingsResponse> {
   return http('/api/settings', { schema: settingsResponseSchema })
 }
 
-export function saveSettings(input: Settings): Promise<SettingsResponse> {
+export function saveSettings(input: SettingsInput): Promise<SettingsResponse> {
   return http('/api/settings', {
     method: 'PUT',
     json: input,

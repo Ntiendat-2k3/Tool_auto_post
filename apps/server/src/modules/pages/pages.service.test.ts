@@ -119,6 +119,8 @@ describe('pages service', () => {
         pictureUrl: 'http://img/p1',
         status: 'active',
         publishMode: 'tool',
+        groupId: null,
+        rule: null,
       },
     ])
     expect([...rows.keys()]).toEqual(['p1'])

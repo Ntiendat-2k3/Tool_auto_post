@@ -16,6 +16,11 @@ const DEFAULTS = {
   spacingMinMinutes: 3,
   spacingMaxMinutes: 8,
   missedGraceHours: 6,
+  defaultPublishMode: 'tool' as const,
+  missedPolicy: 'shift_next_slot' as const,
+  inboxDir: 'data/inbox',
+  inboxCaptionSource: 'pool_then_filename' as const,
+  cleanupAfterDays: 3,
 }
 
 function num(raw: string | undefined, fallback: number): number {
@@ -34,6 +39,21 @@ export function createSettingsService(deps: {
     return {
       fbAppId: kv.fbAppId ?? DEFAULTS.fbAppId,
       hasAppSecret: Boolean(kv.fbAppSecret),
+      defaultPublishMode:
+        kv.defaultPublishMode === 'facebook' ? 'facebook' : 'tool',
+      missedPolicy:
+        kv.missedPolicy === 'mark_missed' ? 'mark_missed' : 'shift_next_slot',
+      inboxDir: kv.inboxDir ?? DEFAULTS.inboxDir,
+      inboxCaptionSource:
+        kv.inboxCaptionSource === 'filename' ||
+        kv.inboxCaptionSource === 'empty'
+          ? kv.inboxCaptionSource
+          : DEFAULTS.inboxCaptionSource,
+      autoCleanup: kv.autoCleanup === 'true',
+      cleanupAfterDays: num(kv.cleanupAfterDays, DEFAULTS.cleanupAfterDays),
+      ...(kv.telegramChatId ? { telegramChatId: kv.telegramChatId } : {}),
+      telegramDailySummary: kv.telegramDailySummary !== 'false',
+      hasTelegramBot: Boolean(kv.telegramBotToken),
       ...toScheduling(kv),
     }
   }
@@ -60,14 +80,24 @@ export function createSettingsService(deps: {
           parsed.error.issues.map((i) => i.message).join('; '),
         )
       }
-      const { fbAppSecret, ...rest } = parsed.data
+      const { fbAppSecret, telegramBotToken, ...rest } = parsed.data
       const kv: Record<string, string> = {
         fbAppId: rest.fbAppId,
         spacingMinMinutes: String(rest.spacingMinMinutes),
         spacingMaxMinutes: String(rest.spacingMaxMinutes),
         missedGraceHours: String(rest.missedGraceHours),
+        defaultPublishMode: rest.defaultPublishMode,
+        missedPolicy: rest.missedPolicy,
+        inboxDir: rest.inboxDir,
+        inboxCaptionSource: rest.inboxCaptionSource,
+        autoCleanup: String(rest.autoCleanup),
+        cleanupAfterDays: String(rest.cleanupAfterDays),
+        telegramChatId: rest.telegramChatId ?? '',
+        telegramDailySummary: String(rest.telegramDailySummary),
       }
       if (fbAppSecret) kv.fbAppSecret = cipher.encrypt(fbAppSecret)
+      if (telegramBotToken)
+        kv.telegramBotToken = cipher.encrypt(telegramBotToken)
       await repo.setMany(kv)
       return toView(await repo.getAll())
     },
