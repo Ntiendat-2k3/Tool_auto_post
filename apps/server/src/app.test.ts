@@ -52,6 +52,10 @@ const rulesRepoStub = {
 }
 const app = createApp({
   inbox: {} as InboxService,
+  telegram: {
+    settings,
+    client: () => ({ getUpdates: async () => [], send: async () => {} }),
+  },
   health: createHealthService({ pingDb: async () => {} }),
   settings,
   pages: pagesService,

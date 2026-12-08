@@ -6,6 +6,11 @@ import { createContainer } from './container'
 import { ALERTS_CHECK_CRON, alertsCheck } from './jobs/alerts-check'
 import { createBoss } from './jobs/boss'
 import { createConfirmFbPublishedHandler } from './jobs/confirm-fb-published'
+import {
+  createDailyStats,
+  DAILY_SUMMARY_CRON,
+  dailySummary,
+} from './jobs/daily-summary'
 import { startInboxWatcher } from './jobs/inbox-watcher'
 import { createPostDueCommentHandler } from './jobs/post-due-comment'
 import { createPublishTargetHandler } from './jobs/publish-target'
@@ -14,6 +19,7 @@ import {
   ALERTS_CHECK,
   CONFIRM_FB_PUBLISHED,
   type ConfirmJob,
+  DAILY_SUMMARY,
   type DueCommentJob,
   enqueueConfirm,
   enqueueDueComment,
@@ -76,6 +82,7 @@ async function startWithBackoff(): Promise<{
         },
         postComment,
         enqueue,
+        notifyFailed: c.notifier.notifyFailed,
         now,
         rng: Math.random,
         log,
@@ -167,9 +174,25 @@ async function startWithBackoff(): Promise<{
       })
       await started.work(ALERTS_CHECK, async () => {
         try {
-          await alertsCheck({ run: c.alerts.run, log })
+          const created = await alertsCheck({ run: c.alerts.run, log })
+          await c.notifier.notifyAlerts(created)
         } catch (err) {
           console.error('[worker] alerts-check lỗi:', describeError(err))
+        }
+      })
+      await started.schedule(DAILY_SUMMARY, DAILY_SUMMARY_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      const stats = createDailyStats(c.db)
+      await started.work(DAILY_SUMMARY, async () => {
+        try {
+          await dailySummary({
+            stats,
+            notifyDaily: c.notifier.notifyDaily,
+            now,
+          })
+        } catch (err) {
+          console.error('[worker] daily-summary lỗi:', describeError(err))
         }
       })
       const postsService = createPostsService({

@@ -29,6 +29,8 @@ import { createRulesRepository } from './modules/rules/rules.repository'
 import { createRulesService } from './modules/rules/rules.service'
 import { createSettingsRepository } from './modules/settings/settings.repository'
 import { createSettingsService } from './modules/settings/settings.service'
+import { createNotifier } from './modules/telegram/notifier'
+import { createTelegramClient } from './modules/telegram/telegram-client'
 
 /**
  * Dựng phần dùng chung cho API (index.ts) và worker (worker.ts).
@@ -85,7 +87,20 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       }),
     log: (msg) => console.log(`[alerts] ${msg}`),
   })
+  const makeTelegramClient = (token: string) =>
+    createTelegramClient({ fetch, token })
+  const notifier = createNotifier({
+    settings,
+    client: makeTelegramClient,
+    alerts: {
+      raise: createRaiseAlert(alertsRepo),
+      lastSeen: (code) => alertsRepo.lastSeenOpen(code),
+    },
+    log: (msg) => console.log(`[telegram] ${msg}`),
+  })
   return {
+    makeTelegramClient,
+    notifier,
     db,
     pool,
     ping,

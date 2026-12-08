@@ -112,6 +112,21 @@ export function createSettingsService(deps: {
       return { appId: kv.fbAppId, appSecret: cipher.decrypt(kv.fbAppSecret) }
     },
 
+    /** Chỉ dùng trong server (notifier): có token đã giải mã, không bao giờ trả qua HTTP. */
+    async getTelegramConfig(): Promise<{
+      token: string
+      chatId: string
+      dailySummary: boolean
+    } | null> {
+      const kv = await repo.getAll()
+      if (!kv.telegramBotToken || !kv.telegramChatId) return null
+      return {
+        token: cipher.decrypt(kv.telegramBotToken),
+        chatId: kv.telegramChatId,
+        dailySummary: kv.telegramDailySummary !== 'false',
+      }
+    },
+
     async getSchedulingParams(): Promise<SchedulingParams> {
       return toScheduling(await repo.getAll())
     },

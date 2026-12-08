@@ -15,6 +15,9 @@ export function createAlertsService(deps: {
   log?: (msg: string) => void
 }) {
   const now = deps.now ?? (() => new Date())
+  // Lượt chạy đang diễn ra: gọi chồng (cron + bấm tay) dùng chung một lượt,
+  // tránh đóng rồi mở lại cùng cảnh báo và báo "mới" hai lần.
+  let inFlight: Promise<AlertFinding[]> | null = null
   return {
     list(state: AlertState): Promise<AlertDto[]> {
       return deps.repo.list(state)
@@ -25,7 +28,14 @@ export function createAlertsService(deps: {
     },
     /** Chạy kiểm tra ngay; trả về các cảnh báo mới. */
     run(): Promise<AlertFinding[]> {
-      return runChecks(deps.checks(), deps.repo, now(), deps.log)
+      if (!inFlight) {
+        inFlight = runChecks(deps.checks(), deps.repo, now(), deps.log).finally(
+          () => {
+            inFlight = null
+          },
+        )
+      }
+      return inFlight
     },
   }
 }

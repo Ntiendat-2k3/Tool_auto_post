@@ -11,6 +11,9 @@ export const CONFIRM_FB_PUBLISHED = 'confirm-fb-published'
 /** Tự kiểm tra cảnh báo (cron mỗi 10 phút). */
 export const ALERTS_CHECK = 'alerts-check'
 
+/** Tóm tắt hằng ngày gửi Telegram (cron 21:00). */
+export const DAILY_SUMMARY = 'daily-summary'
+
 /** Cao hơn nhiều so với thời gian upload video/reel dài nhất (mặc định pg-boss chỉ 15 phút). */
 export const PUBLISH_EXPIRE_SECONDS = 2 * 60 * 60
 
@@ -20,6 +23,7 @@ const QUEUES = [
   POST_DUE_COMMENT,
   CONFIRM_FB_PUBLISHED,
   ALERTS_CHECK,
+  DAILY_SUMMARY,
 ] as const
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

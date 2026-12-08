@@ -67,6 +67,12 @@ export type PublishTargetDeps = {
     message: string,
   ) => Promise<void>
   enqueue: (targetId: string, at: Date) => Promise<void>
+  /** Báo Telegram khi target failed; không bao giờ ném lỗi. */
+  notifyFailed?: (target: {
+    id: string
+    pageId: string
+    message: string
+  }) => Promise<void>
   now: () => Date
   rng: () => number
   log: (msg: string) => void
@@ -104,6 +110,11 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       errorMessage: patch.message,
     })
     log(`target ${id} (trang ${pageId}) failed: ${patch.code}`)
+    try {
+      await deps.notifyFailed?.({ id, pageId, message: patch.message })
+    } catch (err) {
+      log(`báo Telegram lỗi: ${describeError(err)}`)
+    }
   }
 
   async function buildInput(

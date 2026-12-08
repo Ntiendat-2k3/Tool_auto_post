@@ -24,6 +24,7 @@ import { rulesRoutes } from './modules/rules/rules.routes'
 import type { RulesService } from './modules/rules/rules.service'
 import { settingsRoutes } from './modules/settings/settings.routes'
 import type { SettingsService } from './modules/settings/settings.service'
+import { telegramRoutes } from './modules/telegram/telegram.routes'
 
 export function createApp(deps: {
   health: HealthService
@@ -37,6 +38,7 @@ export function createApp(deps: {
   inbox: InboxService
   targets: TargetsService
   alerts: AlertsService
+  telegram: Parameters<typeof telegramRoutes>[0]
   allowedHosts: string[]
   webDistDir?: string
 }) {
@@ -53,6 +55,7 @@ export function createApp(deps: {
   app.route('/api/posts', postsRoutes(deps.posts))
   app.route('/api/targets', targetsRoutes(deps.targets))
   app.route('/api/alerts', alertsRoutes(deps.alerts))
+  app.route('/api/telegram', telegramRoutes(deps.telegram))
   app.route('/api/dashboard', dashboardRoutes(deps.targets))
   if (deps.webDistDir) serveWeb(app, deps.webDistDir)
   app.notFound((c) =>

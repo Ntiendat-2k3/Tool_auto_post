@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   or,
   sql,
 } from 'drizzle-orm'
@@ -32,7 +33,10 @@ export type AlertsRepository = {
   listUnresolved(
     codes: string[],
   ): Promise<{ id: string; code: string; scope: string }[]>
+  /** Chỉ đóng dòng còn mở và chưa được lượt chạy khác ghi lại (`last_seen` < `now`). */
   resolve(ids: string[], now: Date): Promise<void>
+  /** `last_seen` của cảnh báo đang mở theo mã (null nếu không có). */
+  lastSeenOpen(code: string): Promise<Date | null>
   list(state: AlertState): Promise<AlertDto[]>
   dismiss(id: string): Promise<boolean>
 }
@@ -84,7 +88,23 @@ export function createAlertsRepository(
       await db
         .update(alerts)
         .set({ resolvedAt: now })
-        .where(inArray(alerts.id, ids))
+        .where(
+          and(
+            inArray(alerts.id, ids),
+            isNull(alerts.resolvedAt),
+            lt(alerts.lastSeen, now),
+          ),
+        )
+    },
+
+    async lastSeenOpen(code) {
+      const [row] = await db
+        .select({ lastSeen: alerts.lastSeen })
+        .from(alerts)
+        .where(and(eq(alerts.code, code), isNull(alerts.resolvedAt)))
+        .orderBy(desc(alerts.lastSeen))
+        .limit(1)
+      return row?.lastSeen ?? null
     },
 
     async list(state) {
