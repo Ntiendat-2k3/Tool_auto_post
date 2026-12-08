@@ -15,6 +15,9 @@ export type PublishResult = {
   commentObjectId: string
 }
 
+/** Upload FormData lớn: 60 phút (< 2 giờ hết hạn job pg-boss). */
+export const UPLOAD_TIMEOUT_MS = 60 * 60_000
+
 export type PublishOpts = {
   sleep?: (ms: number) => Promise<void>
   now?: () => number

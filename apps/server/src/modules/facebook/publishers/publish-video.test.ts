@@ -6,6 +6,7 @@ import { GraphError } from '../graph-error'
 import { fakeGraph } from './fake-graph'
 import { PublishError } from './publish-error'
 import { publishVideo } from './publish-video'
+import { UPLOAD_TIMEOUT_MS } from './types'
 
 const p = join(mkdtempSync(join(tmpdir(), 'v-')), 'v.mp4')
 writeFileSync(p, 'vid')
@@ -23,7 +24,10 @@ describe('publishVideo', () => {
     const r = await publishVideo(graph, input)
     expect(calls).toHaveLength(1)
     expect(calls[0]?.path).toBe('/P1/videos')
-    expect(calls[0]?.opts).toEqual({ host: 'graph-video' })
+    expect(calls[0]?.opts).toEqual({
+      host: 'graph-video',
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+    })
     const fd = calls[0]?.body as FormData
     expect(fd.get('description')).toBe('d')
     expect(fd.get('source')).toBeInstanceOf(Blob)

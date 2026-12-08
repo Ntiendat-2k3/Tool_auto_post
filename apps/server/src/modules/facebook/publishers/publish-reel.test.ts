@@ -6,6 +6,7 @@ import { GraphError } from '../graph-error'
 import { fakeGraph } from './fake-graph'
 import { PublishError } from './publish-error'
 import { publishReel } from './publish-reel'
+import { UPLOAD_TIMEOUT_MS } from './types'
 
 const p = join(mkdtempSync(join(tmpdir(), 'r-')), 'r.mp4')
 writeFileSync(p, '12345')
@@ -49,6 +50,7 @@ describe('publishReel', () => {
       'postRaw:https://rupload/V1',
       'post:/P1/video_reels',
     ])
+    expect(calls[1]?.opts).toEqual({ timeoutMs: UPLOAD_TIMEOUT_MS })
     expect(calls[1]?.body).toEqual({
       Authorization: 'OAuth tok',
       offset: '0',

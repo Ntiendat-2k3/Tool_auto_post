@@ -6,6 +6,7 @@ import { GraphError } from '../graph-error'
 import { fakeGraph } from './fake-graph'
 import { PublishError } from './publish-error'
 import { publishPhotos } from './publish-photos'
+import { UPLOAD_TIMEOUT_MS } from './types'
 
 const dir = mkdtempSync(join(tmpdir(), 'ph-'))
 const mk = (n: string) => {
@@ -46,6 +47,26 @@ describe('publishPhotos', () => {
     })
     expect(r.fbPostId).toBe('P1_5')
     expect(r.commentObjectId).toBe('P1_5')
+  })
+
+  it('upload ảnh dùng timeout dài', async () => {
+    const { graph, calls } = fakeGraph((c) =>
+      c.method === 'get'
+        ? { permalink_url: 'u' }
+        : { id: 'ph', post_id: 'P1_7' },
+    )
+    await publishPhotos(graph, { ...base, content: '', media: [mk('a')] })
+    await publishPhotos(graph, {
+      ...base,
+      content: '',
+      media: [mk('a'), mk('b')],
+    })
+    const uploads = calls.filter(
+      (c) => c.method === 'post' && c.path === '/P1/photos',
+    )
+    expect(uploads).toHaveLength(3)
+    for (const u of uploads)
+      expect(u.opts).toEqual({ timeoutMs: UPLOAD_TIMEOUT_MS })
   })
 
   it('lỗi ảnh thứ 2 => prepare', async () => {

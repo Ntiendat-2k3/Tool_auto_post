@@ -3,7 +3,12 @@ import type { GraphClient } from '../graph-client'
 import { GraphError } from '../graph-error'
 import { firstMedia, readBlob, videoPermalink } from './helpers'
 import { inPhase, PublishError } from './publish-error'
-import type { PublishInput, PublishOpts, PublishResult } from './types'
+import {
+  type PublishInput,
+  type PublishOpts,
+  type PublishResult,
+  UPLOAD_TIMEOUT_MS,
+} from './types'
 
 const POLL_INTERVAL_MS = 5_000
 const POLL_MAX_MS = 10 * 60_000
@@ -72,11 +77,16 @@ export async function publishReel(
       { upload_phase: 'start' },
       pageToken,
     )
-    await graph.postRaw(start.upload_url, blob, {
-      Authorization: `OAuth ${pageToken}`,
-      offset: '0',
-      file_size: String(size),
-    })
+    await graph.postRaw(
+      start.upload_url,
+      blob,
+      {
+        Authorization: `OAuth ${pageToken}`,
+        offset: '0',
+        file_size: String(size),
+      },
+      { timeoutMs: UPLOAD_TIMEOUT_MS },
+    )
     return start.video_id
   })
 

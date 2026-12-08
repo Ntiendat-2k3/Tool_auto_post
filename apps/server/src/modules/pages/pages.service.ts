@@ -1,6 +1,7 @@
 import { type PageDto, type SlotDto, slotDto } from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
 import { type GraphClient, GraphError } from '../facebook/graph-client'
+import { scrubToken } from '../facebook/graph-error'
 import type { SettingsService } from '../settings/settings.service'
 import type { PageSlotsRepository } from './page-slots.repository'
 import type { PageRow, PagesRepository } from './pages.repository'
@@ -35,18 +36,9 @@ function toDto(r: PageRow): PageDto {
   }
 }
 
-function redact(msg: string, secrets: string[]): string {
-  let out = msg.replace(
-    /(access_token|client_secret|fb_exchange_token|input_token)=[^&\s"'<>]*/gi,
-    '$1=***',
-  )
-  for (const s of secrets) if (s) out = out.split(s).join('***')
-  return out
-}
-
 function mapGraphError(e: unknown, secrets: string[] = []): never {
   if (e instanceof GraphError) {
-    const msg = redact(e.message, secrets)
+    const msg = scrubToken(e.message, secrets)
     if (e.kind === 'token') throw new HttpError(400, 'invalid_user_token', msg)
     throw new HttpError(502, 'facebook_error', msg)
   }

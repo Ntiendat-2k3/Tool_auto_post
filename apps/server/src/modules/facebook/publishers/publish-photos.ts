@@ -1,7 +1,11 @@
 import type { GraphClient } from '../graph-client'
 import { firstMedia, lookupPermalink, readBlob } from './helpers'
 import { inPhase } from './publish-error'
-import type { PublishInput, PublishResult } from './types'
+import {
+  type PublishInput,
+  type PublishResult,
+  UPLOAD_TIMEOUT_MS,
+} from './types'
 
 export async function publishPhotos(
   graph: GraphClient,
@@ -20,6 +24,7 @@ export async function publishPhotos(
         `/${pageId}/photos`,
         form,
         pageToken,
+        { timeoutMs: UPLOAD_TIMEOUT_MS },
       ),
     )
     fbPostId = r.post_id ?? r.id
@@ -34,6 +39,7 @@ export async function publishPhotos(
           `/${pageId}/photos`,
           form,
           pageToken,
+          { timeoutMs: UPLOAD_TIMEOUT_MS },
         )
         return r.id
       })

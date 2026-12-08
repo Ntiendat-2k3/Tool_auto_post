@@ -11,12 +11,13 @@ export type GraphClient = {
     path: string,
     body: Record<string, string> | FormData,
     token: string,
-    opts?: { host?: 'graph' | 'graph-video' },
+    opts?: { host?: 'graph' | 'graph-video'; timeoutMs?: number },
   ): Promise<T>
   postRaw<T>(
     url: string,
     body: BodyInit,
     headers: Record<string, string>,
+    opts?: { timeoutMs?: number },
   ): Promise<T>
 }
 
@@ -35,12 +36,13 @@ export function createGraphClient(
     url: string,
     init: RequestInit,
     secrets: string[] = [],
+    callTimeoutMs?: number,
   ): Promise<T> {
     let res: Response
     try {
       res = await doFetch(url, {
         ...init,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(callTimeoutMs ?? timeoutMs),
       })
     } catch (e) {
       throw classifyGraphError({ networkError: e, redact: secrets })
@@ -84,7 +86,7 @@ export function createGraphClient(
       const url = `${HOSTS[opts?.host ?? 'graph']}${path}`
       if (body instanceof FormData) {
         body.set('access_token', token)
-        return request(url, { method: 'POST', body }, [token])
+        return request(url, { method: 'POST', body }, [token], opts?.timeoutMs)
       }
       return request(
         url,
@@ -97,10 +99,16 @@ export function createGraphClient(
           }).toString(),
         },
         [token],
+        opts?.timeoutMs,
       )
     },
-    postRaw(url, body, headers) {
-      return request(url, { method: 'POST', body, headers })
+    postRaw(url, body, headers, opts) {
+      return request(
+        url,
+        { method: 'POST', body, headers },
+        [],
+        opts?.timeoutMs,
+      )
     },
   }
 }

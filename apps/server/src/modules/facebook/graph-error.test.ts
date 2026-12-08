@@ -51,9 +51,20 @@ describe('classifyGraphError', () => {
       ).toBe('rate_limit')
     }
   })
-  it('1, 2 => transient (kể cả status 500)', () => {
+  it('HTTP 429 không code => rate_limit', () => {
+    expect(classifyGraphError({ status: 429 }).kind).toBe('rate_limit')
+  })
+  it('HTTP 500 với code lạ => server, code token vẫn là token', () => {
     expect(
       classifyGraphError({ status: 500, body: { error: { code: 1 } } }).kind,
+    ).toBe('server')
+    expect(
+      classifyGraphError({ status: 500, body: { error: { code: 190 } } }).kind,
+    ).toBe('token')
+  })
+  it('1, 2 => transient (status 4xx)', () => {
+    expect(
+      classifyGraphError({ status: 400, body: { error: { code: 1 } } }).kind,
     ).toBe('transient')
     expect(
       classifyGraphError({ status: 400, body: { error: { code: 2 } } }).kind,

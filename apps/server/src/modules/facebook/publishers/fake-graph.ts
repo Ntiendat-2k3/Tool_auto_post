@@ -6,6 +6,7 @@ export type Call = {
   body?: unknown
   token?: string
   opts?: unknown
+  blob?: unknown
 }
 
 /** GraphClient giả: ghi lại lời gọi; handler trả về giá trị hoặc ném lỗi. */
@@ -23,8 +24,8 @@ export function fakeGraph(
       run({ method: 'get', path, body: params, token }),
     post: (path: string, body: unknown, token: string, opts?: unknown) =>
       run({ method: 'post', path, body, token, opts }),
-    postRaw: (url: string, body: unknown, headers: unknown) =>
-      run({ method: 'postRaw', path: url, body: headers, opts: body }),
+    postRaw: (url: string, body: unknown, headers: unknown, opts?: unknown) =>
+      run({ method: 'postRaw', path: url, body: headers, opts, blob: body }),
   } as unknown as GraphClient
   return { graph, calls }
 }

@@ -36,7 +36,10 @@ export class GraphError extends Error {
 
 /** Xoá access_token (và giá trị token đã biết) khỏi chuỗi trước khi đưa vào message. */
 export function scrubToken(s: string, secrets: string[] = []): string {
-  let out = s.replace(/access_token=[^&\s"']*/gi, 'access_token=***')
+  let out = s.replace(
+    /(access_token|client_secret|fb_exchange_token|input_token)=[^&\s"'<>]*/gi,
+    '$1=***',
+  )
   for (const secret of secrets) if (secret) out = out.split(secret).join('***')
   return out
 }
@@ -84,9 +87,16 @@ export function classifyGraphError(input: {
   const extra = { code, subcode, status, fbMessage }
 
   let kind: GraphErrorKind
-  if (code === undefined)
-    kind = status !== undefined && status >= 500 ? 'server' : 'other'
-  else kind = kindForCode(code)
+  if (code === undefined) {
+    if (status === 429) kind = 'rate_limit'
+    else kind = status !== undefined && status >= 500 ? 'server' : 'other'
+  } else {
+    kind = kindForCode(code)
+    if (kind === 'other' || kind === 'transient') {
+      if (status === 429) kind = 'rate_limit'
+      else if (status !== undefined && status >= 500) kind = 'server'
+    }
+  }
 
   const message =
     fbMessage ??
