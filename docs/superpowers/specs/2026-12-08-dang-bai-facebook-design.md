@@ -165,7 +165,11 @@ Menu: **Tổng quan · Soạn bài · Hàng đợi · Fanpage · Cài đặt**. 
   - Phong cách phá cách, không theo kiểu admin dashboard thông thường.
   - Font **Be Vietnam Pro** cho toàn bộ app.
   - Mockup tham chiếu nằm ở artifact thiết kế, xem mục 9.8.
-  - Khi làm, dùng antd `ConfigProvider` với `theme.darkAlgorithm` và token màu lấy từ mockup.
+  - **Có cả theme tối và theme sáng** (người dùng đã quyết). Nút chuyển theme nằm ở cuối menu, lựa chọn lưu vào `localStorage`, mặc định theo cài đặt của hệ điều hành.
+    - Theme sáng dùng nền giấy ấm `#F3F0E9`, không dùng trắng tinh.
+    - Bảng màu của cả hai theme nằm trong mockup.
+  - **Card và khung chỉ bo góc nhẹ** (người dùng đã quyết): card 10px, ô nhập liệu 8px. Nút vẫn bo tròn hẳn (dạng viên thuốc).
+  - Khi làm, dùng antd `ConfigProvider`: `theme.darkAlgorithm` cho theme tối, `theme.defaultAlgorithm` cho theme sáng, token màu lấy từ mockup, `borderRadius` 8 và `borderRadiusLG` 10.
   - Giao diện tự thiết kế, không sao chép bố cục hay asset của LoHa.
 ```
 ┌ Sider ──────┬─ Hàng đợi ───────────────────────────────┐
