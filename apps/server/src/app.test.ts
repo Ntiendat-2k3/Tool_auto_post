@@ -2,6 +2,7 @@ import { healthResponseSchema } from '@tap/shared'
 import { describe, expect, it } from 'vitest'
 import { createApp } from './app'
 import { createHealthService } from './modules/health/health.service'
+import { createMediaService } from './modules/media/media.service'
 import { createPagesService } from './modules/pages/pages.service'
 import { createSettingsService } from './modules/settings/settings.service'
 
@@ -27,6 +28,10 @@ const app = createApp({
     graph: { get: unused, post: unused, postRaw: unused },
     cipher: { encrypt: (s) => s, decrypt: (s) => s },
     settings,
+  }),
+  media: createMediaService({
+    repo: { insert: unused, get: async () => null },
+    mediaDir: 'data/media',
   }),
   allowedHosts: ['127.0.0.1:3000'],
 })

@@ -7,6 +7,8 @@ import { createDb } from './db/client'
 import { createCipher } from './lib/crypto'
 import { createGraphClient } from './modules/facebook/graph-client'
 import { createHealthService } from './modules/health/health.service'
+import { createMediaRepository } from './modules/media/media.repository'
+import { createMediaService } from './modules/media/media.service'
 import { createPageSlotsRepository } from './modules/pages/page-slots.repository'
 import { createPagesRepository } from './modules/pages/pages.repository'
 import { createPagesService } from './modules/pages/pages.service'
@@ -38,6 +40,10 @@ const app = createApp({
     graph: createGraphClient(),
     cipher,
     settings,
+  }),
+  media: createMediaService({
+    repo: createMediaRepository(db),
+    mediaDir: resolve(env.MEDIA_DIR),
   }),
   allowedHosts,
 })
