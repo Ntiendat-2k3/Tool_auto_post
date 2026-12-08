@@ -187,6 +187,13 @@ describe('posts.create', () => {
     )
   })
 
+  it('draft: target lưu trạng thái draft và không enqueue', async () => {
+    const { svc, enqueue, created } = setup()
+    await svc.create({ ...draft, targets }, { draft: true })
+    expect(created[0]?.targets.map((t) => t.status)).toEqual(['draft', 'draft'])
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+
   it('enqueue lỗi sau commit vẫn trả thành công', async () => {
     const { svc, enqueue } = setup()
     enqueue.mockRejectedValue(new Error('boss down'))

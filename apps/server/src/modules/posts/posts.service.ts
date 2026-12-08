@@ -208,8 +208,10 @@ export function createPostsService(deps: {
       return out
     },
 
+    /** `opts.draft`: lưu target ở trạng thái `draft`, không enqueue (thư mục nhập, trang chưa có quy tắc). */
     async create(
       input: CreatePost,
+      opts: { draft?: boolean } = {},
     ): Promise<{ postId: string; targetIds: string[] }> {
       const all = await requireActivePages(input.pageIds)
       const wanted = new Set(input.pageIds)
@@ -243,6 +245,7 @@ export function createPostsService(deps: {
           scheduledAt: at,
           renderedContent: t.renderedContent,
           renderedComment: t.renderedComment,
+          ...(opts.draft ? { status: 'draft' as const } : {}),
         }
       })
 
@@ -264,7 +267,7 @@ export function createPostsService(deps: {
       }
       // Enqueue sau commit; lỗi enqueue không được làm create thất bại (client
       // sẽ tạo lại ⇒ đăng đôi). Sweep của worker enqueue lại target queued đến hạn.
-      for (const t of result.targets) {
+      for (const t of opts.draft ? [] : result.targets) {
         try {
           await enqueue(t.id, t.scheduledAt)
           // Trang chế độ `facebook`: gửi thêm job ngay để kịp đẩy lịch lên Facebook.

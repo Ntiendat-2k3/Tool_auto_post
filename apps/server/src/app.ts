@@ -6,6 +6,8 @@ import { groupsRoutes } from './modules/groups/groups.routes'
 import type { GroupsService } from './modules/groups/groups.service'
 import { healthRoutes } from './modules/health/health.routes'
 import type { HealthService } from './modules/health/health.service'
+import { inboxRoutes } from './modules/inbox/inbox.routes'
+import type { InboxService } from './modules/inbox/inbox.service'
 import { mediaRoutes } from './modules/media/media.routes'
 import type { MediaService } from './modules/media/media.service'
 import { pagesRoutes } from './modules/pages/pages.routes'
@@ -30,6 +32,7 @@ export function createApp(deps: {
   pools: PoolsService
   media: MediaService
   posts: PostsService
+  inbox: InboxService
   targets: TargetsService
   allowedHosts: string[]
   webDistDir?: string
@@ -42,6 +45,7 @@ export function createApp(deps: {
   app.route('/api/groups', groupsRoutes(deps.groups))
   app.route('/api/rules', rulesRoutes(deps.rules))
   app.route('/api/pools', poolsRoutes(deps.pools))
+  app.route('/api/inbox', inboxRoutes(deps.inbox))
   app.route('/api/media', mediaRoutes(deps.media))
   app.route('/api/posts', postsRoutes(deps.posts))
   app.route('/api/targets', targetsRoutes(deps.targets))

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from './app'
 import { createGroupsService } from './modules/groups/groups.service'
 import { createHealthService } from './modules/health/health.service'
+import type { InboxService } from './modules/inbox/inbox.service'
 import { createMediaService } from './modules/media/media.service'
 import { createPagesService } from './modules/pages/pages.service'
 import type { PoolsRepository } from './modules/pools/pools.repository'
@@ -49,6 +50,7 @@ const rulesRepoStub = {
   deleteGlobal: async () => {},
 }
 const app = createApp({
+  inbox: {} as InboxService,
   health: createHealthService({ pingDb: async () => {} }),
   settings,
   pages: pagesService,

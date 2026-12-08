@@ -6,6 +6,7 @@ import { createRaiseAlert } from './modules/alerts/raise-alert'
 import { createGraphClient } from './modules/facebook/graph-client'
 import { createGroupsRepository } from './modules/groups/groups.repository'
 import { createGroupsService } from './modules/groups/groups.service'
+import { createMediaRepository } from './modules/media/media.repository'
 import { createPagesRepository } from './modules/pages/pages.repository'
 import { createPagesService } from './modules/pages/pages.service'
 import { createPoolsRepository } from './modules/pools/pools.repository'
@@ -96,6 +97,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       existingPageIds: async (ids) =>
         (await pagesRepo.getMany(ids)).map((p) => p.id),
     }),
+    mediaRepo: createMediaRepository(db),
     mediaDir: resolve(env.MEDIA_DIR),
   }
 }

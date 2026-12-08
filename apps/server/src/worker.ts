@@ -5,6 +5,7 @@ import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
 import { createConfirmFbPublishedHandler } from './jobs/confirm-fb-published'
+import { startInboxWatcher } from './jobs/inbox-watcher'
 import { createPostDueCommentHandler } from './jobs/post-due-comment'
 import { createPublishTargetHandler } from './jobs/publish-target'
 import { PUSH_FB_SCHEDULE_CRON, pushFbSchedule } from './jobs/push-fb-schedule'
@@ -28,6 +29,8 @@ import {
   publish,
   scheduleOnFb,
 } from './modules/facebook/publishers'
+import { createInboxService } from './modules/inbox/inbox.service'
+import { createPostsService } from './modules/posts/posts.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
@@ -42,6 +45,7 @@ const c = createContainer(env)
 async function startWithBackoff(): Promise<{
   boss: PgBoss
   timer: NodeJS.Timeout
+  inbox: { stop(): Promise<void> }
 }> {
   let delay = 1_000
   for (;;) {
@@ -155,9 +159,34 @@ async function startWithBackoff(): Promise<{
           console.error('[worker] push-fb-schedule lỗi:', describeError(err))
         }
       })
+      const postsService = createPostsService({
+        posts: c.postsRepo,
+        pages: c.pages,
+        rules: c.rulesRepo,
+        pools: c.pools,
+        settings: c.settings,
+        enqueue,
+      })
+      const inbox = startInboxWatcher({
+        service: createInboxService({
+          settings: c.settings,
+          pages: c.pages,
+          groups: c.groups,
+          rules: c.rulesRepo,
+          pools: c.pools,
+          media: c.mediaRepo,
+          posts: {
+            create: postsService.create,
+            busyByPage: c.postsRepo.busyByPage,
+          },
+          mediaDir: c.mediaDir,
+          log,
+        }),
+        log,
+      })
       const timer = setInterval(() => void runSweep(), SWEEP_INTERVAL_MS)
       log('đã sẵn sàng')
-      return { boss: started, timer }
+      return { boss: started, timer, inbox }
     } catch (err) {
       console.error(
         `[worker] khởi động lỗi, thử lại sau ${delay}ms:`,
@@ -170,10 +199,13 @@ async function startWithBackoff(): Promise<{
   }
 }
 
-let current: { boss: PgBoss; timer: NodeJS.Timeout } | undefined
+let current:
+  | { boss: PgBoss; timer: NodeJS.Timeout; inbox: { stop(): Promise<void> } }
+  | undefined
 const shutdown = createShutdown({
   closeServer: async () => {
     if (current) clearInterval(current.timer)
+    await current?.inbox.stop()
   },
   stopBoss: async () => {
     await current?.boss.stop({ graceful: true, timeout: 10_000 })

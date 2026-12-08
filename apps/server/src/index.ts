@@ -14,7 +14,7 @@ import {
 import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
-import { createMediaRepository } from './modules/media/media.repository'
+import { createInboxService } from './modules/inbox/inbox.service'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
 import { createTargetsService } from './modules/posts/targets.service'
@@ -38,7 +38,6 @@ const enqueue = (targetId: string, at: Date) =>
   enqueueTarget(boss, targetId, at)
 
 const {
-  db,
   pool,
   ping,
   settings,
@@ -50,6 +49,7 @@ const {
   postsRepo,
   targetsRepo,
   fbSync,
+  mediaRepo,
   mediaDir,
 } = createContainer(env, {
   enqueue,
@@ -57,7 +57,29 @@ const {
   confirm: (id, at) => enqueueConfirm(boss, id, at),
 })
 
+const postsService = createPostsService({
+  posts: postsRepo,
+  pages,
+  rules: rulesRepo,
+  pools,
+  settings,
+  enqueue,
+})
+
 const app = createApp({
+  inbox: createInboxService({
+    settings,
+    pages,
+    groups,
+    rules: rulesRepo,
+    pools,
+    media: mediaRepo,
+    posts: {
+      create: postsService.create,
+      busyByPage: postsRepo.busyByPage,
+    },
+    mediaDir,
+  }),
   health: createHealthService({ pingDb: ping }),
   settings,
   pages,
@@ -65,17 +87,10 @@ const app = createApp({
   rules,
   pools,
   media: createMediaService({
-    repo: createMediaRepository(db),
+    repo: mediaRepo,
     mediaDir,
   }),
-  posts: createPostsService({
-    posts: postsRepo,
-    pages,
-    rules: rulesRepo,
-    pools,
-    settings,
-    enqueue,
-  }),
+  posts: postsService,
   targets: createTargetsService({
     targets: targetsRepo,
     posts: postsRepo,
