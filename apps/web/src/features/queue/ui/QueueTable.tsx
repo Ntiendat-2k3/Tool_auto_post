@@ -1,0 +1,439 @@
+import { TARGET_STATUSES, type TargetDto, type TargetStatus } from '@tap/shared'
+import { Alert, Input, Modal, message, Select } from 'antd'
+import dayjs from 'dayjs'
+import type { CSSProperties } from 'react'
+import { useState } from 'react'
+import { KIND_LABEL } from '../../../shared/lib/labels'
+import { formatVn, TZ } from '../../../shared/lib/time'
+import { panelStyle, usePalette } from '../../../shared/ui/atoms/design'
+import { TargetStatusBadge } from '../../../shared/ui/molecules/TargetStatusBadge'
+import { usePages } from '../../pages/use-pages'
+import {
+  allowedActions,
+  STATUS_LABEL,
+  type TargetAction,
+} from '../target-actions'
+import { useTargetMutations, useTargets } from '../use-queue'
+import { EditTargetModal } from './EditTargetModal'
+import { RescheduleModal } from './RescheduleModal'
+
+// Trạng thái luôn có nút lọc; các trạng thái còn lại chỉ hiện khi có bài.
+const MAIN_FILTERS: TargetStatus[] = [
+  'queued',
+  'scheduled_on_fb',
+  'published',
+  'failed',
+  'missed',
+]
+const GRID = '120px minmax(0, 1fr) 90px 150px 250px'
+
+function dayLabel(iso: string): string {
+  const d = dayjs(iso).tz(TZ).startOf('day')
+  const diff = d.diff(dayjs().tz(TZ).startOf('day'), 'day')
+  if (diff === 0) return 'Hôm nay'
+  if (diff === -1) return 'Hôm qua'
+  if (diff === 1) return 'Ngày mai'
+  return d.format('DD/MM/YYYY')
+}
+
+const ACTION_LABEL: Record<TargetAction, string> = {
+  edit: 'Sửa',
+  reschedule: 'Đổi giờ',
+  cancel: 'Hủy',
+  retry: 'Thử lại',
+  open: 'Mở bài',
+}
+
+const UNKNOWN_OUTCOME_CODE = 'unknown_outcome'
+
+type Dialog =
+  | { kind: 'edit'; target: TargetDto }
+  | { kind: 'reschedule'; target: TargetDto }
+  | { kind: 'retryAt'; target: TargetDto }
+
+export function QueueTable() {
+  const p = usePalette()
+  const [search, setSearch] = useState('')
+  const [pageId, setPageId] = useState<string | undefined>()
+  const [status, setStatus] = useState<TargetStatus | undefined>()
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const pages = usePages()
+  // Đếm theo danh sách đã tải (lọc trang), lọc trạng thái ở client.
+  const query = useTargets({ pageId })
+  const { cancel, retry, update } = useTargetMutations()
+
+  const all = query.data ?? []
+  const counts = new Map<TargetStatus, number>()
+  for (const t of all) counts.set(t.status, (counts.get(t.status) ?? 0) + 1)
+  const q = search.trim().toLowerCase()
+  const rows = all.filter(
+    (t) =>
+      (!status || t.status === status) &&
+      (!q ||
+        t.renderedContent.toLowerCase().includes(q) ||
+        t.pageName.toLowerCase().includes(q)),
+  )
+
+  const run = async (job: Promise<unknown>, ok: string) => {
+    try {
+      await job
+      message.success(ok)
+      setDialog(null)
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Có lỗi xảy ra')
+    }
+  }
+
+  // Target có thể đã lên trang: hỏi xác nhận trước khi cho đăng lại.
+  const confirmUnknown = (t: TargetDto, go: () => void) => {
+    if (t.errorCode !== UNKNOWN_OUTCOME_CODE) return go()
+    Modal.confirm({
+      title:
+        'Bài này có thể đã lên trang. Hãy kiểm tra trên trang trước khi thử lại. Vẫn thử lại?',
+      okText: 'Vẫn thử lại',
+      cancelText: 'Đóng',
+      okButtonProps: { shape: 'round' },
+      cancelButtonProps: { shape: 'round' },
+      onOk: go,
+    })
+  }
+
+  const act = (t: TargetDto, a: TargetAction) => {
+    if (a === 'edit') setDialog({ kind: 'edit', target: t })
+    else if (a === 'reschedule') setDialog({ kind: 'reschedule', target: t })
+    else if (a === 'retry')
+      confirmUnknown(
+        t,
+        () => void run(retry.mutateAsync({ id: t.id }), 'Đã đưa vào hàng đợi'),
+      )
+    else if (a === 'cancel')
+      Modal.confirm({
+        title: 'Hủy bài này?',
+        okText: 'Hủy bài',
+        cancelText: 'Đóng',
+        okButtonProps: { shape: 'round', danger: true },
+        cancelButtonProps: { shape: 'round' },
+        onOk: () => run(cancel.mutateAsync(t.id), 'Đã hủy bài'),
+      })
+  }
+
+  const filterChip = (
+    key: TargetStatus | undefined,
+    label: string,
+    n: number,
+  ) => {
+    const on = status === key
+    return (
+      <button
+        key={key ?? 'all'}
+        type="button"
+        aria-pressed={on}
+        onClick={() => setStatus(key)}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 8,
+          minHeight: 44,
+          padding: '0 16px',
+          borderRadius: 999,
+          fontFamily: 'inherit',
+          fontSize: 14,
+          fontWeight: 600,
+          cursor: 'pointer',
+          border: `1px solid ${on ? p.text : p.lineStrong}`,
+          background: on ? p.text : 'transparent',
+          color: on ? p.bg : p.text,
+        }}
+      >
+        {label}
+        <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.8 }}>{n}</span>
+      </button>
+    )
+  }
+  const filters = TARGET_STATUSES.filter(
+    (s) => MAIN_FILTERS.includes(s) || (counts.get(s) ?? 0) > 0,
+  )
+
+  const actionBtn = (color: string): CSSProperties => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: 36,
+    padding: '0 12px',
+    borderRadius: 10,
+    border: `1px solid ${p.inputBorder}`,
+    background: 'transparent',
+    color,
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    textDecoration: 'none',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  })
+  const actionColor = (a: TargetAction) =>
+    a === 'cancel' ? p.rose : a === 'retry' ? p.accentText : p.text
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 12,
+          alignItems: 'center',
+        }}
+      >
+        <fieldset
+          aria-label="Lọc theo trạng thái"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            margin: 0,
+            padding: 0,
+            border: 0,
+          }}
+        >
+          {filterChip(undefined, 'Tất cả', all.length)}
+          {filters.map((s) =>
+            filterChip(s, STATUS_LABEL[s], counts.get(s) ?? 0),
+          )}
+        </fieldset>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginLeft: 'auto',
+          }}
+        >
+          <Input
+            allowClear
+            aria-label="Tìm bài"
+            placeholder="Tìm nội dung, tên trang…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            size="large"
+            style={{ width: 240 }}
+          />
+          <Select
+            allowClear
+            placeholder="Mọi trang"
+            aria-label="Lọc theo trang"
+            size="large"
+            style={{ width: 200 }}
+            value={pageId}
+            onChange={(v) => setPageId(v)}
+            options={(pages.data ?? []).map((x) => ({
+              value: x.id,
+              label: x.name,
+            }))}
+          />
+        </div>
+      </div>
+      {query.isError && (
+        <Alert type="error" showIcon message={query.error.message} />
+      )}
+      <section
+        aria-label="Danh sách bài"
+        style={{ ...panelStyle(p, 0), overflowX: 'auto' }}
+      >
+        <div
+          style={{
+            minWidth: 900,
+            boxSizing: 'border-box',
+            padding: '8px 28px 16px',
+          }}
+        >
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: GRID,
+              gap: 16,
+              padding: '16px 0',
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: '.1em',
+              textTransform: 'uppercase',
+              color: p.dim,
+            }}
+          >
+            <span>Lịch</span>
+            <span>Bài · trang</span>
+            <span>Loại</span>
+            <span>Trạng thái</span>
+            <span style={{ textAlign: 'right' }}>Thao tác</span>
+          </div>
+          {query.data && rows.length === 0 && (
+            <p
+              style={{
+                margin: 0,
+                padding: '32px 0',
+                textAlign: 'center',
+                color: p.muted,
+                fontSize: 15,
+                borderTop: `1px solid ${p.rowLine}`,
+              }}
+            >
+              Không có bài nào ở trạng thái này.
+            </p>
+          )}
+          {rows.map((t) => {
+            const actions = allowedActions(t.status)
+            return (
+              <div
+                key={t.id}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: GRID,
+                  gap: 16,
+                  alignItems: 'center',
+                  padding: '16px 0',
+                  borderTop: `1px solid ${p.rowLine}`,
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      fontSize: 20,
+                      fontWeight: 700,
+                      letterSpacing: '-0.02em',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {formatVn(t.scheduledAt, 'HH:mm')}
+                  </div>
+                  <div style={{ fontSize: 12, color: p.muted, marginTop: 2 }}>
+                    {dayLabel(t.scheduledAt)}
+                  </div>
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    title={t.renderedContent}
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {t.renderedContent.split('\n').find((l) => l.trim()) ||
+                      '(không có nội dung)'}
+                  </div>
+                  <div style={{ fontSize: 13, color: p.muted, marginTop: 3 }}>
+                    {t.pageName}
+                  </div>
+                  {t.errorMessage && (
+                    <div style={{ fontSize: 13, color: p.rose, marginTop: 6 }}>
+                      {t.errorMessage}
+                    </div>
+                  )}
+                  {t.commentWarning && (
+                    <div style={{ fontSize: 13, color: p.amber, marginTop: 6 }}>
+                      {t.commentWarning}
+                    </div>
+                  )}
+                </div>
+                <span style={{ fontSize: 14, color: p.text2 }}>
+                  {KIND_LABEL[t.kind]}
+                </span>
+                <span style={{ justifySelf: 'start' }}>
+                  <TargetStatusBadge
+                    status={t.status}
+                    label={STATUS_LABEL[t.status]}
+                  />
+                </span>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  {actions.map((a) => {
+                    if (a === 'open') {
+                      return t.permalink ? (
+                        <a
+                          key={a}
+                          href={t.permalink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={actionBtn(p.text)}
+                        >
+                          {ACTION_LABEL[a]}
+                        </a>
+                      ) : null
+                    }
+                    return (
+                      <button
+                        key={a}
+                        type="button"
+                        onClick={() => act(t, a)}
+                        style={actionBtn(actionColor(a))}
+                      >
+                        {ACTION_LABEL[a]}
+                      </button>
+                    )
+                  })}
+                  {actions.includes('retry') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        confirmUnknown(t, () =>
+                          setDialog({ kind: 'retryAt', target: t }),
+                        )
+                      }
+                      style={actionBtn(p.text)}
+                    >
+                      Thử lại lúc...
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+      {dialog?.kind === 'edit' && (
+        <EditTargetModal
+          key={dialog.target.id}
+          target={dialog.target}
+          busy={update.isPending}
+          onClose={() => setDialog(null)}
+          onSave={(body) =>
+            void run(
+              update.mutateAsync({ id: dialog.target.id, body }),
+              'Đã lưu bài',
+            )
+          }
+        />
+      )}
+      {dialog && dialog.kind !== 'edit' && (
+        <RescheduleModal
+          key={`${dialog.kind}-${dialog.target.id}`}
+          open
+          title={dialog.kind === 'retryAt' ? 'Thử lại lúc' : 'Đổi giờ đăng'}
+          initialIso={dialog.target.scheduledAt}
+          busy={update.isPending || retry.isPending}
+          onClose={() => setDialog(null)}
+          onSubmit={(iso) =>
+            void (dialog.kind === 'retryAt'
+              ? run(
+                  retry.mutateAsync({ id: dialog.target.id, at: iso }),
+                  'Đã hẹn thử lại',
+                )
+              : run(
+                  update.mutateAsync({
+                    id: dialog.target.id,
+                    body: { scheduledAt: iso },
+                  }),
+                  'Đã đổi giờ đăng',
+                ))
+          }
+        />
+      )}
+    </div>
+  )
+}

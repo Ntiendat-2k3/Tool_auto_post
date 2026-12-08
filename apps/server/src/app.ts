@@ -1,11 +1,40 @@
 import { Hono } from 'hono'
+import { hostGuard } from './lib/host-guard'
 import { errorHandler } from './lib/http-error'
+import { serveWeb } from './lib/serve-web'
 import { healthRoutes } from './modules/health/health.routes'
 import type { HealthService } from './modules/health/health.service'
+import { mediaRoutes } from './modules/media/media.routes'
+import type { MediaService } from './modules/media/media.service'
+import { pagesRoutes } from './modules/pages/pages.routes'
+import type { PagesService } from './modules/pages/pages.service'
+import { postsRoutes } from './modules/posts/posts.routes'
+import type { PostsService } from './modules/posts/posts.service'
+import { dashboardRoutes, targetsRoutes } from './modules/posts/targets.routes'
+import type { TargetsService } from './modules/posts/targets.service'
+import { settingsRoutes } from './modules/settings/settings.routes'
+import type { SettingsService } from './modules/settings/settings.service'
 
-export function createApp(deps: { health: HealthService }) {
+export function createApp(deps: {
+  health: HealthService
+  settings: SettingsService
+  pages: PagesService
+  media: MediaService
+  posts: PostsService
+  targets: TargetsService
+  allowedHosts: string[]
+  webDistDir?: string
+}) {
   const app = new Hono()
+  app.use('*', hostGuard({ allowedHosts: deps.allowedHosts }))
   app.route('/api/health', healthRoutes(deps.health))
+  app.route('/api/settings', settingsRoutes(deps.settings))
+  app.route('/api/pages', pagesRoutes(deps.pages))
+  app.route('/api/media', mediaRoutes(deps.media))
+  app.route('/api/posts', postsRoutes(deps.posts))
+  app.route('/api/targets', targetsRoutes(deps.targets))
+  app.route('/api/dashboard', dashboardRoutes(deps.targets))
+  if (deps.webDistDir) serveWeb(app, deps.webDistDir)
   app.notFound((c) =>
     c.json({ error: { code: 'not_found', message: 'Không tìm thấy' } }, 404),
   )

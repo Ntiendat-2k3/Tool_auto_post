@@ -3,16 +3,77 @@ import { resolve } from 'node:path'
 import { serve } from '@hono/node-server'
 import { createApp } from './app'
 import { parseEnv } from './config/env'
-import { createDb } from './db/client'
+import { createContainer } from './container'
+import { createBoss } from './jobs/boss'
+import { enqueueTarget, ensureQueues } from './jobs/queues'
+import { describeError } from './lib/describe-error'
+import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
+import { createMediaRepository } from './modules/media/media.repository'
+import { createMediaService } from './modules/media/media.service'
+import { createPostsService } from './modules/posts/posts.service'
+import { createTargetsRepository } from './modules/posts/targets.repository'
+import { createTargetsService } from './modules/posts/targets.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
 const env = parseEnv(process.env)
 
-const { ping } = createDb(env.DATABASE_URL)
-const app = createApp({ health: createHealthService({ pingDb: ping }) })
+const { db, pool, ping, settings, pages, postsRepo, mediaDir } =
+  createContainer(env)
+const allowedHosts = [
+  `127.0.0.1:${env.PORT}`,
+  `localhost:${env.PORT}`,
+  '127.0.0.1:5173',
+  'localhost:5173',
+]
+// API chỉ gửi job: tắt giám sát/lịch của pg-boss (worker lo phần đó).
+const boss = createBoss(env.DATABASE_URL, { supervise: false, schedule: false })
+boss.on('error', (err) => console.error('[boss]', describeError(err)))
+await boss.start()
+await ensureQueues(boss)
+const enqueue = (targetId: string, at: Date) =>
+  enqueueTarget(boss, targetId, at)
 
-serve({ fetch: app.fetch, port: env.PORT, hostname: '127.0.0.1' }, (info) => {
-  console.log(`API lắng nghe tại http://127.0.0.1:${info.port}`)
+const app = createApp({
+  health: createHealthService({ pingDb: ping }),
+  settings,
+  pages,
+  media: createMediaService({
+    repo: createMediaRepository(db),
+    mediaDir,
+  }),
+  posts: createPostsService({ posts: postsRepo, pages, settings, enqueue }),
+  targets: createTargetsService({
+    targets: createTargetsRepository(db),
+    posts: postsRepo,
+    pages,
+    enqueue,
+  }),
+  allowedHosts,
+  webDistDir: resolve(import.meta.dirname, '../../web/dist'),
 })
+
+const server = serve(
+  { fetch: app.fetch, port: env.PORT, hostname: '127.0.0.1' },
+  (info) => {
+    console.log(`API lắng nghe tại http://127.0.0.1:${info.port}`)
+  },
+)
+
+const shutdown = createShutdown({
+  closeServer: () =>
+    new Promise<void>((res, rej) => {
+      server.close((err) => (err ? rej(err) : res()))
+      if ('closeIdleConnections' in server) server.closeIdleConnections()
+    }),
+  stopBoss: () => boss.stop({ graceful: true, timeout: 10_000 }),
+  endPool: () => pool.end(),
+})
+const onSignal = () => {
+  // Chốt chặn: nếu tắt êm quá 15 giây thì thoát cứng.
+  setTimeout(() => process.exit(1), 15_000).unref()
+  void shutdown().then((code) => process.exit(code))
+}
+process.on('SIGINT', onSignal)
+process.on('SIGTERM', onSignal)

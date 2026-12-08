@@ -1,0 +1,46 @@
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Alert, message } from 'antd'
+import {
+  createPost,
+  previewPost,
+  uploadMedia,
+} from '../features/composer/composer.api'
+import { ComposerForm } from '../features/composer/ui/ComposerForm'
+import { usePages } from '../features/pages/use-pages'
+import { Accent, PageHeader } from '../shared/ui/atoms/design'
+
+export const Route = createFileRoute('/soan-bai')({
+  component: ComposePage,
+})
+
+function ComposePage() {
+  const pages = usePages()
+  const navigate = useNavigate()
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
+      <PageHeader
+        size={52}
+        eyebrow="Soạn bài mới"
+        title={
+          <>
+            Một bài, <Accent>nhiều trang</Accent>, mỗi trang một giọng.
+          </>
+        }
+      />
+      {pages.isError && (
+        <Alert type="error" showIcon message="Không tải được danh sách trang" />
+      )}
+      <ComposerForm
+        pages={pages.data ?? []}
+        onUpload={uploadMedia}
+        onPreview={previewPost}
+        onConfirm={async (body) => {
+          await createPost(body)
+          message.success('Đã tạo bài đăng')
+          await navigate({ to: '/hang-doi' })
+        }}
+      />
+    </div>
+  )
+}

@@ -5,9 +5,13 @@
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "dev": "concurrently -k -n web,api,worker -c cyan,green,yellow \"pnpm --filter web dev\" \"pnpm --filter server dev\" \"pnpm --filter server worker\"",
+    "start": "pnpm --filter web build && concurrently -k -n api,worker \"pnpm --filter server start:api\" \"pnpm --filter server start:worker\"",
+    "autostart:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart-install.ps1",
+    "autostart:remove": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart-remove.ps1",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "test": "vitest run",
+    "setup": "node scripts/setup-env.mjs",
     "db:up": "docker compose up -d db"
   },
   "devDependencies": {

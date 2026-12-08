@@ -1,0 +1,237 @@
+import type { PageDto } from '@tap/shared'
+import { describe, expect, it, vi } from 'vitest'
+import { HttpError } from '../../lib/http-error'
+import type { PostsRepository } from './posts.repository'
+import { createPostsService } from './posts.service'
+
+const NOW = new Date('2026-12-08T10:00:00Z')
+
+const page = (id: string, status: PageDto['status'] = 'active'): PageDto => ({
+  id,
+  name: `Trang ${id}`,
+  pictureUrl: null,
+  status,
+  publishMode: 'tool',
+})
+
+function setup(
+  opts: {
+    pages?: PageDto[]
+    slots?: Record<string, { timeOfDay: string; weekdays: number[] }[]>
+    media?: { id: string; kind: 'image' | 'video'; postId: string | null }[]
+  } = {},
+) {
+  const pages = opts.pages ?? [page('p1'), page('p2')]
+  const created: Parameters<PostsRepository['createWithTargets']>[0][] = []
+  const posts: PostsRepository = {
+    getMedia: async (ids) =>
+      (opts.media ?? []).filter((m) => ids.includes(m.id)),
+    busyByPage: async () => ({}),
+    createWithTargets: async (input) => {
+      created.push(input)
+      return {
+        postId: 'post1',
+        targets: input.targets.map((t, i) => ({
+          id: `t${i + 1}`,
+          pageId: t.pageId,
+          scheduledAt: t.scheduledAt,
+        })),
+      }
+    },
+  }
+  const enqueue = vi.fn(async (_id: string, _at: Date) => {})
+  const svc = createPostsService({
+    posts,
+    pages: {
+      list: async () => pages,
+      getSlots: async (id: string) => opts.slots?.[id] ?? [],
+    },
+    settings: {
+      getSchedulingParams: async () => ({
+        spacingMinMinutes: 10,
+        spacingMaxMinutes: 10,
+        missedGraceHours: 6,
+      }),
+    },
+    enqueue,
+    now: () => NOW,
+    rng: () => 0,
+  })
+  return { svc, enqueue, created }
+}
+
+const draft = {
+  kind: 'text' as const,
+  content: '{A|B}',
+  mediaIds: [] as string[],
+  pageIds: ['p1', 'p2'],
+  schedule: { mode: 'now' as const },
+}
+
+async function status(p: Promise<unknown>) {
+  try {
+    await p
+  } catch (e) {
+    if (e instanceof HttpError) return { status: e.status, message: e.message }
+    throw e
+  }
+  return null
+}
+
+describe('posts.preview', () => {
+  it('2 trang: chọn biến thể và giãn cách đúng', async () => {
+    const { svc } = setup()
+    const out = await svc.preview(draft)
+    expect(out).toEqual([
+      {
+        pageId: 'p1',
+        scheduledAt: '2026-12-08T10:00:00.000Z',
+        renderedContent: 'A',
+        renderedComment: null,
+      },
+      {
+        pageId: 'p2',
+        scheduledAt: '2026-12-08T10:10:00.000Z',
+        renderedContent: 'A',
+        renderedComment: null,
+      },
+    ])
+  })
+
+  it('trang token_invalid thì 400', async () => {
+    const { svc } = setup({ pages: [page('p1'), page('p2', 'token_invalid')] })
+    expect(await status(svc.preview(draft))).toMatchObject({ status: 400 })
+  })
+
+  it('slots mà trang không có khung giờ thì 400 và nêu tên trang', async () => {
+    const { svc } = setup()
+    const r = await status(
+      svc.preview({ ...draft, schedule: { mode: 'slots' } }),
+    )
+    expect(r?.status).toBe(400)
+    expect(r?.message).toContain('Trang p1')
+  })
+
+  it('nội dung sau render quá dài thì 400', async () => {
+    const { svc } = setup()
+    const r = await status(
+      svc.preview({ ...draft, content: 'a'.repeat(63207) }),
+    )
+    expect(r?.status).toBe(400)
+  })
+})
+
+describe('posts.preview bình luận', () => {
+  it('firstComment sau render quá dài thì 400', async () => {
+    const { svc } = setup()
+    const r = await status(
+      svc.preview({ ...draft, firstComment: 'a'.repeat(63207) }),
+    )
+    expect(r?.status).toBe(400)
+  })
+})
+
+describe('posts.create', () => {
+  const t1 = {
+    pageId: 'p1',
+    scheduledAt: '2026-12-08T11:00:00.000Z',
+    renderedContent: 'A',
+    renderedComment: null,
+  }
+  const t2 = {
+    pageId: 'p2',
+    scheduledAt: '2026-12-08T11:10:00.000Z',
+    renderedContent: 'B',
+    renderedComment: null,
+  }
+  const targets = [t1, t2]
+
+  it('enqueue một lần cho mỗi target với đúng scheduledAt', async () => {
+    const { svc, enqueue, created } = setup()
+    const out = await svc.create({ ...draft, targets })
+    expect(out).toEqual({ postId: 'post1', targetIds: ['t1', 't2'] })
+    expect(enqueue).toHaveBeenCalledTimes(2)
+    expect(enqueue).toHaveBeenNthCalledWith(1, 't1', new Date(t1.scheduledAt))
+    expect(enqueue).toHaveBeenNthCalledWith(2, 't2', new Date(t2.scheduledAt))
+    expect(created[0]?.targets[0]?.scheduledAt).toEqual(
+      new Date(t1.scheduledAt),
+    )
+  })
+
+  it('enqueue lỗi sau commit vẫn trả thành công', async () => {
+    const { svc, enqueue } = setup()
+    enqueue.mockRejectedValue(new Error('boss down'))
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const out = await svc.create({ ...draft, targets })
+    expect(out).toEqual({ postId: 'post1', targetIds: ['t1', 't2'] })
+    expect(enqueue).toHaveBeenCalledTimes(2)
+    errSpy.mockRestore()
+  })
+
+  it('giờ quá khứ trong 5 phút thì kẹp về now, quá 5 phút thì 400', async () => {
+    const { svc, enqueue } = setup()
+    const near = { ...t1, scheduledAt: '2026-12-08T09:57:00.000Z' }
+    await svc.create({ ...draft, pageIds: ['p1'], targets: [near] })
+    expect(enqueue).toHaveBeenCalledWith('t1', NOW)
+    const far = { ...t1, scheduledAt: '2026-12-08T09:50:00.000Z' }
+    expect(
+      await status(svc.create({ ...draft, pageIds: ['p1'], targets: [far] })),
+    ).toMatchObject({ status: 400 })
+  })
+
+  it('nội dung target quá dài thì 400', async () => {
+    const { svc } = setup()
+    const t = { ...t1, renderedContent: 'a'.repeat(63207) }
+    expect(
+      await status(svc.create({ ...draft, pageIds: ['p1'], targets: [t] })),
+    ).toMatchObject({ status: 400 })
+  })
+
+  it('target thiếu trang hoặc trang lặp thì 400', async () => {
+    const { svc } = setup()
+    expect(await status(svc.create({ ...draft, targets: [t1] }))).toMatchObject(
+      { status: 400 },
+    )
+    expect(
+      await status(svc.create({ ...draft, targets: [t1, t1] })),
+    ).toMatchObject({ status: 400 })
+  })
+
+  it('bài text/link kèm media thì 400', async () => {
+    const m = setup({ media: [{ id: 'm1', kind: 'image', postId: null }] })
+    for (const kind of ['text', 'link'] as const) {
+      expect(
+        await status(
+          m.svc.create({
+            ...draft,
+            kind,
+            linkUrl: 'https://x.vn',
+            pageIds: ['p1'],
+            mediaIds: ['m1'],
+            targets: [t1],
+          }),
+        ),
+      ).toMatchObject({ status: 400 })
+    }
+  })
+
+  it('media sai loại hoặc đã gắn bài khác thì 400', async () => {
+    const photos = { ...draft, kind: 'photos' as const, pageIds: ['p1'] }
+    const one = [t1]
+    const a = setup({ media: [{ id: 'm1', kind: 'video', postId: null }] })
+    expect(
+      await status(a.svc.create({ ...photos, mediaIds: ['m1'], targets: one })),
+    ).toMatchObject({ status: 400 })
+    const b = setup({ media: [{ id: 'm1', kind: 'image', postId: 'x' }] })
+    expect(
+      await status(b.svc.create({ ...photos, mediaIds: ['m1'], targets: one })),
+    ).toMatchObject({ status: 400 })
+    const c = setup()
+    expect(
+      await status(c.svc.create({ ...photos, mediaIds: ['m1'], targets: one })),
+    ).toMatchObject({ status: 400 })
+    const ok = setup({ media: [{ id: 'm1', kind: 'image', postId: null }] })
+    await ok.svc.create({ ...photos, mediaIds: ['m1'], targets: one })
+    expect(ok.created[0]?.mediaIds).toEqual(['m1'])
+  })
+})

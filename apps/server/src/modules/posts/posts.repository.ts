@@ -1,0 +1,133 @@
+import { and, eq, inArray, isNull } from 'drizzle-orm'
+import type { createDb } from '../../db/client'
+import { media, posts, postTargets } from '../../db/schema'
+import { HttpError } from '../../lib/http-error'
+
+export type MediaInfo = {
+  id: string
+  kind: 'image' | 'video'
+  postId: string | null
+}
+
+export type NewPost = {
+  kind: 'text' | 'link' | 'photos' | 'video' | 'reel'
+  content: string
+  linkUrl: string | null
+  firstComment: string | null
+}
+
+export type NewTarget = {
+  pageId: string
+  scheduledAt: Date
+  renderedContent: string
+  renderedComment: string | null
+}
+
+export type PostsRepository = {
+  getMedia(ids: string[]): Promise<MediaInfo[]>
+  /** scheduledAt của các target queued/publishing, theo trang. */
+  busyByPage(pageIds: string[]): Promise<Record<string, Date[]>>
+  /** Một transaction: insert post, gắn media theo thứ tự, insert targets. */
+  createWithTargets(input: {
+    post: NewPost
+    mediaIds: string[]
+    targets: NewTarget[]
+  }): Promise<{
+    postId: string
+    targets: { id: string; pageId: string; scheduledAt: Date }[]
+  }>
+}
+
+export type PostContent = { content: string; firstComment: string | null }
+
+export type PostLookup = {
+  get(id: string): Promise<PostContent | null>
+}
+
+export function createPostsRepository(
+  db: ReturnType<typeof createDb>['db'],
+): PostsRepository & PostLookup {
+  return {
+    async getMedia(ids) {
+      if (ids.length === 0) return []
+      return db
+        .select({ id: media.id, kind: media.kind, postId: media.postId })
+        .from(media)
+        .where(inArray(media.id, ids))
+    },
+
+    async busyByPage(pageIds) {
+      const out: Record<string, Date[]> = {}
+      if (pageIds.length === 0) return out
+      const rows = await db
+        .select({ pageId: postTargets.pageId, at: postTargets.scheduledAt })
+        .from(postTargets)
+        .where(
+          and(
+            inArray(postTargets.pageId, pageIds),
+            inArray(postTargets.status, ['queued', 'publishing']),
+          ),
+        )
+      for (const r of rows) {
+        const list = out[r.pageId] ?? []
+        list.push(r.at)
+        out[r.pageId] = list
+      }
+      return out
+    },
+
+    async createWithTargets({ post, mediaIds, targets }) {
+      return db.transaction(async (tx) => {
+        const [p] = await tx
+          .insert(posts)
+          .values(post)
+          .returning({ id: posts.id })
+        if (!p) throw new Error('Không lưu được bài')
+        for (const [i, id] of mediaIds.entries()) {
+          const linked = await tx
+            .update(media)
+            .set({ postId: p.id, order: i })
+            .where(and(eq(media.id, id), isNull(media.postId)))
+            .returning({ id: media.id })
+          if (linked.length !== 1) {
+            throw new HttpError(
+              400,
+              'invalid_input',
+              'Media đã được dùng cho bài khác',
+            )
+          }
+        }
+        const rows = await tx
+          .insert(postTargets)
+          .values(
+            targets.map((t) => ({
+              postId: p.id,
+              pageId: t.pageId,
+              scheduledAt: t.scheduledAt,
+              originalScheduledAt: t.scheduledAt,
+              renderedContent: t.renderedContent,
+              renderedComment: t.renderedComment,
+              status: 'queued' as const,
+            })),
+          )
+          .returning({
+            id: postTargets.id,
+            pageId: postTargets.pageId,
+            scheduledAt: postTargets.scheduledAt,
+          })
+        return { postId: p.id, targets: rows }
+      })
+    },
+
+    async get(id) {
+      if (!UUID.test(id)) return null
+      const rows = await db
+        .select({ content: posts.content, firstComment: posts.firstComment })
+        .from(posts)
+        .where(eq(posts.id, id))
+      return rows[0] ?? null
+    },
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

@@ -1,0 +1,376 @@
+import type { PostKind, TargetStatus } from '@tap/shared'
+import { describe, expect, it, vi } from 'vitest'
+import { GraphError } from '../modules/facebook/graph-client'
+import { PublishError } from '../modules/facebook/publishers'
+import type {
+  PublishPatch,
+  PublishRepository,
+  PublishTarget,
+} from '../modules/posts/publish.repository'
+import { createPublishTargetHandler } from './publish-target'
+
+const NOW = new Date('2026-12-08T10:00:00Z')
+const min = (n: number) => new Date(NOW.getTime() + n * 60_000)
+
+type Row = PublishTarget & PublishPatch
+
+function setup(
+  over: Partial<Row> = {},
+  opts: {
+    pageStatus?: 'active' | 'disabled' | 'token_invalid'
+    last?: Date | null
+    publish?: () => Promise<unknown>
+    postComment?: () => Promise<void>
+    check?: () => Promise<unknown>
+  } = {},
+) {
+  const row: Row = {
+    id: 't1',
+    postId: 'post1',
+    pageId: 'p1',
+    kind: 'text' as PostKind,
+    linkUrl: null,
+    scheduledAt: new Date(NOW),
+    originalScheduledAt: new Date(NOW),
+    status: 'queued' as TargetStatus,
+    attempts: 0,
+    renderedContent: 'xin chào',
+    renderedComment: null,
+    ...over,
+  }
+  const targets: PublishRepository = {
+    getTarget: async () => ({ ...row }),
+    mediaOf: async () => [{ path: 'a/x.jpg', mime: 'image/jpeg' }],
+    lastPublishedAt: async () => opts.last ?? null,
+    update: async (_id, statuses, patch, o) => {
+      if (!statuses.includes(row.status)) return false
+      if (o?.scheduledAtLte && row.scheduledAt > o.scheduledAtLte) return false
+      Object.assign(row, patch)
+      return true
+    },
+    failStuck: async () => 0,
+    dueQueued: async () => [],
+  }
+  const graph = { get: vi.fn(), post: vi.fn() } as never
+  const publish = vi.fn(
+    opts.publish ??
+      (async () => ({
+        fbPostId: '1_2',
+        permalink: 'https://fb/1_2',
+        commentObjectId: '1_2',
+      })),
+  )
+  const postComment = vi.fn(opts.postComment ?? (async () => {}))
+  const check = vi.fn(opts.check ?? (async () => ({})))
+  const enqueue = vi.fn(async () => {})
+  const getPageToken = vi.fn(async () => 'tok')
+  const inFlight = new Set<string>()
+  const handler = createPublishTargetHandler({
+    targets,
+    pages: {
+      getStatus: async () => opts.pageStatus ?? 'active',
+      getPageToken,
+      check,
+    },
+    settings: {
+      getSchedulingParams: async () => ({
+        spacingMinMinutes: 3,
+        spacingMaxMinutes: 8,
+        missedGraceHours: 6,
+      }),
+    },
+    graph,
+    publish: publish as never,
+    postComment,
+    enqueue,
+    now: () => new Date(NOW),
+    rng: () => 0.5,
+    log: () => {},
+    inFlight,
+    resolveMediaPath: (p) => `/media/${p}`,
+  })
+  return {
+    row,
+    inFlight,
+    targets,
+    handler,
+    publish,
+    postComment,
+    check,
+    enqueue,
+    getPageToken,
+  }
+}
+
+const pubErr =
+  (
+    phase: 'prepare' | 'final',
+    kind: ConstructorParameters<typeof GraphError>[0],
+    extra: ConstructorParameters<typeof GraphError>[2] = {},
+  ) =>
+  () =>
+    Promise.reject(new PublishError(phase, new GraphError(kind, 'boom', extra)))
+
+describe('publish-target handler', () => {
+  it('thành công kèm comment', async () => {
+    const s = setup({ renderedComment: 'bình luận' })
+    await s.handler('t1')
+    expect(s.row.status).toBe('published')
+    expect(s.row.fbPostId).toBe('1_2')
+    expect(s.row.permalink).toBe('https://fb/1_2')
+    expect(s.row.publishedAt).toEqual(NOW)
+    expect(s.postComment).toHaveBeenCalledWith(
+      expect.anything(),
+      '1_2',
+      'tok',
+      'bình luận',
+    )
+    expect(
+      (s.publish.mock.calls[0] as unknown[] | undefined)?.[1],
+    ).toMatchObject({
+      pageId: 'p1',
+      pageToken: 'tok',
+      media: [{ path: '/media/a/x.jpg', mime: 'image/jpeg' }],
+    })
+  })
+
+  it('comment lỗi vẫn published, ghi comment_warning', async () => {
+    const s = setup(
+      { renderedComment: 'bình luận' },
+      {
+        postComment: () =>
+          Promise.reject(new GraphError('other', 'x', { fbMessage: 'cấm' })),
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('published')
+    expect(s.row.commentWarning).toContain('cấm')
+    expect(s.check).not.toHaveBeenCalled()
+  })
+
+  it('job trùng khi đã published không gọi publish', async () => {
+    const s = setup({ status: 'published' })
+    await s.handler('t1')
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('job cũ khi scheduled_at đã dời ra sau không gọi publish', async () => {
+    const s = setup({ scheduledAt: min(10) })
+    await s.handler('t1')
+    expect(s.publish).not.toHaveBeenCalled()
+    expect(s.row.status).toBe('queued')
+  })
+
+  it('không xử lý hai lần nếu bị chiếm giữa chừng (bước 5)', async () => {
+    const s = setup()
+    const first = s.handler('t1')
+    await first
+    await s.handler('t1')
+    expect(s.publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('chiếm target thất bại nếu scheduled_at bị dời giữa bước 1 và 5', async () => {
+    const s = setup()
+    // giả lập: sau khi handler đọc (bước 1) thì lịch bị dời ra sau
+    const get = s.targets.getTarget
+    s.targets.getTarget = async (id) => {
+      const r = await get(id)
+      s.row.scheduledAt = min(20)
+      return r
+    }
+    await s.handler('t1')
+    expect(s.publish).not.toHaveBeenCalled()
+    expect(s.row.status).toBe('queued')
+  })
+
+  it('id nằm trong inFlight trong lúc đăng và được gỡ sau đó', async () => {
+    let during = false
+    const s = setup(
+      {},
+      {
+        publish: async () => {
+          during = s.inFlight.has('t1')
+          return { fbPostId: '1', permalink: null, commentObjectId: '1' }
+        },
+      },
+    )
+    await s.handler('t1')
+    expect(during).toBe(true)
+    expect(s.inFlight.size).toBe(0)
+  })
+
+  it('trễ 7 giờ thì missed', async () => {
+    const s = setup({ originalScheduledAt: min(-7 * 60) })
+    await s.handler('t1')
+    expect(s.row.status).toBe('missed')
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('trang disabled thì failed, không gọi graph', async () => {
+    const s = setup({}, { pageStatus: 'disabled' })
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorMessage).toBe('Trang đang tắt')
+    expect(s.publish).not.toHaveBeenCalled()
+    expect(s.getPageToken).not.toHaveBeenCalled()
+  })
+
+  it('trang token_invalid thì failed với message token', async () => {
+    const s = setup({}, { pageStatus: 'token_invalid' })
+    await s.handler('t1')
+    expect(s.row.errorMessage).toBe('Token trang hỏng, hãy nhập lại')
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('vừa đăng trang này 1 phút trước thì dời giờ, giữ original', async () => {
+    const s = setup({}, { last: min(-1) })
+    await s.handler('t1')
+    // rng 0.5 => gap 5.5 phút sau lần cuối
+    const expected = new Date(min(-1).getTime() + 5.5 * 60_000)
+    expect(s.row.scheduledAt).toEqual(expected)
+    expect(s.row.originalScheduledAt).toEqual(NOW)
+    expect(s.row.status).toBe('queued')
+    expect(s.enqueue).toHaveBeenCalledWith('t1', expected)
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('final + network thì failed đúng message, không enqueue', async () => {
+    const s = setup({}, { publish: pubErr('final', 'network') })
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorMessage).toBe(
+      'Không rõ đã đăng hay chưa, hãy kiểm tra trên trang',
+    )
+    expect(s.row.errorCode).toBe('unknown_outcome')
+    expect(s.row.attempts).toBe(1)
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('nội dung sửa giữa lúc đọc và lúc chiếm thì đăng bản đã sửa', async () => {
+    const s = setup({ renderedComment: 'cũ' })
+    s.targets.lastPublishedAt = async () => {
+      s.row.renderedContent = 'đã sửa'
+      s.row.renderedComment = 'bl mới'
+      return null
+    }
+    await s.handler('t1')
+    expect(
+      (s.publish.mock.calls[0] as unknown[] | undefined)?.[1],
+    ).toMatchObject({ content: 'đã sửa' })
+    expect(s.postComment).toHaveBeenCalledWith(
+      expect.anything(),
+      '1_2',
+      'tok',
+      'bl mới',
+    )
+  })
+
+  it('prepare + server: retry sau 1, 5, 15 phút; lần 4 thì failed', async () => {
+    const s = setup({}, { publish: pubErr('prepare', 'server', { code: 500 }) })
+    for (const m of [1, 5, 15]) {
+      await s.handler('t1')
+      expect(s.row.status).toBe('queued')
+      expect(s.row.scheduledAt).toEqual(min(m))
+      expect(s.enqueue).toHaveBeenLastCalledWith('t1', min(m))
+      s.row.scheduledAt = new Date(NOW) // đến hạn
+    }
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.attempts).toBe(4)
+    expect(s.row.errorCode).toBe('500')
+    expect(s.row.errorMessage).toBe('boom')
+    expect(s.enqueue).toHaveBeenCalledTimes(3)
+  })
+
+  it('rate_limit ở final thì retry', async () => {
+    const s = setup({}, { publish: pubErr('final', 'rate_limit') })
+    await s.handler('t1')
+    expect(s.row.status).toBe('queued')
+    expect(s.row.scheduledAt).toEqual(min(1))
+    expect(s.enqueue).toHaveBeenCalledTimes(1)
+  })
+
+  it('kind other thì failed ngay', async () => {
+    const s = setup({}, { publish: pubErr('prepare', 'other', { code: 100 }) })
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorCode).toBe('100')
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('token thì gọi check và failed', async () => {
+    const s = setup({}, { publish: pubErr('prepare', 'token') })
+    await s.handler('t1')
+    expect(s.check).toHaveBeenCalledWith('p1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorMessage).toBe('Token trang hỏng, hãy nhập lại')
+  })
+
+  it('token và check cũng ném lỗi thì target vẫn failed', async () => {
+    const s = setup(
+      {},
+      {
+        publish: pubErr('prepare', 'token'),
+        check: () => Promise.reject(new Error('mạng')),
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+  })
+
+  it('permission thì failed, không gọi check', async () => {
+    const s = setup(
+      {},
+      {
+        publish: pubErr('final', 'permission', {
+          fbMessage: 'thiếu pages_manage_posts',
+        }),
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.errorMessage).toBe('Thiếu quyền: thiếu pages_manage_posts')
+    expect(s.check).not.toHaveBeenCalled()
+  })
+
+  it('lỗi ghi DB sau khi đăng thành công không dẫn tới retry', async () => {
+    const s = setup()
+    const orig = s.row
+    // ghi published thất bại: handler ném lỗi, nhưng không enqueue lại
+    const failing = createPublishTargetHandler({
+      targets: {
+        getTarget: async () => ({ ...orig }),
+        mediaOf: async () => [],
+        lastPublishedAt: async () => null,
+        update: async (_i, _s, patch) => {
+          if (patch.status === 'published') throw new Error('db')
+          return true
+        },
+        failStuck: async () => 0,
+        dueQueued: async () => [],
+      },
+      pages: {
+        getStatus: async () => 'active',
+        getPageToken: async () => 't',
+        check: async () => ({}),
+      },
+      settings: {
+        getSchedulingParams: async () => ({
+          spacingMinMinutes: 3,
+          spacingMaxMinutes: 8,
+          missedGraceHours: 6,
+        }),
+      },
+      graph: {} as never,
+      publish: s.publish as never,
+      postComment: s.postComment,
+      enqueue: s.enqueue,
+      now: () => new Date(NOW),
+      rng: () => 0.5,
+      log: () => {},
+      resolveMediaPath: (p) => p,
+    })
+    await expect(failing('t1')).rejects.toThrow('db')
+    expect(s.publish).toHaveBeenCalledTimes(1)
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+})

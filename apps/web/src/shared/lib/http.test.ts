@@ -41,4 +41,15 @@ describe('http', () => {
       http('/api/x', { schema: z.object({ a: z.number() }) }),
     ).resolves.toEqual({ a: 1 })
   })
+
+  it('json: đặt Content-Type và stringify body', async () => {
+    const f = vi.fn().mockResolvedValue(new Response('{}'))
+    vi.stubGlobal('fetch', f)
+    await http('/api/x', { method: 'PUT', json: { a: 1 } })
+    const init = f.mock.calls[0]?.[1] as RequestInit
+    expect(init.body).toBe('{"a":1}')
+    expect(new Headers(init.headers).get('content-type')).toBe(
+      'application/json',
+    )
+  })
 })

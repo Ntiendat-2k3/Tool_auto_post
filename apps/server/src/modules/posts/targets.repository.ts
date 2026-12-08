@@ -1,0 +1,131 @@
+import type { PostKind, TargetStatus } from '@tap/shared'
+import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm'
+import type { createDb } from '../../db/client'
+import { pages, posts, postTargets } from '../../db/schema'
+
+export type TargetRow = {
+  id: string
+  postId: string
+  pageId: string
+  pageName: string
+  kind: PostKind
+  scheduledAt: Date
+  originalScheduledAt: Date
+  status: TargetStatus
+  attempts: number
+  renderedContent: string | null
+  renderedComment: string | null
+  fbPostId: string | null
+  permalink: string | null
+  errorCode: string | null
+  errorMessage: string | null
+  commentWarning: string | null
+  publishedAt: Date | null
+}
+
+export type TargetPatch = Partial<{
+  status: TargetStatus
+  attempts: number
+  scheduledAt: Date
+  originalScheduledAt: Date
+  renderedContent: string
+  renderedComment: string | null
+  errorCode: string | null
+  errorMessage: string | null
+}>
+
+export type TargetsRepository = {
+  list(filter: { pageId?: string; status?: TargetStatus }): Promise<TargetRow[]>
+  get(id: string): Promise<TargetRow | null>
+  /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
+  updateIf(
+    id: string,
+    statuses: TargetStatus[],
+    patch: TargetPatch,
+  ): Promise<boolean>
+  upcoming(from: Date, to: Date): Promise<TargetRow[]>
+  recentPublished(limit: number): Promise<TargetRow[]>
+  failedCount(): Promise<number>
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const columns = {
+  id: postTargets.id,
+  postId: postTargets.postId,
+  pageId: postTargets.pageId,
+  pageName: pages.name,
+  kind: posts.kind,
+  scheduledAt: postTargets.scheduledAt,
+  originalScheduledAt: postTargets.originalScheduledAt,
+  status: postTargets.status,
+  attempts: postTargets.attempts,
+  renderedContent: postTargets.renderedContent,
+  renderedComment: postTargets.renderedComment,
+  fbPostId: postTargets.fbPostId,
+  permalink: postTargets.permalink,
+  errorCode: postTargets.errorCode,
+  errorMessage: postTargets.errorMessage,
+  commentWarning: postTargets.commentWarning,
+  publishedAt: postTargets.publishedAt,
+}
+
+export function createTargetsRepository(
+  db: ReturnType<typeof createDb>['db'],
+): TargetsRepository {
+  const base = () =>
+    db
+      .select(columns)
+      .from(postTargets)
+      .innerJoin(pages, eq(pages.id, postTargets.pageId))
+      .innerJoin(posts, eq(posts.id, postTargets.postId))
+
+  return {
+    list({ pageId, status }) {
+      const conds = [
+        pageId ? eq(postTargets.pageId, pageId) : undefined,
+        status ? eq(postTargets.status, status) : undefined,
+      ]
+      return base()
+        .where(and(...conds))
+        .orderBy(desc(postTargets.scheduledAt))
+        .limit(500)
+    },
+    async get(id) {
+      if (!UUID.test(id)) return null
+      const rows = await base().where(eq(postTargets.id, id))
+      return rows[0] ?? null
+    },
+    async updateIf(id, statuses, patch) {
+      if (!UUID.test(id)) return false
+      const rows = await db
+        .update(postTargets)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(
+          and(eq(postTargets.id, id), inArray(postTargets.status, statuses)),
+        )
+        .returning({ id: postTargets.id })
+      return rows.length > 0
+    },
+    upcoming(from, to) {
+      return base()
+        .where(
+          and(
+            eq(postTargets.status, 'queued'),
+            gte(postTargets.scheduledAt, from),
+            lte(postTargets.scheduledAt, to),
+          ),
+        )
+        .orderBy(asc(postTargets.scheduledAt))
+    },
+    recentPublished(limit) {
+      return base()
+        .where(eq(postTargets.status, 'published'))
+        .orderBy(desc(postTargets.publishedAt))
+        .limit(limit)
+    },
+    async failedCount() {
+      return db.$count(postTargets, eq(postTargets.status, 'failed'))
+    },
+  }
+}

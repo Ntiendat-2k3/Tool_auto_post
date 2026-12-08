@@ -1,0 +1,34 @@
+import type { TargetStatus } from '@tap/shared'
+
+export type TargetAction = 'edit' | 'reschedule' | 'cancel' | 'retry' | 'open'
+
+export function allowedActions(status: TargetStatus): TargetAction[] {
+  switch (status) {
+    case 'queued':
+    case 'draft':
+      return ['edit', 'reschedule', 'cancel']
+    case 'failed':
+    case 'missed':
+      return ['edit', 'retry', 'cancel']
+    case 'published':
+      return ['open']
+    case 'scheduled_on_fb':
+      return ['edit', 'cancel', 'open']
+    case 'publishing':
+    case 'cancelled':
+      return []
+  }
+}
+
+export const STATUS_LABEL: Record<TargetStatus, string> = {
+  draft: 'Nháp',
+  queued: 'Chờ đăng',
+  scheduled_on_fb: 'Hẹn trên FB',
+  publishing: 'Đang đăng',
+  published: 'Đã đăng',
+  failed: 'Lỗi',
+  missed: 'Bỏ lỡ',
+  cancelled: 'Đã hủy',
+}
+
+export const CONFLICT_MESSAGE = 'Bài vừa bắt đầu đăng, không sửa được nữa'
