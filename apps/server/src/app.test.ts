@@ -2,13 +2,31 @@ import { healthResponseSchema } from '@tap/shared'
 import { describe, expect, it } from 'vitest'
 import { createApp } from './app'
 import { createHealthService } from './modules/health/health.service'
+import { createPagesService } from './modules/pages/pages.service'
 import { createSettingsService } from './modules/settings/settings.service'
 
+const settings = createSettingsService({
+  repo: { getAll: async () => ({}), setMany: async () => {} },
+  cipher: { encrypt: (s) => s, decrypt: (s) => s },
+})
+const unused = async () => {
+  throw new Error('không dùng')
+}
 const app = createApp({
   health: createHealthService({ pingDb: async () => {} }),
-  settings: createSettingsService({
-    repo: { getAll: async () => ({}), setMany: async () => {} },
+  settings,
+  pages: createPagesService({
+    repo: {
+      list: async () => [],
+      get: async () => null,
+      getMany: async () => [],
+      upsertMany: async () => {},
+      setStatus: async () => {},
+    },
+    slotsRepo: { list: async () => [], replace: async () => [] },
+    graph: { get: unused, post: unused, postRaw: unused },
     cipher: { encrypt: (s) => s, decrypt: (s) => s },
+    settings,
   }),
   allowedHosts: ['127.0.0.1:3000'],
 })
@@ -65,5 +83,31 @@ describe('settings routes', () => {
       }),
     })
     expect(res.status).toBe(400)
+  })
+})
+
+describe('pages routes', () => {
+  it('GET /api/pages trả mảng rỗng', async () => {
+    const res = await app.request('/api/pages', { headers })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual([])
+  })
+
+  it('POST candidates với JSON hỏng trả 400', async () => {
+    const res = await app.request('/api/pages/candidates', {
+      method: 'POST',
+      headers,
+      body: '{oops',
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it('PATCH trang không tồn tại trả 404', async () => {
+    const res = await app.request('/api/pages/x', {
+      method: 'PATCH',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'disabled' }),
+    })
+    expect(res.status).toBe(404)
   })
 })
