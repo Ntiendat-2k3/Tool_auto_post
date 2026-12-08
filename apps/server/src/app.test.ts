@@ -34,7 +34,7 @@ const pagesService = createPagesService({
     upsertMany: async () => {},
     deleteOwner: async () => {},
   },
-  graph: { get: unused, post: unused, postRaw: unused },
+  graph: { get: unused, post: unused, postRaw: unused, delete: unused },
   cipher: { encrypt: (s) => s, decrypt: (s) => s },
   settings,
 })

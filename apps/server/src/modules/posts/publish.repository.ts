@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  gt,
   inArray,
   isNotNull,
   lt,
@@ -12,7 +13,7 @@ import {
   notInArray,
 } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
-import { media, posts, postTargets } from '../../db/schema'
+import { media, pages, posts, postTargets } from '../../db/schema'
 
 export type PublishTarget = {
   id: string
@@ -27,6 +28,8 @@ export type PublishTarget = {
   renderedContent: string | null
   renderedComment: string | null
   note: string | null
+  fbPostId: string | null
+  commentDueAt: Date | null
 }
 
 export type PublishPatch = Partial<{
@@ -34,8 +37,10 @@ export type PublishPatch = Partial<{
   attempts: number
   scheduledAt: Date
   publishingStartedAt: Date | null
-  fbPostId: string
+  fbPostId: string | null
   permalink: string | null
+  fbScheduledAt: Date | null
+  commentDueAt: Date | null
   publishedAt: Date
   errorCode: string | null
   errorMessage: string | null
@@ -70,6 +75,8 @@ export type PublishRepository = {
   ): Promise<number>
   /** Target queued có scheduled_at <= until. */
   dueQueued(until: Date): Promise<{ id: string; scheduledAt: Date }[]>
+  /** Target queued của trang chế độ `facebook` có scheduled_at trong (from, to]. */
+  queuedForFbPush(from: Date, to: Date): Promise<{ id: string }[]>
 }
 
 /** Mã lỗi: không rõ bài đã lên trang hay chưa (kẹt hoặc lỗi mạng/server ở bước cuối). */
@@ -97,6 +104,8 @@ export function createPublishRepository(
           renderedContent: postTargets.renderedContent,
           renderedComment: postTargets.renderedComment,
           note: postTargets.note,
+          fbPostId: postTargets.fbPostId,
+          commentDueAt: postTargets.commentDueAt,
         })
         .from(postTargets)
         .innerJoin(posts, eq(posts.id, postTargets.postId))
@@ -185,6 +194,20 @@ export function createPublishRepository(
           and(
             eq(postTargets.status, 'queued'),
             lte(postTargets.scheduledAt, until),
+          ),
+        )
+    },
+    queuedForFbPush(from, to) {
+      return db
+        .select({ id: postTargets.id })
+        .from(postTargets)
+        .innerJoin(pages, eq(pages.id, postTargets.pageId))
+        .where(
+          and(
+            eq(pages.publishMode, 'facebook'),
+            eq(postTargets.status, 'queued'),
+            gt(postTargets.scheduledAt, from),
+            lte(postTargets.scheduledAt, to),
           ),
         )
     },

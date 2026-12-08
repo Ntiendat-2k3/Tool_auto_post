@@ -4,12 +4,30 @@ import type { PgBoss } from 'pg-boss'
 import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
+import { createConfirmFbPublishedHandler } from './jobs/confirm-fb-published'
+import { createPostDueCommentHandler } from './jobs/post-due-comment'
 import { createPublishTargetHandler } from './jobs/publish-target'
-import { enqueueTarget, ensureQueues, PUBLISH_TARGET } from './jobs/queues'
+import { PUSH_FB_SCHEDULE_CRON, pushFbSchedule } from './jobs/push-fb-schedule'
+import {
+  CONFIRM_FB_PUBLISHED,
+  type ConfirmJob,
+  type DueCommentJob,
+  enqueueConfirm,
+  enqueueDueComment,
+  enqueueTarget,
+  ensureQueues,
+  POST_DUE_COMMENT,
+  PUBLISH_TARGET,
+  PUSH_FB_SCHEDULE,
+} from './jobs/queues'
 import { SWEEP_INTERVAL_MS, sweep } from './jobs/sweep'
 import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
-import { postComment, publish } from './modules/facebook/publishers'
+import {
+  postComment,
+  publish,
+  scheduleOnFb,
+} from './modules/facebook/publishers'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
@@ -44,6 +62,11 @@ async function startWithBackoff(): Promise<{
         settings: c.settings,
         graph: c.graph,
         publish,
+        scheduleOnFb,
+        fbJobs: {
+          dueComment: (id, at) => enqueueDueComment(started, id, at),
+          confirm: (id, at) => enqueueConfirm(started, id, at),
+        },
         postComment,
         enqueue,
         now,
@@ -77,6 +100,61 @@ async function startWithBackoff(): Promise<{
           }
         },
       )
+      const handleComment = createPostDueCommentHandler({
+        targets: c.publishRepo,
+        pages: c.pages,
+        settings: c.settings,
+        graph: c.graph,
+        postComment,
+        now,
+        log,
+      })
+      await started.work<DueCommentJob>(
+        POST_DUE_COMMENT,
+        { batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            try {
+              await handleComment(job.data.targetId)
+            } catch (err) {
+              console.error('[worker] comment lỗi:', describeError(err))
+            }
+          }
+        },
+      )
+      const handleConfirm = createConfirmFbPublishedHandler({
+        targets: c.publishRepo,
+        pages: c.pages,
+        graph: c.graph,
+        confirmAgain: (id, at, attempt) =>
+          enqueueConfirm(started, id, at, attempt),
+        raiseAlert: c.raiseAlert,
+        now,
+        log,
+      })
+      await started.work<ConfirmJob>(
+        CONFIRM_FB_PUBLISHED,
+        { batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            try {
+              await handleConfirm(job.data)
+            } catch (err) {
+              console.error('[worker] xác nhận lỗi:', describeError(err))
+            }
+          }
+        },
+      )
+      await started.schedule(PUSH_FB_SCHEDULE, PUSH_FB_SCHEDULE_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      await started.work(PUSH_FB_SCHEDULE, async () => {
+        try {
+          await pushFbSchedule({ targets: c.publishRepo, enqueue, now, log })
+        } catch (err) {
+          console.error('[worker] push-fb-schedule lỗi:', describeError(err))
+        }
+      })
       const timer = setInterval(() => void runSweep(), SWEEP_INTERVAL_MS)
       log('đã sẵn sàng')
       return { boss: started, timer }

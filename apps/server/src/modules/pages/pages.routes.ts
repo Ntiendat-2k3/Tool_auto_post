@@ -55,6 +55,7 @@ export function pagesRoutes(svc: PagesService) {
       const { status, publishMode } = parse(patchBody, await readJson(c))
       const id = c.req.param('id')
       if (status !== undefined) await svc.setStatus(id, status)
+      // Đổi chế độ đăng trả { page, failed }: failed = bài hẹn trên Facebook gỡ lỗi.
       if (publishMode !== undefined)
         return c.json(await svc.setPublishMode(id, publishMode))
       return c.json(await svc.get(id))

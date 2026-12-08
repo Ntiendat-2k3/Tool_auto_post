@@ -21,4 +21,6 @@ export const UPLOAD_TIMEOUT_MS = 60 * 60_000
 export type PublishOpts = {
   sleep?: (ms: number) => Promise<void>
   now?: () => number
+  /** Reel hẹn giờ trên Facebook: Unix giây. Bỏ trống = đăng ngay. */
+  scheduledPublishTime?: number
 }

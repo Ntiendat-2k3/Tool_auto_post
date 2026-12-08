@@ -32,6 +32,10 @@ export type TargetPatch = Partial<{
   renderedComment: string | null
   errorCode: string | null
   errorMessage: string | null
+  fbPostId: string | null
+  permalink: string | null
+  fbScheduledAt: Date | null
+  commentDueAt: Date | null
 }>
 
 export type TargetsRepository = {

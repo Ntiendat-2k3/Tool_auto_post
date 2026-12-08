@@ -267,6 +267,9 @@ export function createPostsService(deps: {
       for (const t of result.targets) {
         try {
           await enqueue(t.id, t.scheduledAt)
+          // Trang chế độ `facebook`: gửi thêm job ngay để kịp đẩy lịch lên Facebook.
+          if (all.get(t.pageId)?.publishMode === 'facebook')
+            await enqueue(t.id, current)
         } catch (err) {
           console.error(
             `[posts] enqueue target ${t.id} lỗi, sweep sẽ xử lý:`,

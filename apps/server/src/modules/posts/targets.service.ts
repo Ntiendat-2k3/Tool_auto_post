@@ -7,6 +7,7 @@ import {
   type UpdateTarget,
 } from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
+import type { FbScheduleSync } from './fb-schedule-sync'
 import type { PostLookup } from './posts.repository'
 import type {
   TargetPatch,
@@ -35,10 +36,18 @@ export function createTargetsService(deps: {
   posts: PostLookup
   pages: { list(): Promise<PageDto[]> }
   enqueue: (targetId: string, at: Date) => Promise<void>
+  /** Đồng bộ với bài đã hẹn trên Facebook (chế độ `facebook`). */
+  fbSync?: FbScheduleSync
   now?: () => Date
   rng?: () => number
 }) {
-  const { targets, posts, pages, enqueue } = deps
+  const { targets, posts, pages, enqueue, fbSync } = deps
+
+  /** Enqueue lúc `at`; trang chế độ `facebook` thì gửi thêm job ngay để đẩy lịch. */
+  async function enqueueAt(row: TargetRow, at: Date) {
+    await enqueue(row.id, at)
+    await fbSync?.pushIfFacebook(row.pageId, row.id)
+  }
   const now = deps.now ?? (() => new Date())
   const rng = deps.rng ?? Math.random
 
@@ -71,6 +80,11 @@ export function createTargetsService(deps: {
     },
 
     async cancel(id: string): Promise<TargetDto> {
+      const row = await load(id)
+      if (row.status === 'scheduled_on_fb' && fbSync) {
+        await fbSync.cancel(row)
+        return toDto(await load(id))
+      }
       return toDto(await write(id, EDITABLE, { status: 'cancelled' }))
     },
 
@@ -87,13 +101,14 @@ export function createTargetsService(deps: {
         errorCode: null,
         errorMessage: null,
       })
-      await enqueue(id, when)
+      await enqueueAt(row, when)
       return toDto(row)
     },
 
     async update(id: string, patch: UpdateTarget): Promise<TargetDto> {
       const row = await load(id)
-      if (!EDITABLE.includes(row.status)) {
+      const onFb = row.status === 'scheduled_on_fb' && fbSync !== undefined
+      if (!onFb && !EDITABLE.includes(row.status)) {
         throw new HttpError(
           409,
           'conflict',
@@ -107,6 +122,20 @@ export function createTargetsService(deps: {
         throw bad(`Nội dung vượt quá ${MAX_CONTENT_LENGTH} ký tự`)
       if ((patch.renderedComment?.length ?? 0) > MAX_CONTENT_LENGTH)
         throw bad(`Bình luận vượt quá ${MAX_CONTENT_LENGTH} ký tự`)
+      if (onFb) {
+        const at =
+          patch.scheduledAt !== undefined
+            ? new Date(patch.scheduledAt)
+            : undefined
+        if (at && at.getTime() < now().getTime())
+          throw bad('Giờ đăng đã ở quá khứ')
+        await fbSync.update(row, {
+          renderedContent: patch.renderedContent,
+          renderedComment: patch.renderedComment,
+          scheduledAt: at,
+        })
+        return toDto(await load(id))
+      }
       const set: TargetPatch = {}
       if (patch.renderedContent !== undefined)
         set.renderedContent = patch.renderedContent
@@ -126,7 +155,7 @@ export function createTargetsService(deps: {
         }
       }
       const updated = await write(id, [row.status], set)
-      if (at) await enqueue(id, at)
+      if (at) await enqueueAt(updated, at)
       return toDto(updated)
     },
 

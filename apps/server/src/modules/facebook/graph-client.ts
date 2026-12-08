@@ -19,6 +19,7 @@ export type GraphClient = {
     headers: Record<string, string>,
     opts?: { timeoutMs?: number },
   ): Promise<T>
+  delete<T>(path: string, token: string): Promise<T>
 }
 
 const HOSTS = {
@@ -109,6 +110,12 @@ export function createGraphClient(
         [],
         opts?.timeoutMs,
       )
+    },
+    delete(path, token) {
+      const qs = new URLSearchParams({ access_token: token })
+      return request(`${HOSTS.graph}${path}?${qs}`, { method: 'DELETE' }, [
+        token,
+      ])
     },
   }
 }

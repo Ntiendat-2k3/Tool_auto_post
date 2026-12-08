@@ -90,20 +90,29 @@ export async function publishReel(
     return start.video_id
   })
 
+  // Hẹn giờ (chế độ Facebook tự đăng): video_state SCHEDULED + scheduled_publish_time.
+  const finish: Record<string, string> =
+    opts.scheduledPublishTime === undefined
+      ? { video_state: 'PUBLISHED' }
+      : {
+          video_state: 'SCHEDULED',
+          scheduled_publish_time: String(opts.scheduledPublishTime),
+        }
   await inPhase('final', () =>
     graph.post(
       `/${pageId}/video_reels`,
       {
         upload_phase: 'finish',
         video_id: videoId,
-        video_state: 'PUBLISHED',
+        ...finish,
         description: input.content,
       },
       pageToken,
     ),
   )
 
-  await pollUntilDone(graph, videoId, pageToken, sleep, now)
+  if (opts.scheduledPublishTime === undefined)
+    await pollUntilDone(graph, videoId, pageToken, sleep, now)
 
   return {
     fbPostId: videoId,

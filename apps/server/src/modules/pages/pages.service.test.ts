@@ -426,7 +426,8 @@ describe('pages service', () => {
       })
       await svc.importPages('U', ['p1'])
       const out = await svc.setPublishMode('p1', 'facebook')
-      expect(out.publishMode).toBe('facebook')
+      expect(out.page.publishMode).toBe('facebook')
+      expect(out.failed).toEqual([])
       expect(modeChanges).toEqual([
         { pageId: 'p1', from: 'tool', to: 'facebook' },
       ])

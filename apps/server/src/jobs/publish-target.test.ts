@@ -1,13 +1,23 @@
 import type { PostKind, ScheduleRule, TargetStatus } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { GraphError } from '../modules/facebook/graph-client'
-import { PublishError } from '../modules/facebook/publishers'
+import {
+  PublishError,
+  type PublishInput,
+  scheduleOnFb,
+  UnsupportedScheduleError,
+} from '../modules/facebook/publishers'
+import { fakeGraph } from '../modules/facebook/publishers/fake-graph'
 import type {
   PublishPatch,
   PublishRepository,
   PublishTarget,
 } from '../modules/posts/publish.repository'
-import { createPublishTargetHandler } from './publish-target'
+import {
+  createPublishTargetHandler,
+  FB_UNSUPPORTED_NOTE,
+} from './publish-target'
+import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
 
 const NOW = new Date('2026-12-08T10:00:00Z')
 const min = (n: number) => new Date(NOW.getTime() + n * 60_000)
@@ -32,6 +42,11 @@ function setup(
     rule?: ScheduleRule | null
     missedPolicy?: 'shift_next_slot' | 'mark_missed'
     busy?: { scheduledAt: Date; originalScheduledAt: Date }[]
+    publishMode?: 'tool' | 'facebook'
+    scheduleOnFb?: (
+      graph: unknown,
+      input: PublishInput & { at: Date },
+    ) => Promise<unknown>
   } = {},
 ) {
   const row: Row = {
@@ -47,6 +62,8 @@ function setup(
     renderedContent: 'xin chào',
     renderedComment: null,
     note: null,
+    fbPostId: null,
+    commentDueAt: null,
     ...over,
   }
   const targets: PublishRepository = {
@@ -62,6 +79,7 @@ function setup(
     },
     failStuck: async () => 0,
     dueQueued: async () => [],
+    queuedForFbPush: async () => [],
   }
   const graph = { get: vi.fn(), post: vi.fn() } as never
   const publish = vi.fn(
@@ -75,13 +93,23 @@ function setup(
   const postComment = vi.fn(opts.postComment ?? (async () => {}))
   const check = vi.fn(opts.check ?? (async () => ({})))
   const enqueue = vi.fn(async () => {})
+  const scheduleOnFb = vi.fn(
+    opts.scheduleOnFb ??
+      (async () => ({ fbPostId: 'P_9', permalink: 'https://fb/P_9' })),
+  )
+  const fbJobs = {
+    dueComment: vi.fn(async () => {}),
+    confirm: vi.fn(async () => {}),
+  }
   const getPageToken = vi.fn(async () => 'tok')
   const inFlight = new Set<string>()
+  const clock = { t: new Date(NOW) }
   const handler = createPublishTargetHandler({
     targets,
     rules: { getEffectiveRule: async () => opts.rule ?? null },
     pages: {
       getStatus: async () => opts.pageStatus ?? 'active',
+      getPublishMode: async () => opts.publishMode ?? 'tool',
       getPageToken,
       check,
     },
@@ -95,9 +123,11 @@ function setup(
     },
     graph,
     publish: publish as never,
+    scheduleOnFb: scheduleOnFb as never,
+    fbJobs,
     postComment,
     enqueue,
-    now: () => new Date(NOW),
+    now: () => new Date(clock.t),
     rng: () => 0.5,
     log: () => {},
     inFlight,
@@ -113,6 +143,10 @@ function setup(
     check,
     enqueue,
     getPageToken,
+    scheduleOnFb,
+    fbJobs,
+    clock,
+    graph,
   }
 }
 
@@ -455,10 +489,12 @@ describe('publish-target handler', () => {
         },
         failStuck: async () => 0,
         dueQueued: async () => [],
+        queuedForFbPush: async () => [],
       },
       rules: { getEffectiveRule: async () => null },
       pages: {
         getStatus: async () => 'active',
+        getPublishMode: async () => 'tool',
         getPageToken: async () => 't',
         check: async () => ({}),
       },
@@ -472,6 +508,8 @@ describe('publish-target handler', () => {
       },
       graph: {} as never,
       publish: s.publish as never,
+      scheduleOnFb: s.scheduleOnFb as never,
+      fbJobs: s.fbJobs,
       postComment: s.postComment,
       enqueue: s.enqueue,
       now: () => new Date(NOW),
@@ -482,5 +520,86 @@ describe('publish-target handler', () => {
     await expect(failing('t1')).rejects.toThrow('db')
     expect(s.publish).toHaveBeenCalledTimes(1)
     expect(s.enqueue).not.toHaveBeenCalled()
+  })
+})
+
+describe('publish-target handler — trang chế độ facebook', () => {
+  it('target cách 2 giờ: đẩy lịch lên feed, scheduled_on_fb, job comment +2 phút và xác nhận +5 phút', async () => {
+    const fake = fakeGraph((c) => (c.method === 'post' ? { id: 'P_9' } : {}))
+    const s = setup(
+      { scheduledAt: min(120), renderedComment: 'bình luận' },
+      {
+        publishMode: 'facebook',
+        scheduleOnFb: (_g, input) => scheduleOnFb(fake.graph, input),
+      },
+    )
+    await s.handler('t1')
+    const feed = fake.calls.filter((c) => c.method === 'post')
+    expect(feed).toHaveLength(1)
+    expect(feed[0]).toMatchObject({
+      path: '/p1/feed',
+      body: {
+        message: 'xin chào',
+        published: 'false',
+        scheduled_publish_time: String(min(120).getTime() / 1000),
+      },
+    })
+    expect(s.row.status).toBe('scheduled_on_fb')
+    expect(s.row.fbPostId).toBe('P_9')
+    expect(s.row.fbScheduledAt).toEqual(NOW)
+    expect(s.row.commentDueAt).toEqual(min(122))
+    expect(s.fbJobs.dueComment).toHaveBeenCalledWith('t1', min(122))
+    expect(s.fbJobs.confirm).toHaveBeenCalledWith('t1', min(125))
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('target cách 5 phút: không đẩy lịch, đăng theo kiểu tool lúc đến giờ', async () => {
+    const s = setup({ scheduledAt: min(5) }, { publishMode: 'facebook' })
+    await s.handler('t1')
+    expect(s.scheduleOnFb).not.toHaveBeenCalled()
+    expect(s.row.status).toBe('queued')
+    s.clock.t = min(5)
+    await s.handler('t1')
+    expect(s.publish).toHaveBeenCalledTimes(1)
+    expect(s.row.status).toBe('published')
+  })
+
+  it('target cách 40 ngày: giữ queued, không gọi graph', async () => {
+    const s = setup(
+      { scheduledAt: min(40 * 24 * 60) },
+      { publishMode: 'facebook' },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('queued')
+    expect(s.scheduleOnFb).not.toHaveBeenCalled()
+    expect(s.getPageToken).not.toHaveBeenCalled()
+  })
+
+  it('loại bài không hẹn được: note fb_schedule_unsupported, về queued, không gọi graph', async () => {
+    const s = setup(
+      { scheduledAt: min(120), kind: 'reel' },
+      {
+        publishMode: 'facebook',
+        scheduleOnFb: () =>
+          Promise.reject(new UnsupportedScheduleError('reel')),
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.note).toBe(FB_UNSUPPORTED_NOTE)
+    expect(s.row.status).toBe('queued')
+    expect(s.publish).not.toHaveBeenCalled()
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('lỗi mạng khi đẩy lịch: failed với message mơ hồ chuẩn, không enqueue', async () => {
+    const s = setup(
+      { scheduledAt: min(120) },
+      { publishMode: 'facebook', scheduleOnFb: pubErr('final', 'network') },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorMessage).toBe(UNKNOWN_OUTCOME_MESSAGE)
+    expect(s.enqueue).not.toHaveBeenCalled()
+    expect(s.fbJobs.confirm).not.toHaveBeenCalled()
   })
 })

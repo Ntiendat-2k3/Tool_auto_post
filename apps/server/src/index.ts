@@ -5,33 +5,24 @@ import { createApp } from './app'
 import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
-import { enqueueTarget, ensureQueues } from './jobs/queues'
+import {
+  enqueueConfirm,
+  enqueueDueComment,
+  enqueueTarget,
+  ensureQueues,
+} from './jobs/queues'
 import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
 import { createMediaRepository } from './modules/media/media.repository'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
-import { createTargetsRepository } from './modules/posts/targets.repository'
 import { createTargetsService } from './modules/posts/targets.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
 const env = parseEnv(process.env)
 
-const {
-  db,
-  pool,
-  ping,
-  settings,
-  pages,
-  groups,
-  rules,
-  pools,
-  rulesRepo,
-  postsRepo,
-  mediaDir,
-} = createContainer(env)
 const allowedHosts = [
   `127.0.0.1:${env.PORT}`,
   `localhost:${env.PORT}`,
@@ -45,6 +36,26 @@ await boss.start()
 await ensureQueues(boss)
 const enqueue = (targetId: string, at: Date) =>
   enqueueTarget(boss, targetId, at)
+
+const {
+  db,
+  pool,
+  ping,
+  settings,
+  pages,
+  groups,
+  rules,
+  pools,
+  rulesRepo,
+  postsRepo,
+  targetsRepo,
+  fbSync,
+  mediaDir,
+} = createContainer(env, {
+  enqueue,
+  dueComment: (id, at) => enqueueDueComment(boss, id, at),
+  confirm: (id, at) => enqueueConfirm(boss, id, at),
+})
 
 const app = createApp({
   health: createHealthService({ pingDb: ping }),
@@ -66,10 +77,11 @@ const app = createApp({
     enqueue,
   }),
   targets: createTargetsService({
-    targets: createTargetsRepository(db),
+    targets: targetsRepo,
     posts: postsRepo,
     pages,
     enqueue,
+    fbSync,
   }),
   allowedHosts,
   webDistDir: resolve(import.meta.dirname, '../../web/dist'),

@@ -14,6 +14,9 @@ import type { PageRow, PagesRepository } from './pages.repository'
 
 type Cipher = { encrypt(plain: string): string; decrypt(enc: string): string }
 
+/** Target đã hẹn trên Facebook nhưng gỡ lỗi khi đổi trang về `tool`. */
+export type PublishModeFailure = { id: string; error: string }
+
 export type PageCandidate = {
   id: string
   name: string
@@ -63,14 +66,14 @@ export function createPagesService(deps: {
   cipher: Cipher
   settings: Pick<SettingsService, 'getAppCredentials' | 'get'>
   /**
-   * Điểm móc cho Task 7: gọi sau khi đã lưu chế độ đăng mới (chỉ khi thật sự đổi).
-   * Chỗ này xử lý bài đã đẩy lên Facebook khi chuyển facebook ↔ tool.
+   * Gọi sau khi đã lưu chế độ đăng mới (chỉ khi thật sự đổi): xử lý bài đã đẩy lên
+   * Facebook khi chuyển facebook ↔ tool. Trả về các target gỡ trên Facebook bị lỗi.
    */
   onPublishModeChange?: (change: {
     pageId: string
     from: PublishMode
     to: PublishMode
-  }) => Promise<void>
+  }) => Promise<{ failed: PublishModeFailure[] } | undefined>
 }) {
   const { repo, rules, graph, cipher, settings } = deps
 
@@ -208,20 +211,25 @@ export function createPagesService(deps: {
       return withRule(await requirePage(id))
     },
 
-    async setPublishMode(id: string, mode: string): Promise<PageDto> {
+    async setPublishMode(
+      id: string,
+      mode: string,
+    ): Promise<{ page: PageDto; failed: PublishModeFailure[] }> {
       if (mode !== 'tool' && mode !== 'facebook') {
         throw new HttpError(400, 'invalid_input', 'Chế độ đăng không hợp lệ')
       }
       const page = await requirePage(id)
+      let failed: PublishModeFailure[] = []
       if (page.publishMode !== mode) {
         await repo.setPublishMode(id, mode)
-        await deps.onPublishModeChange?.({
+        const r = await deps.onPublishModeChange?.({
           pageId: id,
           from: page.publishMode,
           to: mode,
         })
+        failed = r?.failed ?? []
       }
-      return withRule(await requirePage(id))
+      return { page: await withRule(await requirePage(id)), failed }
     },
 
     async get(id: string): Promise<PageDto> {
@@ -299,6 +307,10 @@ export function createPagesService(deps: {
         throw new HttpError(409, 'token_missing', 'Trang chưa có token')
       }
       return cipher.decrypt(page.accessToken)
+    },
+
+    async getPublishMode(id: string): Promise<PublishMode | null> {
+      return (await repo.get(id))?.publishMode ?? null
     },
 
     async getStatus(id: string): Promise<PageRow['status'] | null> {
