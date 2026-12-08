@@ -74,7 +74,7 @@ Bản này chỉ làm Facebook Page. Các tính năng khác của LoHa làm ở 
 - Phiên bản Graph API ghim trong một hằng số duy nhất (ví dụ `GRAPH_VERSION`). Người làm chọn bản ổn định mới nhất lúc làm.
 
 ### 6.3 Mô hình dữ liệu (Drizzle, mỗi bảng một file)
-- `settings`: lưu dạng key–value, gồm `fb_app_id`, `fb_app_secret` (mã hoá), `spacing_min_minutes` (mặc định 3), `spacing_max_minutes` (mặc định 8), `missed_grace_hours` (mặc định 12).
+- `settings`: lưu dạng key–value, gồm `fb_app_id`, `fb_app_secret` (mã hoá), `spacing_min_minutes` (mặc định 3), `spacing_max_minutes` (mặc định 8), `missed_grace_hours` (mặc định 6, xem 9.3).
 - `pages`: `id` (Page ID của Facebook), `name`, `picture_url`, `access_token` (mã hoá), `status` (`active` | `token_invalid` | `disabled`), `created_at`, `updated_at`.
 - `page_slots`: các khung giờ của trang. Gồm `id`, `page_id`, `time_of_day` (`HH:mm`), `weekdays` (mảng 0–6, mặc định cả tuần).
 - `posts`: bài gốc. Gồm `id`, `kind` (`text` | `link` | `photos` | `video` | `reel`), `content` (có thể chứa spintax), `link_url`, `first_comment` (có thể chứa spintax), `created_at`.
