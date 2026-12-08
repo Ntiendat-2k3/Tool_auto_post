@@ -3,6 +3,12 @@ import { z } from 'zod'
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3000),
+  TOKEN_ENC_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, {
+      message: 'phải là 32 byte mã hoá base64 (chạy pnpm setup)',
+    }),
+  MEDIA_DIR: z.string().min(1).default('data/media'),
 })
 
 export type Env = z.infer<typeof envSchema>
