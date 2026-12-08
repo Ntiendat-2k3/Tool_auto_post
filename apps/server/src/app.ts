@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { hostGuard } from './lib/host-guard'
 import { errorHandler } from './lib/http-error'
+import { serveWeb } from './lib/serve-web'
 import { healthRoutes } from './modules/health/health.routes'
 import type { HealthService } from './modules/health/health.service'
 import { mediaRoutes } from './modules/media/media.routes'
@@ -22,6 +23,7 @@ export function createApp(deps: {
   posts: PostsService
   targets: TargetsService
   allowedHosts: string[]
+  webDistDir?: string
 }) {
   const app = new Hono()
   app.use('*', hostGuard({ allowedHosts: deps.allowedHosts }))
@@ -32,6 +34,7 @@ export function createApp(deps: {
   app.route('/api/posts', postsRoutes(deps.posts))
   app.route('/api/targets', targetsRoutes(deps.targets))
   app.route('/api/dashboard', dashboardRoutes(deps.targets))
+  if (deps.webDistDir) serveWeb(app, deps.webDistDir)
   app.notFound((c) =>
     c.json({ error: { code: 'not_found', message: 'Không tìm thấy' } }, 404),
   )

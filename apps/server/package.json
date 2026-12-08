@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "worker": "tsx watch src/worker.ts",
+    "start:api": "tsx src/index.ts",
+    "start:worker": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit -p .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate"

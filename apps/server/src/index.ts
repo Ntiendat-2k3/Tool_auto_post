@@ -49,6 +49,7 @@ const app = createApp({
     enqueue,
   }),
   allowedHosts,
+  webDistDir: resolve(import.meta.dirname, '../../web/dist'),
 })
 
 const server = serve(
