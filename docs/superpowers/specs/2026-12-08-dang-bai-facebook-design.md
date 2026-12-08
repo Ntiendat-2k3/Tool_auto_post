@@ -16,10 +16,10 @@ Bản này chỉ làm Facebook Page. Các tính năng khác của LoHa làm ở 
   - Worker tự đăng khi đến giờ, tự thử lại khi gặp lỗi tạm thời, và đăng bù khi máy bật lại.
   - Có giao diện xem hàng đợi, kết quả, lỗi, và thao tác thử lại hoặc huỷ.
 - **Không làm ở bản này**
-  - Instagram, AI, kho nội dung tự xoay vòng, watermark, Telegram, thống kê (insights), tự trả lời bình luận, tải và dựng video từ kênh khác.
-  - Proxy, lấy token từ cookie, tự tạo app Meta hàng loạt. Người dùng chỉ đăng lên trang của mình nên không cần các phần này.
+  - Instagram, AI, watermark, thống kê (insights), tự trả lời bình luận, inbox, tải và dựng video từ kênh khác, đổi avatar/bìa/tiểu sử trang, Story.
+  - Proxy, lấy token từ cookie, pool token và số luồng, tự tạo app Meta hàng loạt. Người dùng chỉ đăng lên trang của mình nên không cần các phần này.
   - Đăng nhập và nhiều người dùng. Server chỉ nghe ở `127.0.0.1`.
-  - Đẩy lịch lên Facebook (`scheduled_publish_time`). Có thể thêm sau, xem mục 4.
+  - (Kho nội dung, Telegram và đẩy lịch lên Facebook trước đây nằm ở đây. Sau khi xem LoHa thật, chúng đã chuyển vào mục 9.)
 - **Coi là thất bại nếu**
   - Bài đăng trùng (một bài lên một trang hai lần) do retry hoặc do worker khởi động lại.
   - Token lưu dạng rõ trong DB.
@@ -42,6 +42,7 @@ Bản này chỉ làm Facebook Page. Các tính năng khác của LoHa làm ở 
 | **Cách 1: tool tự giữ lịch, worker đăng khi đến giờ** | Làm được đủ tính năng kiểu LoHa (khung giờ, giãn cách, spintax, comment đầu bài, retry, sửa hoặc huỷ dễ). Máy phải bật lúc đăng | **Chọn** (người dùng chọn) |
 | Cách 2: đẩy lịch lên Facebook (`scheduled_publish_time`) | Tắt máy vẫn đăng. Nhưng chỉ hẹn được từ 10 phút đến khoảng 30 ngày, không có comment đầu bài, khó sửa hoặc huỷ hàng loạt | Loại |
 | Cách 3: kết hợp (giữ hàng đợi, đẩy trước lịch vài ngày tới lên Facebook) | Tắt máy vẫn đăng, nhưng phải đồng bộ hai chiều nên phức tạp nhất | Để sau. Thiết kế bản này không chặn đường thêm Cách 3 |
+| **Cập nhật sau khi xem LoHa thật:** chọn chế độ **theo từng trang** (Tool tự đăng / Facebook tự đăng) | LoHa làm đúng như vậy. Trang nào muốn tắt máy vẫn đăng thì chọn "Facebook tự đăng" và chấp nhận các giới hạn của Cách 2 | **Chọn**, xem 9.1. Cách 1 vẫn là mặc định |
 
 ## 5. Những gì người dùng đã quyết
 - Trước mắt chỉ làm Facebook, đăng vào Fanpage của chính mình.
@@ -73,7 +74,7 @@ Bản này chỉ làm Facebook Page. Các tính năng khác của LoHa làm ở 
 - Phiên bản Graph API ghim trong một hằng số duy nhất (ví dụ `GRAPH_VERSION`). Người làm chọn bản ổn định mới nhất lúc làm.
 
 ### 6.3 Mô hình dữ liệu (Drizzle, mỗi bảng một file)
-- `settings`: lưu dạng key–value, gồm `fb_app_id`, `fb_app_secret` (mã hoá), `spacing_min_minutes` (mặc định 3), `spacing_max_minutes` (mặc định 8), `missed_grace_hours` (mặc định 12).
+- `settings`: lưu dạng key–value, gồm `fb_app_id`, `fb_app_secret` (mã hoá), `spacing_min_minutes` (mặc định 3), `spacing_max_minutes` (mặc định 8), `missed_grace_hours` (mặc định 6, xem 9.3).
 - `pages`: `id` (Page ID của Facebook), `name`, `picture_url`, `access_token` (mã hoá), `status` (`active` | `token_invalid` | `disabled`), `created_at`, `updated_at`.
 - `page_slots`: các khung giờ của trang. Gồm `id`, `page_id`, `time_of_day` (`HH:mm`), `weekdays` (mảng 0–6, mặc định cả tuần).
 - `posts`: bài gốc. Gồm `id`, `kind` (`text` | `link` | `photos` | `video` | `reel`), `content` (có thể chứa spintax), `link_url`, `first_comment` (có thể chứa spintax), `created_at`.
@@ -158,7 +159,18 @@ Toàn bộ nằm trong module `facebook/`. Mỗi loại bài một file publishe
 **Shared** (`packages/shared`): schema Zod cho các request và response, hàm spintax, enum trạng thái.
 
 ### 6.10 Giao diện
-Menu: **Tổng quan · Soạn bài · Hàng đợi · Fanpage · Cài đặt**.
+Menu: **Tổng quan · Soạn bài · Hàng đợi · Fanpage · Cài đặt**. Khi làm phần mở rộng ở mục 9, menu thêm các mục **Kho nội dung · Thư mục nhập · Cảnh báo**.
+- **Giao diện (người dùng đã quyết):**
+  - Tông tối dịu mắt, không dùng nền đen tuyệt đối và không dùng chữ trắng tinh.
+  - Phong cách phá cách, không theo kiểu admin dashboard thông thường.
+  - Font **Be Vietnam Pro** cho toàn bộ app.
+  - Mockup tham chiếu nằm ở artifact thiết kế, xem mục 9.8.
+  - **Có cả theme tối và theme sáng** (người dùng đã quyết). Nút chuyển theme nằm ở cuối menu, lựa chọn lưu vào `localStorage`, mặc định theo cài đặt của hệ điều hành.
+    - Theme sáng dùng nền giấy ấm `#F3F0E9`, không dùng trắng tinh.
+    - Bảng màu của cả hai theme nằm trong mockup.
+  - **Card và khung chỉ bo góc nhẹ** (người dùng đã quyết): card 10px, ô nhập liệu 8px. Nút vẫn bo tròn hẳn (dạng viên thuốc).
+  - Khi làm, dùng antd `ConfigProvider`: `theme.darkAlgorithm` cho theme tối, `theme.defaultAlgorithm` cho theme sáng, token màu lấy từ mockup, `borderRadius` 8 và `borderRadiusLG` 10.
+  - Giao diện tự thiết kế, không sao chép bố cục hay asset của LoHa.
 ```
 ┌ Sider ──────┬─ Hàng đợi ───────────────────────────────┐
 │ Tổng quan   │ [Lọc: trang ▾] [trạng thái ▾]   [+ Soạn]  │
@@ -214,7 +226,7 @@ Menu: **Tổng quan · Soạn bài · Hàng đợi · Fanpage · Cài đặt**.
 - **Không lưu token người dùng.** Chỉ lưu Page token đã mã hoá. Thêm trang mới thì dán lại token.
 - **Khoá mã hoá trong `.env`** (`TOKEN_ENC_KEY`). Lệnh setup sinh khoá nếu chưa có. Mất khoá thì phải nhập lại token.
 - **Giãn cách mặc định 3–8 phút** giữa các trang khi đăng cùng một bài.
-- **Đăng bù trễ tối đa 12 giờ.** Trễ hơn thì đánh dấu `missed` để người dùng tự xếp lại giờ, tránh tình huống bài "chào buổi sáng" lên lúc nửa đêm.
+- **Đăng bù trễ tối đa 6 giờ** (ban đầu là 12, đổi theo 9.3). Trễ hơn thì đánh dấu `missed` để người dùng tự xếp lại giờ, tránh tình huống bài "chào buổi sáng" lên lúc nửa đêm.
 - **Retry 3 lần (sau 1, 5, 15 phút)** cho lỗi tạm thời.
 - **Target kẹt ở `publishing` thì đánh dấu `failed`, không tự đăng lại**, vì đăng trùng tệ hơn bỏ lỡ.
 - **Lỗi comment đầu bài không làm hỏng bài** và không bao giờ đổi trạng thái trang.
@@ -225,3 +237,93 @@ Menu: **Tổng quan · Soạn bài · Hàng đợi · Fanpage · Cài đặt**.
 - **Chọn biến thể spintax một lần khi tạo target**, không chọn lại lúc đăng.
 - **Không có đăng nhập.** Server bind `127.0.0.1`.
 - Postgres chạy bằng **Docker Compose** thay vì cài trực tiếp.
+
+## 9. Bổ sung sau khi xem LoHa thật (2026-12-08)
+Người dùng muốn tính năng "càng giống LoHa càng tốt". Claude đã mở bản LoHa 6.3.2 đang cài trên máy (đã đăng nhập sẵn) qua cổng debug, chỉ đọc màn hình, không đổi dữ liệu. Phần dưới đây ghi lại **tính năng** cần có. Không sao chép code, chữ, bố cục hay asset của LoHa.
+
+Phần lõi (mục 1–8) vẫn làm theo Kế hoạch B. Mục này làm ở **Kế hoạch C**, sau khi Kế hoạch B chạy được. Riêng cột `pages.publish_mode` và trạng thái `draft` nên có sẵn từ Kế hoạch B, để không phải migrate hai lần.
+
+### 9.1 Chế độ đăng theo trang
+- Bảng `pages` có thêm cột `publish_mode`, nhận một trong hai giá trị:
+  - `tool` (mặc định): tool giữ lịch và worker đăng đúng giờ. Máy phải bật.
+  - `facebook`: lịch được đẩy lên Facebook ngay khi target được tạo hoặc dời giờ, rồi **Facebook tự đăng**, tắt máy vẫn đăng. Cách gọi API:
+    - Bài chữ, link, ảnh: `published=false` kèm `scheduled_publish_time`.
+    - Video và Reels: dùng tham số hẹn lịch tương ứng. Spike phải xác nhận Reels có hẹn lịch được qua API không. Nếu không được, Reels của trang ở chế độ này vẫn đăng theo kiểu `tool` và hiện ghi chú.
+- **Ràng buộc của chế độ `facebook`:**
+  - Giờ đăng phải cách hiện tại **từ 10 phút đến 30 ngày**.
+    - Target còn ≤ 10 phút thì đăng ngay.
+    - Target xa hơn 30 ngày thì tạm giữ ở `queued`. Một job hằng ngày đẩy lên Facebook khi target đã nằm trong khoảng cho phép.
+  - Target đã đẩy lên Facebook có thêm trạng thái `scheduled_on_fb` và lưu `fb_post_id` ngay từ lúc đẩy. Hàng đợi hiện link bài như LoHa.
+  - Sửa nội dung hoặc đổi giờ: gọi API cập nhật bài đã hẹn. Huỷ thì xoá bài đã hẹn trên Facebook. Nếu Facebook từ chối, target thành `failed` kèm lý do.
+  - Comment đầu bài: Facebook không hỗ trợ đăng sẵn. Tool tạo một job đăng comment lúc `scheduled_at + 2 phút`.
+    - Máy tắt lúc đó thì comment được đăng bù trong `missed_grace_hours`.
+    - Quá hạn thì bỏ, ghi cảnh báo trên target. Bài vẫn tính là đăng thành công.
+  - Để biết bài đã thật sự lên, worker định kỳ hỏi trạng thái các target `scheduled_on_fb` đã qua giờ, rồi chuyển sang `published`.
+- **Chế độ mặc định chung** nằm trong `settings` (`default_publish_mode`). Trang tự đặt riêng thì dùng cài đặt của trang.
+
+### 9.2 Quy tắc hẹn lịch theo trang
+Thay `page_slots` đơn giản bằng bảng `page_schedule_rules`, mỗi trang có tối đa một quy tắc đang bật:
+- `rule_type`:
+  - `interval`: N phút, giờ hoặc ngày giữa hai bài. Có sẵn các nút chọn nhanh 20 phút, 30 phút, 1 giờ, 2 giờ, 4 giờ, 6 giờ, 12 giờ, 1 ngày.
+  - `fixed_slots`: các giờ cố định trong ngày, kèm ngày trong tuần. Đây chính là `page_slots` cũ.
+- `first_post_immediately`: bài đầu tiên của hàng chờ đăng ngay.
+- `quiet_hours`: không đăng ban đêm. Mặc định tắt, khi bật là **23:00–06:00** (Claude quyết). Giờ rơi vào khoảng này thì dời sang 06:00.
+- Áp quy tắc cho nhiều trang cùng lúc: chọn nhiều trang rồi bấm "Áp dụng".
+- Hàm tính lịch ở 6.5 vẫn là hàm thuần, nhận thêm quy tắc qua tham số.
+
+### 9.3 Bài quá hạn khi máy tắt lâu
+- LoHa dời bài quá hạn hơn 6 giờ sang khung kế tiếp.
+- Tool này thêm setting `missed_policy`:
+  - `shift_next_slot` (mặc định, giống LoHa): dời sang khung trống kế tiếp theo quy tắc của trang, giữ `original_scheduled_at`.
+  - `mark_missed`: giữ hành vi ở 6.6.
+- Ngưỡng vẫn là `missed_grace_hours`. Mặc định **6 giờ**, đổi từ 12 để giống LoHa (Claude quyết).
+
+### 9.4 Kho nội dung (pool)
+- Bảng `content_pools` (`id`, `kind`: `caption` | `comment` | `link`, `name`) và `pool_items` (`pool_id`, `text`, có thể chứa spintax).
+- Gán pool cho từng trang hoặc nhóm trang. Mỗi trang có tối đa một pool cho mỗi loại.
+- Lúc tạo target từ file nhập (9.5), hoặc khi bài soạn để trống caption hay comment, tool bốc ngẫu nhiên một mục trong pool của trang rồi render spintax.
+- **Cách bốc (Claude quyết):** xoay vòng không lặp. Đã bốc hết thì mới bốc lại từ đầu, để các bài liên tiếp không trùng caption.
+
+### 9.5 Thư mục nhập (kéo thả file là thành bài)
+- Thư mục gốc `data/inbox/`, đổi được trong Cài đặt. Mỗi trang một thư mục con `<TênTrang>_<PageID>`, mỗi nhóm trang một thư mục con `group_<TênNhóm>`. Tool tự tạo các thư mục này.
+- Worker quét thư mục (theo dõi thay đổi, có quét định kỳ dự phòng):
+  - file `.mp4` hoặc `.mov` dọc 9:16 thành bài `reel`;
+  - video khác thành bài `video`;
+  - ảnh thành bài `photos`.
+- File thả vào thư mục nhóm được **chia đều** cho các trang trong nhóm, trang ít bài chờ nhất nhận trước.
+- Caption lấy theo thứ tự: pool caption của trang, rồi tên file (bỏ đuôi, đổi `_` thành dấu cách), rồi để trống. Quy tắc này chỉnh được trong Cài đặt.
+- File được chuyển vào `data/media/` và thành target `queued`, xếp theo quy tắc hẹn lịch của trang. Trang chưa có quy tắc thì target thành `draft`.
+- Không nhập trùng: lưu hash SHA-256 của file. File trùng thì bỏ qua và ghi log.
+
+### 9.6 Nhóm trang
+- Bảng `page_groups` (`id`, `name`) và cột `pages.group_id` (có thể để trống).
+- Nhóm dùng để lọc ở mọi danh sách, để áp quy tắc hẹn lịch, gán pool và làm thư mục nhập chung.
+- Trang trong nhóm dùng cài đặt của nhóm, trừ khi trang đặt riêng. Thứ tự áp dụng: trang, rồi nhóm, rồi mặc định chung.
+
+### 9.7 Cảnh báo, Telegram, dọn file, xuất danh sách
+- **Cảnh báo:** cứ 10 phút một job tự kiểm tra, rồi ghi vào bảng `alerts` (`code`, `severity`: `blocking` | `major` | `minor`, `message`, `fix_hint`, `first_seen`, `last_seen`, `count`, `dismissed`). Các mục kiểm tra:
+  - token trang hỏng;
+  - trang chưa có quy tắc nhưng có bài chờ;
+  - Docker hoặc DB chậm;
+  - ổ đĩa còn dưới 5 GB;
+  - chưa nối Telegram;
+  - có target `failed` trong 24 giờ qua;
+  - thư mục nhập không tồn tại.
+
+  Trang **Cảnh báo** chia nhóm theo mức độ. Mỗi mục có cách sửa, nút tới chỗ sửa và nút ẩn.
+- **Telegram:** nhập Bot Token, bấm "Tự lấy Chat ID" (đọc `getUpdates`), rồi "Gửi thử". Bot Token mã hoá như Page token. Tool gửi tin khi:
+  - có cảnh báo mức `blocking` hoặc `major` mới;
+  - target `failed`;
+  - token hỏng;
+  - bản tóm tắt hằng ngày lúc 21:00 (Claude quyết, tắt được).
+- **Dọn file đã đăng:** setting `auto_cleanup`, mặc định tắt. Khi bật, tool xoá file media của target đã `published` quá N ngày (mặc định 3). Có thêm nút xoá ngay trong Hàng đợi.
+- **Xuất danh sách:** Hàng đợi có nút xuất CSV (UTF-8 có BOM để Excel đọc đúng tiếng Việt) theo bộ lọc đang chọn.
+
+### 9.8 Thiết kế giao diện
+- Mockup tham chiếu là một artifact thiết kế: tông tối dịu, phá cách, font Be Vietnam Pro.
+- Các màn hình: Tổng quan, Hàng đợi, Soạn bài, Fanpage (có quy tắc hẹn lịch), Cảnh báo.
+- Màu và token được đưa vào `apps/web/src/app/theme.ts`.
+- Mockup là để định hướng. Người làm bám theo màu, chữ, khoảng cách và tinh thần của mockup, còn chi tiết thì dùng component antd.
+
+### 9.9 Không làm (dù LoHa có)
+Proxy, pool token và số luồng, đổi avatar/bìa/tiểu sử, Story, Instagram, Trợ lý AI, Inbox, kênh nguồn (YouTube/TikTok), báo cáo follower (cần quyền insights, để sau).

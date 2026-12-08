@@ -10,6 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-08-dang-bai-facebook-design.md`. Kế hoạch này giả định Kế hoạch A đã xong, gồm `createApp(deps)`, `parseEnv`, `createDb`, `createBoss`, `http`, `AppShell` và `menuItems`.
 
+**Mockup giao diện:** https://claude.ai/artifact/GJDuoAkLtpLnx2asZ2ThQ2. Gồm 4 màn ở cả theme tối và sáng: Tổng quan, Soạn bài, Hàng đợi, Fanpage.
+
+**Phạm vi:** spec mục 1–8 và phần giao diện ở 6.10. Các tính năng giống LoHa ở spec mục 9 làm ở **Kế hoạch C** (`2026-12-08-C-tinh-nang-giong-loha.md`). Kế hoạch này chỉ chừa sẵn chỗ để Kế hoạch C dùng mà không phải migrate lại: cột `pages.publish_mode`, các trạng thái `draft` và `scheduled_on_fb`, và Task 0 thử thêm phần hẹn lịch trên Facebook.
+
 ## Bổ sung từ review Kế hoạch A (bắt buộc)
 Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi việc thuộc về task được ghi trong ngoặc:
 - **Chặn Host và Origin** (Task 2, trước khi có token): thêm middleware trong `createApp`.
@@ -22,7 +26,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - `http()` phía web:
   - thêm tuỳ chọn `json?: unknown` (tự `JSON.stringify` và tự đặt `content-type`);
   - response sai schema thì bọc thành `ApiError(status, 'invalid_response')`, không ném ZodError ra ngoài.
-  - Có test cho cả hai (Task 12).
+  - Có test cho cả hai (Task 13).
 - Worker (Task 11):
   - `boss.start()` lỗi (ví dụ DB chưa lên) thì thử lại có backoff, không để chết hẳn;
   - `boss.stop({ graceful: true, timeout: 10_000 })` phải xong trước mốc hard-exit 15 giây.
@@ -32,7 +36,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - Phiên bản Graph API ghim trong một hằng số duy nhất là `GRAPH_VERSION` (`apps/server/src/modules/facebook/graph-version.ts`). Lấy bản ổn định mới nhất lúc làm.
 - Quyền cần cấp: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `pages_manage_engagement`.
 - Token người dùng **không lưu**. Page token và App Secret lưu dạng `iv:tag:ciphertext` (AES-256-GCM, khoá `TOKEN_ENC_KEY` là 32 byte base64).
-- Mặc định `spacing_min_minutes=3`, `spacing_max_minutes=8`, `missed_grace_hours=12`. Retry lỗi tạm thời: tối đa 3 lần, sau 1, 5 rồi 15 phút. Target kẹt ở `publishing` quá **15 phút** thì thành `failed`.
+- Mặc định `spacing_min_minutes=3`, `spacing_max_minutes=8`, `missed_grace_hours=6` (spec 9.3 đổi từ 12 xuống 6). Retry lỗi tạm thời: tối đa 3 lần, sau 1, 5 rồi 15 phút. Target kẹt ở `publishing` quá **15 phút** thì thành `failed`.
 - Thông báo cho target kẹt và cho lỗi mơ hồ ở bước cuối, đúng nguyên văn: `Không rõ đã đăng hay chưa, hãy kiểm tra trên trang`.
 - Giới hạn media:
   - ảnh jpg/png/webp, tối đa **10 MB**, tối đa **10 ảnh**;
@@ -44,6 +48,11 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - Lỗi comment đầu bài **không** làm target `failed` và **không** đổi trạng thái trang, chỉ ghi vào `comment_warning`.
 - Server bind `127.0.0.1`, không có đăng nhập.
 - Các quy tắc chung của Kế hoạch A vẫn áp dụng: mỗi file một trách nhiệm, phụ thuộc truyền qua tham số, không sao chép từ `_reference/`.
+- **Giao diện:**
+  - Font **Be Vietnam Pro**, đóng gói cục bộ bằng `@fontsource/be-vietnam-pro` (các độ đậm 400, 500, 600, 700, 800) để dùng được khi không có mạng.
+  - Có **theme tối và theme sáng**. Lựa chọn lưu ở `localStorage` với khoá `tap.theme`. Chưa lưu thì theo `prefers-color-scheme`.
+  - Card bo góc **10px** (`borderRadiusLG`), ô nhập liệu **8px** (`borderRadius`). Nút bo tròn hẳn (`shape="round"`).
+  - Bám theo màu và bố cục của mockup. Không sao chép giao diện LoHa.
 
 ## Review Focus
 - **Spintax lệch ngoặc hoặc có ký tự escape** (`{a|b`, `a}`, `\{`): giữ nguyên thành chữ, không crash, không nuốt mất nội dung. Có test ở Task 1.
@@ -65,7 +74,14 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
   3. Dùng Graph API Explorer lấy token, đăng thử `POST /{page-id}/feed` lên một Fanpage test, **khi app còn ở chế độ Development**.
   4. Mở bài bằng tài khoản khác hoặc trình duyệt ẩn danh.
 - [ ] **Step 2:** Nếu bài không hiện công khai, chuyển app sang **Live** (Standard Access, cần URL chính sách quyền riêng tư) rồi thử lại.
-- [ ] **Step 3:** Ghi kết quả vào file ghi chú: chế độ nào cho bài hiện công khai, các bước bấm cụ thể. Task 12 viết hướng dẫn trong trang Cài đặt dựa trên file này.
+- [ ] **Step 2b (cho Kế hoạch C):** Trên cùng trang test, thử hẹn lịch trên Facebook:
+  - `POST /{page-id}/feed {message, published:false, scheduled_publish_time:<unix sau 15 phút>}`;
+  - một ảnh với `published:false` kèm `scheduled_publish_time`;
+  - Reels: `finish` với `video_state:'SCHEDULED'` kèm `scheduled_publish_time` (xem tài liệu Meta hiện hành);
+  - sửa nội dung và xoá một bài đã hẹn.
+
+  Ghi lại loại nào hẹn được, bài có tự lên đúng giờ không, và ID trả về dùng được cho comment không.
+- [ ] **Step 3:** Ghi kết quả vào file ghi chú: chế độ nào cho bài hiện công khai, các bước bấm cụ thể, và kết quả Step 2b. Task 13 viết hướng dẫn trong trang Cài đặt dựa trên file này.
 - [ ] **Step 4:** Commit `docs: kết quả spike hiển thị công khai`.
 
 ### Task 1: Shared gồm spintax, enum, schema
@@ -84,11 +100,12 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - Produces:
   - `renderSpintax(text: string, rng?: () => number): string`
   - `POST_KINDS = ['text','link','photos','video','reel'] as const` và `PostKind`
-  - `TARGET_STATUSES = ['queued','publishing','published','failed','missed','cancelled'] as const` và `TargetStatus`
+  - `TARGET_STATUSES = ['draft','queued','scheduled_on_fb','publishing','published','failed','missed','cancelled'] as const` và `TargetStatus`. Kế hoạch B chưa tạo ra `draft` và `scheduled_on_fb`. Hai trạng thái này có sẵn để Kế hoạch C dùng.
   - `PAGE_STATUSES = ['active','token_invalid','disabled'] as const`
+  - `PUBLISH_MODES = ['tool','facebook'] as const` và `PublishMode`
   - `MAX_CONTENT_LENGTH = 63206`
   - `settingsSchema` `{ fbAppId: string; fbAppSecret?: string; spacingMinMinutes: int≥0; spacingMaxMinutes: int≥min; missedGraceHours: int≥1 }`. `fbAppSecret` chỉ có chiều ghi, GET trả `hasAppSecret: boolean`.
-  - `pageDto` `{ id, name, pictureUrl, status }`, `slotDto` `{ id?, timeOfDay: /^\d{2}:\d{2}$/, weekdays: int[0..6][] }`
+  - `pageDto` `{ id, name, pictureUrl, status, publishMode }`, `slotDto` `{ id?, timeOfDay: /^\d{2}:\d{2}$/, weekdays: int[0..6][] }`
   - `postDraftSchema` `{ kind, content, linkUrl?, firstComment?, mediaIds: string[], pageIds: string[] (≥1), schedule: { mode:'now' } | { mode:'at', at: iso } | { mode:'slots' } }`. Có refine:
     - `link` cần `linkUrl`;
     - `photos` cần 1–10 media;
@@ -149,7 +166,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 **Interfaces:**
 - Produces bảng Drizzle (tên cột snake_case trong DB, camelCase trong TS):
   - `settings(key text pk, value text not null)`
-  - `pages(id text pk, name, picture_url, access_token text, status text default 'active', created_at, updated_at)`
+  - `pages(id text pk, name, picture_url, access_token text, status text default 'active', publish_mode text default 'tool', created_at, updated_at)`. Kế hoạch B luôn đăng theo kiểu `tool`. Kế hoạch C mới đọc `publish_mode`.
   - `page_slots(id uuid pk, page_id fk→pages on delete cascade, time_of_day text, weekdays smallint[] default {0..6})`
   - `posts(id uuid pk, kind, content text, link_url, first_comment, created_at)`
   - `media(id uuid pk, post_id uuid null fk→posts, path, mime, size bigint, kind text 'image'|'video', width int null, height int null, duration_sec real null, order int default 0, created_at)`. `post_id` để null cho đến khi tạo bài.
@@ -216,7 +233,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
   - Routes `GET /api/settings`, `PUT /api/settings`.
 
 - [ ] **Step 1: Write the failing tests** (repo giả bằng `Map`).
-  - DB trống ⇒ `get()` trả mặc định `3/8/12` và `hasAppSecret:false`.
+  - DB trống ⇒ `get()` trả mặc định `3/8/6` và `hasAppSecret:false`.
   - `update({ fbAppSecret:'s' })` ⇒ repo lưu giá trị **khác** `'s'`, `getAppCredentials().appSecret === 's'`.
   - `update` với `spacingMax < spacingMin` ⇒ ném `HttpError` 400.
   - `update` không gửi `fbAppSecret` ⇒ giữ nguyên secret cũ.
@@ -467,7 +484,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
   - comment lỗi ⇒ vẫn `published`, có `comment_warning`, trang không đổi;
   - job chạy trùng khi target đã `published` ⇒ không gọi `publish`;
   - job cũ khi `scheduled_at` đã dời ra sau ⇒ không gọi `publish`;
-  - trễ 13 giờ ⇒ `missed`;
+  - trễ 7 giờ ⇒ `missed`;
   - trang `disabled` ⇒ `failed` và **không có lời gọi graph nào**;
   - vừa đăng trang này 1 phút trước ⇒ dời giờ và enqueue, `original_scheduled_at` giữ nguyên;
   - `final` + `network` ⇒ `failed` đúng message, không enqueue;
@@ -482,15 +499,65 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - [ ] **Step 4:** Chạy test. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(worker): đăng target, retry, giãn cách, đăng bù, khôi phục kẹt`.
 
-### Task 12: Web cho Cài đặt và Fanpage
+### Task 12: Theme tối/sáng, font và khung giao diện
+
+**Files:**
+- Create:
+  - `apps/web/src/app/theme.ts`
+  - `apps/web/src/app/theme-mode.ts`
+  - `apps/web/src/shared/ui/molecules/ThemeSwitch.tsx`
+- Modify:
+  - `apps/web/src/main.tsx` (import font, bọc `ConfigProvider`)
+  - `apps/web/src/shared/ui/organisms/AppShell.tsx`
+  - `apps/web/package.json` (thêm `@fontsource/be-vietnam-pro`)
+- Test: `apps/web/src/app/theme.test.ts`, `apps/web/src/app/theme-mode.test.ts`, cập nhật test của `AppShell`
+
+**Interfaces:**
+- Produces:
+  - `PALETTE: Record<'dark'|'light', Palette>`. Giá trị lấy đúng từ mockup:
+    - **dark:**
+      - nền: `bg #131218`, `nav #17161D`, `navBorder #2A2932`, `panel #1B1A21`, `active #25232D`, `chip #2A2833`
+      - chữ: `text #ECE6DC`, `muted #A39DAF`, `dim #8A8496`
+      - đường kẻ và ô nhập: `rowLine #26252D`, `lineStrong #3A3843`, `inputBg #15141A`, `inputBorder #33313C`
+      - nhấn: `accent #F2A86F`, `onAccent #24160A`, `accentText #F2A86F`
+      - trạng thái: `mint #86CFB4`, `amber #E6C36B`, `lilac #B4A3F2`, `rose #EE8F8F`, `sky #8EC1F0`
+    - **light:**
+      - nền: `bg #F3F0E9`, `nav #ECE8DF`, `navBorder #DDD8CD`, `panel #FBF9F5`, `active #E2DDD2`, `chip #E9E4DA`
+      - chữ: `text #1F1D25`, `muted #5C5766`, `dim #6B6674`
+      - đường kẻ và ô nhập: `rowLine #ECE7DE`, `lineStrong #CFC9BD`, `inputBg #F6F3ED`, `inputBorder #D6D0C4`
+      - nhấn: `accent #F2A86F`, `onAccent #24160A`, `accentText #A6501A`
+      - trạng thái: `mint #2E7A5E`, `amber #855F0C`, `lilac #5F4BB8`, `rose #B03A3A`, `sky #2D6698`
+  - `buildTheme(mode): ThemeConfig` (antd):
+    - `algorithm`: `darkAlgorithm` cho theme tối, `defaultAlgorithm` cho theme sáng;
+    - `token`: `fontFamily: "'Be Vietnam Pro', system-ui, sans-serif"`, `colorPrimary: accent`, `colorBgLayout: bg`, `colorBgContainer: panel`, `colorText: text`, `colorTextSecondary: muted`, `colorBorder: inputBorder`, `borderRadius: 8`, `borderRadiusLG: 10`;
+    - `components.Button.borderRadius: 999`;
+    - `components.Layout.siderBg: nav`.
+  - `STATUS_COLOR: Record<TargetStatus, keyof Palette>`: `queued`→amber, `scheduled_on_fb`→lilac, `published`→mint, `failed`→rose, `missed`→sky, còn lại→muted. Badge trạng thái dùng màu này làm chữ, nền là chính màu đó với độ trong suốt 14%.
+  - `useThemeMode(): { mode; setMode(m) }` và hàm thuần `initialMode(stored: string|null, prefersDark: boolean): 'dark'|'light'`.
+  - `AppShell`:
+    - menu đánh số `01 Tổng quan`, `02 Soạn bài`, `03 Hàng đợi`, `04 Fanpage`, `05 Cài đặt`;
+    - logo chữ `nhịp.`, dấu chấm tô màu `accent`;
+    - cuối menu có `ThemeSwitch` (hai nút Tối và Sáng) và ô trạng thái worker lấy từ health.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `initialMode(null, true) === 'dark'`, `initialMode(null, false) === 'light'`, `initialMode('light', true) === 'light'`. Giá trị rác ⇒ theo `prefersDark`.
+  - `buildTheme('light').token.borderRadiusLG === 10`, `fontFamily` chứa `Be Vietnam Pro`, `colorBgLayout === '#F3F0E9'`.
+  - `setMode('light')` ghi `localStorage['tap.theme'] = 'light'`.
+  - `menuItems` có đúng 5 mục theo thứ tự trên. Bấm "Sáng" trong `ThemeSwitch` ⇒ `setMode('light')` được gọi.
+- [ ] **Step 2:** Chạy test. Expected: FAIL.
+- [ ] **Step 3:** Viết code. Đặt `color-scheme` trên `<html>` theo mode, để thanh cuộn và ô nhập của trình duyệt đổi màu theo.
+- [ ] **Step 4:** Chạy test, rồi `pnpm dev`. Chuyển qua lại hai theme. Expected: test PASS, trang Tổng quan đổi màu, font Be Vietnam Pro hiện đúng dấu tiếng Việt.
+- [ ] **Step 5:** Commit `feat(web): theme tối/sáng, font Be Vietnam Pro, app shell mới`.
+
+### Task 13: Web cho Cài đặt và Fanpage
 
 **Files:**
 - Create:
   - `apps/web/src/features/settings/settings.api.ts`, `use-settings.ts`, `ui/SettingsForm.tsx`, `ui/MetaAppGuide.tsx`
   - `apps/web/src/features/pages/pages.api.ts`, `use-pages.ts`, `ui/ImportPagesModal.tsx`, `ui/PagesTable.tsx`, `ui/SlotsEditor.tsx`
   - `apps/web/src/routes/cai-dat.tsx`, `apps/web/src/routes/fanpage.tsx`
-- Modify: `apps/web/src/shared/ui/organisms/AppShell.tsx` (`menuItems`: Tổng quan, Soạn bài, Hàng đợi, Fanpage, Cài đặt)
 - Test: `apps/web/src/features/pages/ui/SlotsEditor.test.tsx`
+- Giao diện: màn Fanpage theo mockup 04 (danh sách trang dạng thẻ, khung chỉnh bên phải). Kế hoạch B chỉ có phần khung giờ cố định. Phần "Ai giữ lịch" và quy tắc khoảng nghỉ thuộc Kế hoạch C.
 
 **Interfaces:**
 - Consumes: các route ở Task 5 và Task 6, schema ở Task 1.
@@ -506,7 +573,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - [ ] **Step 4:** Chạy test, rồi `pnpm dev`, nhập thử một token thật. Expected: test PASS, danh sách trang hiện đúng.
 - [ ] **Step 5:** Commit `feat(web): cài đặt app meta, quản lý fanpage và khung giờ`.
 
-### Task 13: Web cho Soạn bài
+### Task 14: Web cho Soạn bài
 
 **Files:**
 - Create:
@@ -517,6 +584,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
   - `apps/web/src/features/composer/ui/SchedulePreviewTable.tsx`
   - `apps/web/src/routes/soan-bai.tsx`
 - Test: `apps/web/src/features/composer/ui/ComposerForm.test.tsx`
+- Giao diện: theo mockup 02 (form bên trái; xem trước biến thể và lịch dự kiến bên phải).
 
 **Interfaces:**
 - Consumes: `postDraftSchema`, `renderSpintax`, `POST /api/media`, `POST /api/posts/preview`, `POST /api/posts`.
@@ -530,7 +598,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - [ ] **Step 4:** Chạy test. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(web): soạn bài, media, xem trước lịch`.
 
-### Task 14: Web cho Hàng đợi và Tổng quan
+### Task 15: Web cho Hàng đợi và Tổng quan
 
 **Files:**
 - Create:
@@ -550,7 +618,10 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
   - `queued` ⇒ edit, reschedule, cancel
   - `failed` và `missed` ⇒ edit, retry, cancel
   - `published` ⇒ open
+  - `draft` ⇒ edit, reschedule, cancel (Kế hoạch C mới tạo ra trạng thái này)
+  - `scheduled_on_fb` ⇒ edit, cancel, open (Kế hoạch C)
   - `publishing` và `cancelled` ⇒ không có thao tác nào
+- Giao diện: Hàng đợi theo mockup 03 (nút lọc trạng thái có số đếm, thao tác theo từng dòng). Tổng quan theo mockup 01 (tiêu đề "Hôm nay còn N bài chờ lên sóng.", thẻ 24 giờ tới, dòng thời gian trong ngày có vạch "BÂY GIỜ", danh sách Fanpage).
 - `QueueTable` lọc theo trang và trạng thái, tự làm mới mỗi 15 giây. Bấm "Chọn lại biến thể" trong `EditTargetModal` sẽ gọi `GET /api/targets/:id/variant`. Lỗi 409 thì báo "Bài vừa bắt đầu đăng, không sửa được nữa" và tải lại danh sách.
 
 - [ ] **Step 1: Write the failing test.** `allowedActions` cho từng trạng thái, đúng như bảng trên.
@@ -559,7 +630,7 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - [ ] **Step 4:** Chạy test. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(web): hàng đợi, sửa/đổi giờ/thử lại, tổng quan`.
 
-### Task 15: Chạy thật và tự khởi động khi đăng nhập Windows
+### Task 16: Chạy thật và tự khởi động khi đăng nhập Windows
 
 **Files:**
 - Create: `apps/server/src/lib/serve-web.ts`, `scripts/start.ps1`, `scripts/autostart-install.ps1`, `scripts/autostart-remove.ps1`
@@ -589,10 +660,10 @@ Review toàn nhánh của Kế hoạch A để lại các việc sau. Mỗi vi�
 - [ ] **Step 5:** Chạy `pnpm autostart:install`, đăng xuất rồi đăng nhập lại Windows. Expected: sau khi Docker lên, `http://127.0.0.1:3000` mở được, có log trong `data/logs/`.
 - [ ] **Step 6:** Commit `feat: pnpm start, tự khởi động bằng Task Scheduler`.
 
-### Task 16: Kiểm chứng thật trên Fanpage test (cần người dùng)
+### Task 17: Kiểm chứng thật trên Fanpage test (cần người dùng)
 
 - [ ] **Step 1:** Chạy `pnpm typecheck && pnpm lint && pnpm test`. Expected: tất cả qua.
 - [ ] **Step 2:** Cùng người dùng, đăng mỗi loại một bài lên Fanpage test, mỗi bài có comment đầu bài: chữ, link, 1 ảnh, 3 ảnh, video, Reels. Expected: cả 6 bài thành `published`, link mở đúng bài, comment hiện với tư cách trang.
-- [ ] **Step 3:** Lên lịch một bài sau 3 phút, dừng worker, đợi 5 phút, bật lại worker. Expected: bài được đăng bù. Sửa `original_scheduled_at` của một target về 13 giờ trước ⇒ target thành `missed`.
+- [ ] **Step 3:** Lên lịch một bài sau 3 phút, dừng worker, đợi 5 phút, bật lại worker. Expected: bài được đăng bù. Sửa `original_scheduled_at` của một target về 7 giờ trước ⇒ target thành `missed`.
 - [ ] **Step 4:** Sửa nội dung một target `queued`. Expected: bài đăng ra đúng nội dung đã sửa.
 - [ ] **Step 5:** Ghi kết quả vào `docs/notes/` rồi commit `docs: kết quả kiểm chứng đăng thật`.
