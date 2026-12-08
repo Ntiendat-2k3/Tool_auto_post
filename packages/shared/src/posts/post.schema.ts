@@ -10,7 +10,7 @@ const scheduleSchema = z.discriminatedUnion('mode', [
 export const postDraftSchema = z
   .object({
     kind: z.enum(POST_KINDS),
-    content: z.string().max(MAX_CONTENT_LENGTH),
+    content: z.string(),
     linkUrl: z.string().optional(),
     firstComment: z.string().optional(),
     mediaIds: z.array(z.string()),
@@ -38,7 +38,7 @@ export type PostDraft = z.infer<typeof postDraftSchema>
 export const plannedTargetSchema = z.object({
   pageId: z.string(),
   scheduledAt: z.iso.datetime(),
-  renderedContent: z.string(),
+  renderedContent: z.string().max(MAX_CONTENT_LENGTH),
   renderedComment: z.string().nullable(),
 })
 export type PlannedTarget = z.infer<typeof plannedTargetSchema>
@@ -72,7 +72,7 @@ export type TargetDto = z.infer<typeof targetDto>
 
 export const updateTargetSchema = z.object({
   scheduledAt: z.iso.datetime().optional(),
-  renderedContent: z.string().optional(),
+  renderedContent: z.string().max(MAX_CONTENT_LENGTH).optional(),
   renderedComment: z.string().nullable().optional(),
 })
 export type UpdateTarget = z.infer<typeof updateTargetSchema>
