@@ -1,5 +1,5 @@
 import type { PoolDto, PoolItemDto, PoolKind } from '@tap/shared'
-import { and, count, eq } from 'drizzle-orm'
+import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import {
   contentPools,
@@ -29,6 +29,8 @@ export type PoolsRepository = {
   ): Promise<void>
   /** Các mục của kho hiệu lực (trang, rồi nhóm). Không có kho ⇒ mảng rỗng. */
   getEffectiveItems(pageId: string, kind: PoolKind): Promise<PoolItemRow[]>
+  /** used_round += 1 cho các mục (id đã xoá thì bỏ qua). */
+  incrementUsed(itemIds: string[]): Promise<void>
   /** Tăng used_round có điều kiện (chống bốc trùng khi chạy song song). true nếu trúng dòng. */
   markUsed(itemId: string, oldRound: number, newRound: number): Promise<boolean>
 }
@@ -150,6 +152,13 @@ export function createPoolsRepository(
         })
         .from(poolItems)
         .where(eq(poolItems.poolId, poolId))
+    },
+    async incrementUsed(itemIds) {
+      if (itemIds.length === 0) return
+      await db
+        .update(poolItems)
+        .set({ usedRound: sql`${poolItems.usedRound} + 1` })
+        .where(inArray(poolItems.id, itemIds))
     },
     async markUsed(itemId, oldRound, newRound) {
       const rows = await db

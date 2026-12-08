@@ -80,7 +80,7 @@ const app = createApp({
     posts: { getMedia: unused, busyByPage: unused, createWithTargets: unused },
     pages: pagesService,
     rules: { getEffectiveRule: async () => null },
-    pools: { peek: async () => null, pick: async () => null },
+    pools: { peekMany: async () => ({}), consume: async () => {} },
     settings,
     enqueue: unused,
   }),

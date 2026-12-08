@@ -127,6 +127,11 @@ export function ComposerForm({
     validationError = 'Chọn thời điểm đăng'
   } else if (media.some((m) => m.status === 'error')) {
     validationError = 'Có tệp tải lên lỗi, hãy xoá tệp đó'
+  } else if (kind === 'link' && !draftInput.linkUrl) {
+    // Schema dùng chung cho phép trống (để lấy từ kho); form tạm giữ kiểm tra này.
+    validationError = 'Bài link cần linkUrl'
+  } else if (kind === 'text' && content.trim() === '') {
+    validationError = 'Bài văn bản cần nội dung'
   } else {
     const parsed = postDraftSchema.safeParse(draftInput)
     if (parsed.success) draft = parsed.data

@@ -22,10 +22,13 @@ export function createPostsService(deps: {
   posts: PostsRepository
   pages: { list(): Promise<PageDto[]> }
   rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
-  /** peek: xem mục sẽ bốc (không tiêu thụ); pick: bốc và tiêu thụ. */
+  /** peekMany: xem mục sẽ bốc cho các trang (không ghi DB); consume: tăng used_round. */
   pools: {
-    peek(pageId: string, kind: PoolKind): Promise<string | null>
-    pick(pageId: string, kind: PoolKind): Promise<string | null>
+    peekMany(
+      pageIds: string[],
+      kind: PoolKind,
+    ): Promise<Record<string, { id: string; text: string } | null>>
+    consume(itemIds: string[]): Promise<void>
   }
   settings: Pick<SettingsService, 'getSchedulingParams'>
   enqueue: (targetId: string, at: Date) => Promise<void>
@@ -150,30 +153,56 @@ export function createPostsService(deps: {
         }
         throw e
       }
-      // Preview chỉ xem (peek) mục kho sẽ bốc, không tăng used_round; create bốc lại và tiêu thụ.
-      const fillContent = draft.content.trim() === ''
-      const fillComment = !draft.firstComment
+      // Preview chỉ xem mục kho sẽ bốc (mô phỏng xoay vòng trong bộ nhớ, không ghi DB);
+      // create dùng đúng chữ đã xem và tăng used_round theo poolItemIds.
+      const pageIds = planned.map((p) => p.pageId)
+      const captions =
+        draft.content.trim() === ''
+          ? await pools.peekMany(pageIds, 'caption')
+          : {}
+      const comments = draft.firstComment
+        ? {}
+        : await pools.peekMany(pageIds, 'comment')
       let link = draft.linkUrl ?? ''
-      if (draft.kind === 'link' && !link && draft.pageIds[0])
-        link = (await pools.peek(draft.pageIds[0], 'link')) ?? ''
+      let linkItemId: string | null = null
+      if (draft.kind === 'link' && !link) {
+        // Trang đầu tiên (theo pageIds) có kho link hiệu lực.
+        const links = await pools.peekMany(draft.pageIds, 'link')
+        const first = draft.pageIds.map((id) => links[id]).find((x) => x)
+        if (first) {
+          link = first.text
+          linkItemId = first.id
+        }
+      }
       const out: PlannedTarget[] = []
-      for (const p of planned) {
-        const content = fillContent
-          ? ((await pools.peek(p.pageId, 'caption')) ?? '')
-          : draft.content
-        requireFilled(draft.kind, content, link)
-        const renderedContent = renderSpintax(content, rng)
+      for (const [idx, p] of planned.entries()) {
+        const cap = captions[p.pageId]
+        const com = comments[p.pageId]
+        const renderedContent = cap
+          ? cap.text
+          : renderSpintax(draft.content, rng)
+        requireFilled(draft.kind, renderedContent, link)
         checkLength(renderedContent, all.get(p.pageId)?.name)
-        const comment = fillComment
-          ? await pools.peek(p.pageId, 'comment')
+        const renderedComment = com
+          ? com.text
           : draft.firstComment
-        const renderedComment = comment ? renderSpintax(comment, rng) : null
+            ? renderSpintax(draft.firstComment, rng)
+            : null
         if (renderedComment) checkLength(renderedComment)
+        const poolItemIds = [
+          cap?.id,
+          com?.id,
+          idx === 0 ? linkItemId : null,
+        ].filter((x): x is string => !!x)
         out.push({
           pageId: p.pageId,
           scheduledAt: p.scheduledAt.toISOString(),
           renderedContent,
           renderedComment,
+          ...(poolItemIds.length > 0 ? { poolItemIds } : {}),
+          ...(draft.kind === 'link' && link && !draft.linkUrl
+            ? { linkUrl: link }
+            : {}),
         })
       }
       return out
@@ -197,28 +226,11 @@ export function createPostsService(deps: {
       await checkMedia(input)
 
       const current = now()
-      // Ô trống thì bốc từ kho và tiêu thụ ngay; mục lưu có thể khác bản xem trước
-      // (preview chỉ xem). Kho rỗng/không có ⇒ giữ nguyên giá trị client gửi.
-      let linkUrl = input.linkUrl ?? ''
-      if (input.kind === 'link' && !linkUrl && input.pageIds[0])
-        linkUrl = (await pools.pick(input.pageIds[0], 'link')) ?? ''
-      const fillContent = input.content.trim() === ''
-      const fillComment = !input.firstComment
-      const filled: typeof input.targets = []
-      for (const t of input.targets) {
-        const content =
-          (fillContent && (await pools.pick(t.pageId, 'caption'))) ||
-          t.renderedContent
-        const comment =
-          (fillComment && (await pools.pick(t.pageId, 'comment'))) ||
-          t.renderedComment
-        requireFilled(input.kind, content, linkUrl)
-        filled.push({
-          ...t,
-          renderedContent: content,
-          renderedComment: comment,
-        })
-      }
+      // Dùng đúng chữ client gửi (đã xem ở preview); chỉ kiểm tra, không bốc lại.
+      const linkUrl = input.linkUrl || input.targets[0]?.linkUrl || ''
+      for (const t of input.targets)
+        requireFilled(input.kind, t.renderedContent, linkUrl)
+      const filled = input.targets
       const targets = filled.map((t) => {
         checkLength(t.renderedContent, all.get(t.pageId)?.name)
         if (t.renderedComment) checkLength(t.renderedComment)
@@ -244,6 +256,12 @@ export function createPostsService(deps: {
         mediaIds: input.mediaIds,
         targets,
       })
+      // Tiêu thụ kho sau commit; lỗi ở đây không được làm create thất bại.
+      try {
+        await pools.consume(input.targets.flatMap((t) => t.poolItemIds ?? []))
+      } catch (err) {
+        console.error('[posts] tiêu thụ kho lỗi:', describeError(err))
+      }
       // Enqueue sau commit; lỗi enqueue không được làm create thất bại (client
       // sẽ tạo lại ⇒ đăng đôi). Sweep của worker enqueue lại target queued đến hạn.
       for (const t of result.targets) {

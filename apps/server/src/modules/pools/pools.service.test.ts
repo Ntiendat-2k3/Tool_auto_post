@@ -25,8 +25,8 @@ function setup(items: Record<string, PoolItemRow[]>) {
   })
 }
 
-describe('poolsService.pick/peek', () => {
-  it('xoay vòng, tiêu thụ khi pick, không tiêu thụ khi peek', async () => {
+describe('poolsService.pick/peekMany', () => {
+  it('xoay vòng, tiêu thụ khi pick, không tiêu thụ khi peekMany', async () => {
     const items = {
       'p1:caption': [
         { id: 'a', text: 'A', usedRound: 0 },
@@ -34,7 +34,7 @@ describe('poolsService.pick/peek', () => {
       ],
     }
     const svc = setup(items)
-    expect(await svc.peek('p1', 'caption')).toBe('A')
+    expect((await svc.peekMany(['p1'], 'caption')).p1?.text).toBe('A')
     expect(items['p1:caption'].map((i) => i.usedRound)).toEqual([0, 0])
     expect(await svc.pick('p1', 'caption')).toBe('A')
     expect(await svc.pick('p1', 'caption')).toBe('B')
@@ -95,5 +95,18 @@ describe('poolsService.assign', () => {
         poolId: null,
       }),
     ).rejects.toMatchObject({ status: 400, code: 'not_found' })
+  })
+})
+
+describe('poolsService.peekMany mô phỏng xoay vòng', () => {
+  it('các trang chung kho nhận mục kế tiếp nhau, không ghi DB', async () => {
+    const shared = [
+      { id: 'a', text: 'A', usedRound: 0 },
+      { id: 'b', text: 'B', usedRound: 0 },
+    ]
+    const svc = setup({ 'p1:caption': shared, 'p2:caption': shared })
+    const r = await svc.peekMany(['p1', 'p2', 'p3'], 'caption')
+    expect([r.p1?.id, r.p2?.id, r.p3]).toEqual(['a', 'b', null])
+    expect(shared.map((i) => i.usedRound)).toEqual([0, 0])
   })
 })

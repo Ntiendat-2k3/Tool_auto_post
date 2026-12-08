@@ -38,6 +38,10 @@ export const plannedTargetSchema = z.object({
   scheduledAt: z.iso.datetime(),
   renderedContent: z.string().max(MAX_CONTENT_LENGTH),
   renderedComment: z.string().nullable(),
+  /** Id các mục kho đã dùng điền target này; create tăng used_round cho chúng. */
+  poolItemIds: z.array(z.string()).optional(),
+  /** Link lấy từ kho (bài link không nhập linkUrl); cùng giá trị ở mọi target. */
+  linkUrl: z.string().optional(),
 })
 export type PlannedTarget = z.infer<typeof plannedTargetSchema>
 

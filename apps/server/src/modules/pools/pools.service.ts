@@ -99,28 +99,51 @@ export function createPoolsService(deps: {
       )
     },
 
-    /** Xem mục sẽ bốc (không tăng used_round). null nếu không có kho/kho rỗng. */
-    async peek(pageId: string, kind: PoolKind): Promise<string | null> {
-      const items = await repo.getEffectiveItems(pageId, kind)
-      const picked = pickRotating(items, rng)
-      const item = picked && items.find((i) => i.id === picked.id)
-      return item ? renderSpintax(item.text, rng) : null
+    /**
+     * Xem mục sẽ bốc cho từng trang trong MỘT lượt, mô phỏng xoay vòng trong bộ nhớ
+     * (không ghi DB) để các trang chung kho nhận mục kế tiếp nhau.
+     */
+    async peekMany(
+      pageIds: string[],
+      kind: PoolKind,
+    ): Promise<Record<string, { id: string; text: string } | null>> {
+      const rounds = new Map<string, number>()
+      const out: Record<string, { id: string; text: string } | null> = {}
+      for (const pageId of pageIds) {
+        const items = (await repo.getEffectiveItems(pageId, kind)).map((i) => ({
+          ...i,
+          usedRound: rounds.get(i.id) ?? i.usedRound,
+        }))
+        const picked = pickRotating(items, rng)
+        const item = picked && items.find((i) => i.id === picked.id)
+        if (!picked || !item) {
+          out[pageId] = null
+          continue
+        }
+        rounds.set(item.id, picked.newRound)
+        out[pageId] = { id: item.id, text: renderSpintax(item.text, rng) }
+      }
+      return out
+    },
+
+    /** Tiêu thụ các mục đã dùng (create): used_round + 1, id đã xoá thì bỏ qua. */
+    async consume(itemIds: string[]): Promise<void> {
+      await repo.incrementUsed(
+        [...new Set(itemIds)].filter((i) => UUID.test(i)),
+      )
     },
 
     /** Bốc và đánh dấu đã dùng. Update trượt (chạy song song) ⇒ bốc lại, tối đa 3 lần. */
     async pick(pageId: string, kind: PoolKind): Promise<string | null> {
-      let last: string | null = null
       for (let i = 0; i < MAX_TRIES; i++) {
         const items = await repo.getEffectiveItems(pageId, kind)
         const picked = pickRotating(items, rng)
         const item = picked && items.find((x) => x.id === picked.id)
         if (!picked || !item) return null
-        last = item.text
         if (await repo.markUsed(item.id, item.usedRound, picked.newRound))
           return renderSpintax(item.text, rng)
       }
-      // Hết lượt thử: vẫn trả mục đã bốc cuối (chưa đánh dấu) thay vì để trống.
-      return last === null ? null : renderSpintax(last, rng)
+      return null
     },
   }
 }
