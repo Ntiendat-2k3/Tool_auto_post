@@ -74,9 +74,12 @@ export function createFbScheduleSync(deps: {
     )
   }
 
-  /** Bài đã tới giờ Facebook đăng thì không sửa/huỷ qua đường hẹn lịch nữa. */
+  /** Bài đã tới (hoặc còn ≤ 2 phút tới) giờ Facebook đăng thì không sửa/huỷ nữa. */
   function requireUpcoming(row: TargetRow): string {
-    if (!row.fbPostId || row.scheduledAt.getTime() <= now().getTime())
+    if (
+      !row.fbPostId ||
+      row.scheduledAt.getTime() <= now().getTime() + REVERT_MIN_LEAD_MS
+    )
       throw conflict('Bài đã tới giờ Facebook đăng, không sửa hoặc huỷ được')
     return row.fbPostId
   }

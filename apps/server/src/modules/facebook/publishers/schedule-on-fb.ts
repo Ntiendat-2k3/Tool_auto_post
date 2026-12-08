@@ -6,7 +6,7 @@ import {
   readBlob,
   videoPermalink,
 } from './helpers'
-import { inPhase } from './publish-error'
+import { inPhase, PublishError } from './publish-error'
 import { publishReel } from './publish-reel'
 import { type PublishInput, UPLOAD_TIMEOUT_MS } from './types'
 
@@ -16,8 +16,9 @@ import { type PublishInput, UPLOAD_TIMEOUT_MS } from './types'
  * PHỎNG ĐOÁN THEO TÀI LIỆU META, CHƯA KIỂM CHỨNG THẬT (không có kết quả spike):
  * - text/link: POST /{page}/feed với published=false + scheduled_publish_time
  *   (10 phút..30 ngày) — Pages API "Posts".
- * - photos: ảnh upload published=false + scheduled_publish_time +
- *   unpublished_content_type=SCHEDULED, rồi /{page}/feed với attached_media — Page Photos.
+ * - photos: ảnh upload published=false + temporary=true ("If the photo is used in a
+ *   scheduled post, temporary=true must be used"), rồi /{page}/feed với attached_media +
+ *   published=false + scheduled_publish_time + unpublished_content_type=SCHEDULED — Page Photos.
  * - video: POST /{page}/videos với published=false + scheduled_publish_time — Page Videos.
  * - reel: bước finish của /{page}/video_reels với video_state=SCHEDULED +
  *   scheduled_publish_time, tối đa 29 ngày — Reels Publishing API.
@@ -45,17 +46,61 @@ export class UnsupportedScheduleError extends Error {
   }
 }
 
+/**
+ * Giờ hẹn không còn trong khoảng Facebook nhận (đã sát giờ sau khi upload lâu, hoặc
+ * Facebook từ chối giờ hẹn). Chưa có bài hẹn nào trên Facebook: target đăng kiểu `tool`.
+ */
+export class ScheduleWindowError extends Error {
+  constructor(message = 'Giờ hẹn không còn trong khoảng Facebook cho phép') {
+    super(message)
+    this.name = 'ScheduleWindowError'
+  }
+}
+
 const unix = (d: Date) => String(Math.floor(d.getTime() / 1000))
+
+/** Facebook từ chối giờ hẹn (vd. "scheduled publish time is invalid"). */
+function isScheduleTimeRejection(e: unknown): e is PublishError {
+  if (!(e instanceof PublishError) || e.phase !== 'final') return false
+  const c = e.cause
+  return (
+    c.kind === 'other' && /schedul/i.test(`${c.fbMessage ?? ''} ${c.message}`)
+  )
+}
+
+/** Xoá (best effort) ảnh đã upload khi không tạo được bài. */
+async function discardPhotos(graph: GraphClient, ids: string[], token: string) {
+  for (const id of ids) await graph.delete(`/${id}`, token).catch(() => {})
+}
 
 /** Đẩy bài lên Facebook ở trạng thái hẹn giờ; Facebook tự đăng lúc `at`. */
 export async function scheduleOnFb(
   graph: GraphClient,
   input: PublishInput & { at: Date },
+  opts: { now?: () => number } = {},
 ): Promise<{ fbPostId: string; permalink: string | null }> {
   if (FB_SCHEDULE_MAX_DAYS[input.kind] === undefined)
     throw new UnsupportedScheduleError(input.kind)
+  const now = opts.now ?? Date.now
   const { pageId, pageToken, at } = input
   const when = unix(at)
+  /** Kiểm tra lại ngay trước lời gọi hẹn giờ (upload có thể đã mất nhiều phút). */
+  const assertLead = () => {
+    if (at.getTime() - now() <= FB_SCHEDULE_MIN_LEAD_MS)
+      throw new ScheduleWindowError()
+  }
+  const final = async <T>(fn: () => Promise<T>): Promise<T> => {
+    assertLead()
+    try {
+      return await inPhase('final', fn)
+    } catch (e) {
+      if (isScheduleTimeRejection(e))
+        throw new ScheduleWindowError(
+          `Facebook từ chối giờ hẹn: ${e.cause.fbMessage ?? e.message}`,
+        )
+      throw e
+    }
+  }
 
   if (input.kind === 'video') {
     const form = new FormData()
@@ -63,7 +108,7 @@ export async function scheduleOnFb(
     form.set('description', input.content)
     form.set('published', 'false')
     form.set('scheduled_publish_time', when)
-    const r = await inPhase('final', () =>
+    const r = await final(() =>
       graph.post<{ id: string }>(`/${pageId}/videos`, form, pageToken, {
         host: 'graph-video',
         timeoutMs: UPLOAD_TIMEOUT_MS,
@@ -73,10 +118,19 @@ export async function scheduleOnFb(
   }
 
   if (input.kind === 'reel') {
-    const r = await publishReel(graph, input, {
-      scheduledPublishTime: Number(when),
-    })
-    return { fbPostId: r.fbPostId, permalink: r.permalink }
+    try {
+      const r = await publishReel(graph, input, {
+        scheduledPublishTime: Number(when),
+        beforeFinish: assertLead,
+      })
+      return { fbPostId: r.fbPostId, permalink: r.permalink }
+    } catch (e) {
+      if (isScheduleTimeRejection(e))
+        throw new ScheduleWindowError(
+          `Facebook từ chối giờ hẹn: ${e.cause.fbMessage ?? e.message}`,
+        )
+      throw e
+    }
   }
 
   const body: Record<string, string> = {
@@ -85,32 +139,47 @@ export async function scheduleOnFb(
     scheduled_publish_time: when,
   }
   if (input.kind === 'link' && input.linkUrl) body.link = input.linkUrl
+  const photoIds: string[] = []
   if (input.kind === 'photos') {
-    const ids: string[] = []
-    for (const m of input.media) {
-      const id = await inPhase('prepare', async () => {
-        const form = new FormData()
-        form.set('source', await readBlob(m.path))
-        form.set('published', 'false')
-        form.set('scheduled_publish_time', when)
-        form.set('unpublished_content_type', 'SCHEDULED')
-        const r = await graph.post<{ id: string }>(
-          `/${pageId}/photos`,
-          form,
-          pageToken,
-          { timeoutMs: UPLOAD_TIMEOUT_MS },
-        )
-        return r.id
-      })
-      ids.push(id)
+    // Ảnh là đính kèm tạm, KHÔNG hẹn giờ riêng: chỉ bài /feed mang giờ hẹn, nên ảnh
+    // sót lại khi lỗi không tự lên trang.
+    body.unpublished_content_type = 'SCHEDULED'
+    try {
+      for (const m of input.media) {
+        const id = await inPhase('prepare', async () => {
+          const form = new FormData()
+          form.set('source', await readBlob(m.path))
+          form.set('published', 'false')
+          form.set('temporary', 'true')
+          const r = await graph.post<{ id: string }>(
+            `/${pageId}/photos`,
+            form,
+            pageToken,
+            { timeoutMs: UPLOAD_TIMEOUT_MS },
+          )
+          return r.id
+        })
+        photoIds.push(id)
+      }
+    } catch (e) {
+      await discardPhotos(graph, photoIds, pageToken)
+      throw e
     }
-    ids.forEach((id, i) => {
+    photoIds.forEach((id, i) => {
       body[`attached_media[${i}]`] = JSON.stringify({ media_fbid: id })
     })
   }
-  const { id } = await inPhase('final', () =>
-    graph.post<{ id: string }>(`/${pageId}/feed`, body, pageToken),
-  )
+  let id: string
+  try {
+    ;({ id } = await final(() =>
+      graph.post<{ id: string }>(`/${pageId}/feed`, body, pageToken),
+    ))
+  } catch (e) {
+    // Hết khung giờ hoặc Facebook từ chối giờ hẹn: chưa có bài nào, dọn ảnh tạm.
+    if (e instanceof ScheduleWindowError)
+      await discardPhotos(graph, photoIds, pageToken)
+    throw e
+  }
   return {
     fbPostId: id,
     permalink: await lookupPermalink(graph, id, pageToken),

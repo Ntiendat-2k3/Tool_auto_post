@@ -10,6 +10,11 @@ const RECHECK_MS = 10 * 60_000
 export const MAX_CONFIRM_RECHECKS = 6
 export const FB_PUBLISH_UNCONFIRMED = 'fb_publish_unconfirmed'
 
+/** Node Video trả permalink_url tương đối (vd. "/reel/123"): đổi thành link đầy đủ. */
+function absoluteLink(url: string): string {
+  return url.startsWith('/') ? `https://www.facebook.com${url}` : url
+}
+
 type PostState = {
   is_published?: boolean
   published?: boolean
@@ -65,7 +70,9 @@ export function createConfirmFbPublishedHandler(deps: {
       await targets.update(t.id, ['scheduled_on_fb'], {
         status: 'published',
         publishedAt: t.scheduledAt,
-        ...(state.permalink_url ? { permalink: state.permalink_url } : {}),
+        ...(state.permalink_url
+          ? { permalink: absoluteLink(state.permalink_url) }
+          : {}),
       })
       log(`target ${t.id} (trang ${t.pageId}) Facebook đã đăng`)
       return

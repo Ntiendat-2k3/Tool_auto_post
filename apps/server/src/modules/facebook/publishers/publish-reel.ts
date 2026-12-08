@@ -98,6 +98,7 @@ export async function publishReel(
           video_state: 'SCHEDULED',
           scheduled_publish_time: String(opts.scheduledPublishTime),
         }
+  opts.beforeFinish?.()
   await inPhase('final', () =>
     graph.post(
       `/${pageId}/video_reels`,

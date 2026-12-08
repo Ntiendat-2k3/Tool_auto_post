@@ -23,4 +23,6 @@ export type PublishOpts = {
   now?: () => number
   /** Reel hẹn giờ trên Facebook: Unix giây. Bỏ trống = đăng ngay. */
   scheduledPublishTime?: number
+  /** Gọi ngay trước bước finish (ném lỗi để dừng, vd. giờ hẹn đã quá sát). */
+  beforeFinish?: () => void
 }

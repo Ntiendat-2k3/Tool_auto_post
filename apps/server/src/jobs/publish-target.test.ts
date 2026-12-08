@@ -530,7 +530,8 @@ describe('publish-target handler — trang chế độ facebook', () => {
       { scheduledAt: min(120), renderedComment: 'bình luận' },
       {
         publishMode: 'facebook',
-        scheduleOnFb: (_g, input) => scheduleOnFb(fake.graph, input),
+        scheduleOnFb: (_g, input) =>
+          scheduleOnFb(fake.graph, input, { now: () => NOW.getTime() }),
       },
     )
     await s.handler('t1')
@@ -588,6 +589,28 @@ describe('publish-target handler — trang chế độ facebook', () => {
     expect(s.row.note).toBe(FB_UNSUPPORTED_NOTE)
     expect(s.row.status).toBe('queued')
     expect(s.publish).not.toHaveBeenCalled()
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('Facebook từ chối giờ hẹn: về queued (đăng kiểu tool), không failed', async () => {
+    const fake = fakeGraph(() => {
+      throw new GraphError('other', 'bad', {
+        code: 100,
+        fbMessage: 'The specified scheduled publish time is invalid.',
+      })
+    })
+    const s = setup(
+      { scheduledAt: min(120) },
+      {
+        publishMode: 'facebook',
+        scheduleOnFb: (_g, input) =>
+          scheduleOnFb(fake.graph, input, { now: () => NOW.getTime() }),
+      },
+    )
+    await s.handler('t1')
+    expect(fake.calls).toHaveLength(1)
+    expect(s.row.status).toBe('queued')
+    expect(s.row.errorCode).toBeUndefined()
     expect(s.enqueue).not.toHaveBeenCalled()
   })
 

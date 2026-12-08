@@ -13,6 +13,7 @@ export {
   FB_CONFIRM_DELAY_MS,
   FB_SCHEDULE_MAX_DAYS,
   FB_SCHEDULE_MIN_LEAD_MS,
+  ScheduleWindowError,
   scheduleOnFb,
   UnsupportedScheduleError,
   updateScheduled,

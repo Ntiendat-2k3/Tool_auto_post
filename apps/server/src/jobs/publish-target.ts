@@ -11,6 +11,7 @@ import {
   FB_SCHEDULE_MAX_DAYS,
   FB_SCHEDULE_MIN_LEAD_MS,
   PublishError,
+  ScheduleWindowError,
   UnsupportedScheduleError,
 } from '../modules/facebook/publishers'
 import {
@@ -79,6 +80,10 @@ export const MSG_TOKEN_INVALID = 'Token trang hỏng, hãy nhập lại'
 export const MSG_PAGE_DISABLED = 'Trang đang tắt'
 
 const WRITE_CAUSE_KINDS = ['network', 'server', 'transient'] as const
+
+function withNote(note: string | null, tag: string): string {
+  return note ? `${note} ${tag}` : tag
+}
 
 function isOneOf(kind: string, list: readonly string[]) {
   return list.includes(kind)
@@ -208,7 +213,17 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     if (target.note?.includes(FB_UNSUPPORTED_NOTE)) return
     if ((await pages.getPublishMode(target.pageId)) !== 'facebook') return
     const maxDays = FB_SCHEDULE_MAX_DAYS[target.kind]
-    if (maxDays !== undefined && lead > maxDays * DAY) return
+    if (maxDays === undefined) {
+      // Loại bài không hẹn được: ghi chú rồi để job đúng giờ đăng kiểu tool.
+      await targets.update(target.id, ['queued'], {
+        note: withNote(target.note, FB_UNSUPPORTED_NOTE),
+      })
+      log(
+        `target ${target.id} (trang ${target.pageId}) không hẹn được trên Facebook, đăng kiểu tool`,
+      )
+      return
+    }
+    if (lead > maxDays * DAY) return
     // Trang không active: để job đúng giờ xử lý như kiểu tool.
     if ((await pages.getStatus(target.pageId)) !== 'active') return
 
@@ -231,12 +246,21 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         await targets.update(target.id, ['publishing'], {
           status: 'queued',
           publishingStartedAt: null,
-          note: current.note
-            ? `${current.note} ${FB_UNSUPPORTED_NOTE}`
-            : FB_UNSUPPORTED_NOTE,
+          note: withNote(current.note, FB_UNSUPPORTED_NOTE),
         })
         log(
           `target ${target.id} (trang ${target.pageId}) không hẹn được trên Facebook, đăng kiểu tool`,
+        )
+        return
+      }
+      if (err instanceof ScheduleWindowError) {
+        // Chưa có bài hẹn trên Facebook: trả về queued, job đúng giờ đăng kiểu tool.
+        await targets.update(target.id, ['publishing'], {
+          status: 'queued',
+          publishingStartedAt: null,
+        })
+        log(
+          `target ${target.id} (trang ${target.pageId}) không hẹn được (${err.message}), đăng kiểu tool`,
         )
         return
       }
