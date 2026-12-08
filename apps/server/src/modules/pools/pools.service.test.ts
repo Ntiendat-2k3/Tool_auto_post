@@ -110,3 +110,35 @@ describe('poolsService.peekMany mô phỏng xoay vòng', () => {
     expect(shared.map((i) => i.usedRound)).toEqual([0, 0])
   })
 })
+
+describe('poolsService.summaryForPage', () => {
+  const pool = (name: string, itemCount: number) => ({
+    id: name,
+    kind: 'comment',
+    name,
+    itemCount,
+  })
+  const mk = (known: string[]) =>
+    createPoolsService({
+      repo: {
+        // Trang p1 chỉ có kho comment (qua nhóm); kho hiệu lực do repo quyết định.
+        getEffectivePool: async (_p: string, kind: string) =>
+          kind === 'comment' ? pool('Kho comment nhóm', 4) : null,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async (_t, ids) => ids.filter((i) => known.includes(i)),
+    })
+
+  it('trang chỉ có kho comment qua nhóm ⇒ caption/link null, comment đúng tên', async () => {
+    expect(await mk(['p1']).summaryForPage('p1')).toEqual({
+      caption: null,
+      comment: { poolName: 'Kho comment nhóm', itemCount: 4 },
+      link: null,
+    })
+  })
+
+  it('trang không tồn tại ⇒ 404', async () => {
+    await expect(mk([]).summaryForPage('zz')).rejects.toMatchObject({
+      status: 404,
+    })
+  })
+})

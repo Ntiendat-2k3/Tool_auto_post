@@ -126,6 +126,28 @@ export function createPoolsService(deps: {
       return out
     },
 
+    /** Kho sẽ bốc cho trang theo từng loại (trang → nhóm); loại không có kho ⇒ null. */
+    async summaryForPage(
+      pageId: string,
+    ): Promise<
+      Record<PoolKind, { poolName: string; itemCount: number } | null>
+    > {
+      const found = await deps.existingOwnerIds('page', [pageId])
+      if (!found.includes(pageId))
+        throw new HttpError(404, 'not_found', 'Không tìm thấy trang')
+      const out = { caption: null, comment: null, link: null } as Record<
+        PoolKind,
+        { poolName: string; itemCount: number } | null
+      >
+      for (const kind of POOL_KINDS) {
+        const pool = await repo.getEffectivePool(pageId, kind)
+        out[kind] = pool
+          ? { poolName: pool.name, itemCount: pool.itemCount }
+          : null
+      }
+      return out
+    },
+
     /** Tiêu thụ các mục đã dùng (create): used_round + 1, id đã xoá thì bỏ qua. */
     async consume(itemIds: string[]): Promise<void> {
       await repo.incrementUsed(

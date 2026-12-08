@@ -29,6 +29,8 @@ export type PoolsRepository = {
   ): Promise<void>
   /** Các mục của kho hiệu lực (trang, rồi nhóm). Không có kho ⇒ mảng rỗng. */
   getEffectiveItems(pageId: string, kind: PoolKind): Promise<PoolItemRow[]>
+  /** Kho hiệu lực của trang theo loại (trang, rồi nhóm). Không có ⇒ null. */
+  getEffectivePool(pageId: string, kind: PoolKind): Promise<PoolDto | null>
   /** used_round += 1 cho các mục (id đã xoá thì bỏ qua). */
   incrementUsed(itemIds: string[]): Promise<void>
   /** Tăng used_round có điều kiện (chống bốc trùng khi chạy song song). true nếu trúng dòng. */
@@ -70,6 +72,23 @@ export function createPoolsRepository(
         ),
       )
     return rows[0]?.poolId ?? null
+  }
+
+  /** Id kho hiệu lực: gán theo trang, thiếu thì lấy gán theo nhóm của trang. */
+  async function effectivePoolId(
+    pageId: string,
+    kind: PoolKind,
+  ): Promise<string | null> {
+    const page = await db
+      .select({ groupId: pages.groupId })
+      .from(pages)
+      .where(eq(pages.id, pageId))
+    if (!page[0]) return null
+    const poolId = await assignedPoolId('page', pageId, kind)
+    if (poolId) return poolId
+    return page[0].groupId
+      ? assignedPoolId('group', page[0].groupId, kind)
+      : null
   }
 
   return {
@@ -134,15 +153,12 @@ export function createPoolsRepository(
           set: { poolId },
         })
     },
+    async getEffectivePool(pageId, kind) {
+      const poolId = await effectivePoolId(pageId, kind)
+      return poolId ? ((await load(poolId))[0] ?? null) : null
+    },
     async getEffectiveItems(pageId, kind) {
-      const page = await db
-        .select({ groupId: pages.groupId })
-        .from(pages)
-        .where(eq(pages.id, pageId))
-      if (!page[0]) return []
-      let poolId = await assignedPoolId('page', pageId, kind)
-      if (!poolId && page[0].groupId)
-        poolId = await assignedPoolId('group', page[0].groupId, kind)
+      const poolId = await effectivePoolId(pageId, kind)
       if (!poolId) return []
       return db
         .select({

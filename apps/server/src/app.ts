@@ -38,7 +38,7 @@ export function createApp(deps: {
   app.use('*', hostGuard({ allowedHosts: deps.allowedHosts }))
   app.route('/api/health', healthRoutes(deps.health))
   app.route('/api/settings', settingsRoutes(deps.settings))
-  app.route('/api/pages', pagesRoutes(deps.pages))
+  app.route('/api/pages', pagesRoutes(deps.pages, deps.pools))
   app.route('/api/groups', groupsRoutes(deps.groups))
   app.route('/api/rules', rulesRoutes(deps.rules))
   app.route('/api/pools', poolsRoutes(deps.pools))
