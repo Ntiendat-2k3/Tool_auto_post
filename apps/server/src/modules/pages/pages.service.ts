@@ -37,7 +37,7 @@ function toDto(r: PageRow): PageDto {
 
 function redact(msg: string, secrets: string[]): string {
   let out = msg.replace(
-    /(access_token|client_secret|fb_exchange_token|input_token)=[^&s"']*/gi,
+    /(access_token|client_secret|fb_exchange_token|input_token)=[^&\s"'<>]*/gi,
     '$1=***',
   )
   for (const s of secrets) if (s) out = out.split(s).join('***')
@@ -205,7 +205,12 @@ export function createPagesService(deps: {
         valid = res.data?.is_valid === true
       } catch (e) {
         if (e instanceof GraphError && e.kind === 'token') valid = false
-        else return mapGraphError(e, [creds.appSecret])
+        else {
+          return mapGraphError(e, [
+            creds.appSecret,
+            cipher.decrypt(page.accessToken),
+          ])
+        }
       }
       if (locked) return toDto(page)
       if (!valid) {

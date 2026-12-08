@@ -221,6 +221,19 @@ describe('pages service', () => {
     expect(err.message).not.toContain('sec')
   })
 
+  it('regex che giá trị chứa chữ s dù không nằm trong danh sách secret', async () => {
+    const { svc } = setup({
+      responses: {
+        '/oauth/access_token': [
+          new GraphError('network', 'bad client_secret=abcsXYZ&x=1'),
+        ],
+      },
+    })
+    const err = await svc.listCandidates('U').catch((e) => e)
+    expect(err.message).not.toContain('abcsXYZ')
+    expect(err.message).not.toContain('XYZ')
+  })
+
   describe('check', () => {
     async function withPage(debug: unknown[]) {
       const s = setup({
