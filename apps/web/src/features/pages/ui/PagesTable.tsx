@@ -1,5 +1,5 @@
 import type { PageDto, PageStatus } from '@tap/shared'
-import type { CSSProperties } from 'react'
+import { type CSSProperties, useEffect, useRef } from 'react'
 import type { Palette } from '../../../app/theme'
 import {
   ModeTag,
@@ -7,36 +7,60 @@ import {
   Tag,
   usePalette,
 } from '../../../shared/ui/atoms/design'
+import { PAGE_DRAG_TYPE } from './GroupManager'
 
-const STATUS: Record<
-  PageStatus,
-  { label: string; tag: string; color: keyof Palette }
-> = {
-  active: { label: 'Đang hoạt động', tag: 'TOKEN ỔN', color: 'mint' },
-  token_invalid: {
-    label: 'Cần nhập lại token',
-    tag: 'TOKEN HỎNG',
-    color: 'rose',
-  },
-  disabled: { label: 'Đã tắt, không đăng bài', tag: 'ĐÃ TẮT', color: 'muted' },
+const STATUS: Record<PageStatus, { tag: string; color: keyof Palette }> = {
+  active: { tag: 'TOKEN ỔN', color: 'mint' },
+  token_invalid: { tag: 'TOKEN HỎNG', color: 'rose' },
+  disabled: { tag: 'ĐÃ TẮT', color: 'muted' },
+}
+
+/** Các id nằm giữa hai thẻ (kể cả hai đầu) theo thứ tự đang hiển thị. */
+function rangeIds(pages: PageDto[], a: string, b: string): string[] {
+  const i = pages.findIndex((x) => x.id === a)
+  const j = pages.findIndex((x) => x.id === b)
+  if (i < 0 || j < 0) return [b]
+  const [lo, hi] = i < j ? [i, j] : [j, i]
+  return pages.slice(lo, hi + 1).map((x) => x.id)
 }
 
 export function PagesTable({
   pages,
-  selectedId,
+  selectedIds,
+  focusId,
+  onSelect,
+  ruleSummary,
+  pendingCounts,
+  groupNames,
   busyId,
   onCheck,
   onToggle,
-  onEditSlots,
 }: {
   pages: PageDto[]
-  selectedId: string | null
+  selectedIds: string[]
+  /** Thẻ chọn gần nhất: mốc cho Shift-click. */
+  focusId: string | null
+  onSelect: (ids: string[], focusId: string) => void
+  ruleSummary: Record<string, string>
+  pendingCounts: Record<string, number>
+  groupNames: Record<string, string>
   busyId?: string | null
   onCheck: (id: string) => void
   onToggle: (page: PageDto) => void
-  onEditSlots: (id: string) => void
 }) {
   const p = usePalette()
+  // Kéo chuột qua các thẻ để chọn nhiều: nhớ thẻ bắt đầu và đã kéo hay chưa.
+  const drag = useRef<{ start: string } | null>(null)
+  const dragged = useRef(false)
+
+  useEffect(() => {
+    const end = () => {
+      drag.current = null
+    }
+    window.addEventListener('mouseup', end)
+    return () => window.removeEventListener('mouseup', end)
+  }, [])
+
   const smallBtn = (disabled: boolean): CSSProperties => ({
     minHeight: 34,
     padding: '0 12px',
@@ -50,6 +74,7 @@ export function PagesTable({
     cursor: disabled ? 'wait' : 'pointer',
     opacity: disabled ? 0.6 : 1,
   })
+
   return (
     <section
       aria-label="Danh sách trang"
@@ -58,8 +83,12 @@ export function PagesTable({
       {pages.map((page) => {
         const st = STATUS[page.status]
         const color = p[st.color]
-        const on = page.id === selectedId
+        const on = selectedIds.includes(page.id)
         const busy = busyId === page.id
+        const pending = pendingCounts[page.id] ?? 0
+        const group = page.groupId
+          ? (groupNames[page.groupId] ?? 'Nhóm')
+          : 'Chưa có nhóm'
         return (
           <div
             key={page.id}
@@ -68,18 +97,62 @@ export function PagesTable({
               flexWrap: 'wrap',
               alignItems: 'center',
               gap: 16,
-              padding: '20px 22px',
+              padding: '20px 22px 20px 10px',
               borderRadius: 10,
               background: on ? p.sel : p.panel,
               border: `1.5px solid ${on ? p.accent : 'transparent'}`,
               opacity: page.status === 'disabled' ? 0.75 : 1,
             }}
           >
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: tay nắm kéo chỉ dành cho chuột; bàn phím dùng menu của nhóm. */}
+            <span
+              draggable
+              title="Kéo vào một nhóm"
+              onDragStart={(e) => {
+                const ids = on ? selectedIds : [page.id]
+                e.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify(ids))
+                e.dataTransfer.effectAllowed = 'move'
+              }}
+              style={{
+                flex: 'none',
+                alignSelf: 'stretch',
+                display: 'flex',
+                alignItems: 'center',
+                padding: '0 4px',
+                color: p.dim,
+                fontSize: 18,
+                cursor: 'grab',
+              }}
+            >
+              ⠿
+            </span>
             <button
               type="button"
               aria-pressed={on}
-              aria-label={`Khung giờ ${page.name}`}
-              onClick={() => onEditSlots(page.id)}
+              aria-label={`Chọn ${page.name}`}
+              onMouseDown={(e) => {
+                dragged.current = false
+                if (e.button === 0 && !e.shiftKey) {
+                  drag.current = { start: page.id }
+                }
+              }}
+              onMouseEnter={() => {
+                const d = drag.current
+                if (!d || d.start === page.id) return
+                dragged.current = true
+                onSelect(rangeIds(pages, d.start, page.id), d.start)
+              }}
+              onClick={(e) => {
+                if (dragged.current) {
+                  dragged.current = false
+                  return
+                }
+                if (e.shiftKey && focusId) {
+                  onSelect(rangeIds(pages, focusId, page.id), focusId)
+                } else {
+                  onSelect([page.id], page.id)
+                }
+              }}
               style={{
                 flex: '1 1 220px',
                 minWidth: 0,
@@ -93,6 +166,7 @@ export function PagesTable({
                 fontFamily: 'inherit',
                 textAlign: 'left',
                 cursor: 'pointer',
+                userSelect: 'none',
               }}
             >
               <PageAvatar
@@ -111,7 +185,9 @@ export function PagesTable({
                 <span style={{ fontSize: 17, fontWeight: 700 }}>
                   {page.name}
                 </span>
-                <span style={{ fontSize: 13, color: p.muted }}>{st.label}</span>
+                <span style={{ fontSize: 13, color: p.muted }}>
+                  {ruleSummary[page.id] ?? '...'} · {pending} bài chờ · {group}
+                </span>
               </span>
             </button>
             <div

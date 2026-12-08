@@ -1,4 +1,4 @@
-import { type PageDto, pageDto, type SlotDto, slotDto } from '@tap/shared'
+import { type PageDto, type PublishMode, pageDto } from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
 
@@ -47,16 +47,20 @@ export function checkPage(id: string): Promise<PageDto> {
   })
 }
 
-export function fetchSlots(id: string): Promise<SlotDto[]> {
-  return http(`/api/pages/${encodeURIComponent(id)}/slots`, {
-    schema: z.array(slotDto),
-  })
-}
+const publishModeResult = z.object({
+  page: pageDto,
+  failed: z.array(z.object({ id: z.string(), error: z.string() })),
+})
+export type PublishModeResult = z.infer<typeof publishModeResult>
 
-export function saveSlots(id: string, slots: SlotDto[]): Promise<SlotDto[]> {
-  return http(`/api/pages/${encodeURIComponent(id)}/slots`, {
-    method: 'PUT',
-    json: { slots },
-    schema: z.array(slotDto),
+/** Đổi chế độ đăng. `failed` = bài hẹn trên Facebook không xoá được (khi về tool). */
+export function setPublishMode(
+  id: string,
+  publishMode: PublishMode,
+): Promise<PublishModeResult> {
+  return http(`/api/pages/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    json: { publishMode },
+    schema: publishModeResult,
   })
 }
