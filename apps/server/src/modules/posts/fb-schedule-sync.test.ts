@@ -27,6 +27,7 @@ function row(id: string, status: TargetStatus, over: Partial<TargetRow> = {}) {
     errorCode: null,
     errorMessage: null,
     commentWarning: null,
+    note: null,
     publishedAt: null,
     ...over,
   } satisfies TargetRow
@@ -105,6 +106,8 @@ describe('fb-schedule-sync', () => {
       posts: { get: async () => null },
       pages: { list: async () => [] },
       enqueue: s.jobs.enqueue,
+      rules: { getEffectiveRule: async () => null },
+      busyByPage: async () => ({}),
       fbSync: s.sync,
       now: () => new Date(NOW),
     })

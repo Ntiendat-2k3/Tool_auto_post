@@ -2,11 +2,13 @@ import {
   MAX_CONTENT_LENGTH,
   type PageDto,
   renderSpintax,
+  type ScheduleRule,
   type TargetDto,
   type TargetStatus,
   type UpdateTarget,
 } from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
+import { planSchedule, ScheduleError } from '../scheduling/plan-schedule'
 import type { FbScheduleSync } from './fb-schedule-sync'
 import type { PostLookup } from './posts.repository'
 import type {
@@ -36,6 +38,10 @@ export function createTargetsService(deps: {
   posts: PostLookup
   pages: { list(): Promise<PageDto[]> }
   enqueue: (targetId: string, at: Date) => Promise<void>
+  /** Quy tắc hiệu lực (trang → nhóm → mặc định chung), dùng cho "Xếp lịch" bài nháp. */
+  rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
+  /** Giờ của các target queued/publishing theo trang (posts.repository). */
+  busyByPage(pageIds: string[]): Promise<Record<string, Date[]>>
   /** Đồng bộ với bài đã hẹn trên Facebook (chế độ `facebook`). */
   fbSync?: FbScheduleSync
   now?: () => Date
@@ -161,6 +167,53 @@ export function createTargetsService(deps: {
       }
       const updated = await write(id, [row.status], set)
       if (at) await enqueueAt(updated, at)
+      return toDto(updated)
+    },
+
+    /**
+     * Xếp lịch bài nháp theo quy tắc hiệu lực của trang, tính giờ giống lúc tạo
+     * bài với chế độ 'rule' rồi đưa về queued và enqueue. Không phải nháp ⇒ 409.
+     */
+    async schedule(id: string): Promise<TargetDto> {
+      const row = await load(id)
+      if (row.status !== 'draft')
+        throw new HttpError(409, 'conflict', 'Chỉ xếp lịch được bài nháp')
+      const rule = await deps.rules.getEffectiveRule(row.pageId)
+      if (!rule)
+        throw bad(
+          `Trang "${row.pageName}" chưa có quy tắc hẹn lịch. Hãy đặt quy tắc cho trang, nhóm hoặc mặc định chung trước.`,
+        )
+      const busy = (await deps.busyByPage([row.pageId]))[row.pageId] ?? []
+      const last = busy.length
+        ? new Date(Math.max(...busy.map((d) => d.getTime())))
+        : null
+      let planned: { scheduledAt: Date } | undefined
+      try {
+        ;[planned] = planSchedule({
+          mode: 'rule',
+          pageIds: [row.pageId],
+          now: now(),
+          spacing: { minMinutes: 0, maxMinutes: 0 },
+          slotsByPage: {},
+          rulesByPage: { [row.pageId]: rule },
+          lastByPage: { [row.pageId]: last },
+          busyByPage: { [row.pageId]: busy },
+          rng,
+        })
+      } catch (e) {
+        if (e instanceof ScheduleError && e.code === 'no_slots')
+          throw bad(
+            `Trang "${row.pageName}" chưa có khung giờ phù hợp trong 14 ngày tới`,
+          )
+        throw e
+      }
+      if (!planned) throw bad('Không tính được giờ đăng')
+      const updated = await write(id, ['draft'], {
+        status: 'queued',
+        scheduledAt: planned.scheduledAt,
+        originalScheduledAt: planned.scheduledAt,
+      })
+      await enqueueAt(updated, planned.scheduledAt)
       return toDto(updated)
     },
 

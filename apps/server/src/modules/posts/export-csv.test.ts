@@ -19,6 +19,7 @@ const row: TargetDto = {
   errorCode: null,
   errorMessage: null,
   commentWarning: null,
+  note: null,
   publishedAt: null,
 }
 

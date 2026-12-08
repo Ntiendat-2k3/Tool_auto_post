@@ -3,8 +3,10 @@ import type { UpdateTarget } from '@tap/shared'
 import { ApiError } from '../../shared/lib/http'
 import {
   cancelTarget,
+  cleanupPublishedMedia,
   fetchTargets,
   retryTarget,
+  scheduleTarget,
   type TargetFilter,
   updateTarget,
 } from './queue.api'
@@ -39,6 +41,8 @@ export function useTargetMutations() {
       mutationFn: (v: { id: string; at?: string }) => retryTarget(v.id, v.at),
       ...opts,
     }),
+    schedule: useMutation({ mutationFn: scheduleTarget, ...opts }),
+    cleanup: useMutation({ mutationFn: cleanupPublishedMedia }),
     update: useMutation({
       mutationFn: (v: { id: string; body: UpdateTarget }) =>
         updateTarget(v.id, v.body),

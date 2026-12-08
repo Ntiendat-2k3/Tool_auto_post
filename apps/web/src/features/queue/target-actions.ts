@@ -32,3 +32,6 @@ export const STATUS_LABEL: Record<TargetStatus, string> = {
 }
 
 export const CONFLICT_MESSAGE = 'Bài vừa bắt đầu đăng, không sửa được nữa'
+
+/** Ghi chú máy chủ đặt khi loại bài không hẹn được trên Facebook (publish-target.ts). */
+export const FB_UNSUPPORTED_NOTE = 'fb_schedule_unsupported'

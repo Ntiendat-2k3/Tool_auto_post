@@ -24,6 +24,7 @@ function row(id: string, status: TargetStatus, over: Partial<TargetRow> = {}) {
     errorCode: status === 'failed' ? 'x' : null,
     errorMessage: status === 'failed' ? 'lỗi' : null,
     commentWarning: null,
+    note: null,
     publishedAt: null,
     ...over,
   } satisfies TargetRow
@@ -63,6 +64,15 @@ function setup(rows: TargetRow[], invalid: PageDto[] = []) {
       ],
     },
     enqueue,
+    rules: {
+      getEffectiveRule: async () => ({
+        type: 'interval',
+        intervalMinutes: 60,
+        firstPostImmediately: false,
+        quietHours: false,
+      }),
+    },
+    busyByPage: async () => ({ p1: [new Date('2026-12-08T11:00:00Z')] }),
     now: () => NOW,
     rng: () => 0.99,
   })
@@ -131,6 +141,21 @@ describe('targets.update', () => {
     expect(
       await code(svc.update('a', { renderedComment: 'a'.repeat(63207) })),
     ).toBe('400:invalid_input')
+  })
+})
+
+describe('targets.schedule', () => {
+  it('xếp lịch bài nháp theo quy tắc: sau bài queued cuối 1 giờ, queued, enqueue', async () => {
+    const { svc, store, enqueue } = setup([row('d', 'draft')])
+    const out = await svc.schedule('d')
+    const at = new Date('2026-12-08T12:00:00Z')
+    expect(out.status).toBe('queued')
+    expect(store.get('d')).toMatchObject({
+      status: 'queued',
+      scheduledAt: at,
+      originalScheduledAt: at,
+    })
+    expect(enqueue).toHaveBeenCalledWith('d', at)
   })
 })
 

@@ -110,6 +110,8 @@ const app = createApp({
     posts: postsRepo,
     pages,
     enqueue,
+    rules: rulesRepo,
+    busyByPage: postsRepo.busyByPage,
     fbSync,
   }),
   allowedHosts,

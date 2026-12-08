@@ -23,6 +23,7 @@ function setup() {
       deleteOwner: async () => {},
       setGlobal: async () => {},
       deleteGlobal: async () => {},
+      getGlobal: async () => null,
     },
     existingOwnerIds: async (_t, ids) => ids.filter((i) => i !== 'zz'),
   })

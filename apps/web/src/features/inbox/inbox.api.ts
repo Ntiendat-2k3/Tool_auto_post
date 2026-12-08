@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
-import { fetchSettings, saveSettings } from '../settings/settings.api'
+import { saveSettingsPatch } from '../settings/settings.api'
 
 export const inboxOverviewSchema = z.object({
   dir: z.string(),
@@ -33,14 +33,9 @@ export function openInbox() {
   return http('/api/inbox/open', { method: 'POST', schema: okSchema })
 }
 
-/**
- * PUT /api/settings ghi đè mọi trường (thiếu thì về mặc định), nên phải đọc
- * cài đặt hiện tại rồi gửi lại đủ, chỉ đổi `inboxDir`. Bí mật chỉ có chiều ghi
- * và chỉ được ghi khi có gửi, nên bỏ qua (giữ nguyên giá trị cũ).
- */
+/** Đổi thư mục nhập: chỉ đổi `inboxDir`, giữ nguyên các cài đặt khác. */
 export async function changeInboxDir(inboxDir: string) {
-  const { hasAppSecret, hasTelegramBot, ...current } = await fetchSettings()
-  const saved = await saveSettings({ ...current, inboxDir })
+  const saved = await saveSettingsPatch({ inboxDir })
   // Tạo ngay các thư mục con ở thư mục mới (bộ theo dõi tự chuyển ở lần quét kế tiếp).
   await syncInbox()
   return saved

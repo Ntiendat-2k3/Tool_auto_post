@@ -50,6 +50,7 @@ const rulesRepoStub = {
   deleteOwner: async () => {},
   setGlobal: async () => {},
   deleteGlobal: async () => {},
+  getGlobal: async () => null,
 }
 const app = createApp({
   inbox: {} as InboxService,
@@ -105,6 +106,8 @@ const app = createApp({
     posts: { get: async () => null },
     pages: pagesService,
     enqueue: unused,
+    rules: { getEffectiveRule: async () => null },
+    busyByPage: unused,
   }),
   alerts: {} as AlertsService,
   allowedHosts: ['127.0.0.1:3000'],

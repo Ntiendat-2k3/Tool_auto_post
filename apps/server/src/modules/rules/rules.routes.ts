@@ -18,6 +18,7 @@ export function rulesRoutes(svc: RulesService) {
     .get('/effective/:pageId', async (c) =>
       c.json(await svc.getEffective(c.req.param('pageId'))),
     )
+    .get('/global', async (c) => c.json(await svc.getGlobal()))
     .get('/:ownerType/:ownerId', async (c) =>
       c.json(
         await svc.getOwn(c.req.param('ownerType'), c.req.param('ownerId')),

@@ -411,3 +411,67 @@ export function Segmented<T extends string>({
     </ChoiceGroup>
   )
 }
+
+// Công tắc một dòng: input checkbox role=switch thật (ẩn) bọc trong nhãn.
+export function SwitchRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string
+  hint: string
+  checked: boolean
+  onChange: (v: boolean) => void
+}) {
+  const p = usePalette()
+  return (
+    <label
+      className="choice"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 16,
+        minHeight: 52,
+        cursor: 'pointer',
+      }}
+    >
+      <input
+        type="checkbox"
+        role="switch"
+        aria-checked={checked}
+        className="sr-only"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span style={{ fontSize: 15, fontWeight: 600 }}>{label}</span>
+        <span style={{ fontSize: 12, color: p.muted }}>{hint}</span>
+      </span>
+      <span
+        aria-hidden="true"
+        style={{
+          flex: 'none',
+          width: 46,
+          height: 26,
+          borderRadius: 13,
+          boxSizing: 'border-box',
+          padding: 3,
+          display: 'flex',
+          justifyContent: checked ? 'flex-end' : 'flex-start',
+          background: checked ? p.accent : p.inputBorder,
+        }}
+      >
+        <span
+          style={{
+            width: 20,
+            height: 20,
+            borderRadius: 10,
+            background: checked ? p.onAccent : p.muted,
+          }}
+        />
+      </span>
+    </label>
+  )
+}

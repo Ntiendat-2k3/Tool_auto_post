@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { PageDto, TargetDto } from '@tap/shared'
+import type { AlertDto, PageDto, TargetDto } from '@tap/shared'
 import dayjs from 'dayjs'
 import { Fragment } from 'react'
 import { KIND_LABEL } from '../../../shared/lib/labels'
@@ -16,6 +16,8 @@ import {
   usePalette,
 } from '../../../shared/ui/atoms/design'
 import { TargetStatusBadge } from '../../../shared/ui/molecules/TargetStatusBadge'
+import { fixRoute } from '../../alerts/alerts.api'
+import { SEVERITY_LABEL, severityColor } from '../../alerts/ui/AlertList'
 import { STATUS_LABEL } from '../../queue/target-actions'
 import type { Dashboard } from '../dashboard.api'
 
@@ -39,10 +41,13 @@ function firstLine(text: string): string {
 export function DashboardCards({
   data,
   pages,
+  topAlert = null,
   now = new Date(),
 }: {
   data: Dashboard
   pages: PageDto[]
+  /** Cảnh báo đang mở nặng nhất (thẻ cảnh báo). */
+  topAlert?: AlertDto | null
   now?: Date
 }) {
   const p = usePalette()
@@ -440,7 +445,65 @@ export function DashboardCards({
             })}
           </section>
 
-          {data.invalidPages.length > 0 && (
+          {topAlert ? (
+            <section
+              aria-label="Cảnh báo"
+              style={{
+                boxSizing: 'border-box',
+                padding: '24px 28px',
+                borderRadius: 10,
+                background: p.warnBg,
+                border: `1px solid ${p.warnBorder}`,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  letterSpacing: '.12em',
+                  textTransform: 'uppercase',
+                  color: severityColor(p, topAlert.severity),
+                }}
+              >
+                {SEVERITY_LABEL[topAlert.severity]}
+              </div>
+              <div style={{ fontSize: 17, fontWeight: 700, marginTop: 8 }}>
+                {topAlert.message}
+              </div>
+              {topAlert.fixHint && (
+                <p
+                  style={{
+                    margin: '6px 0 0',
+                    fontSize: 14,
+                    lineHeight: 1.55,
+                    color: p.warnText,
+                  }}
+                >
+                  {topAlert.fixHint}
+                </p>
+              )}
+              <div style={{ display: 'flex', gap: 18, marginTop: 14 }}>
+                {topAlert.fixPath && (
+                  <Link
+                    to={fixRoute(topAlert.fixPath)}
+                    style={{
+                      color: p.accentText,
+                      fontSize: 14,
+                      fontWeight: 700,
+                    }}
+                  >
+                    Tới chỗ sửa
+                  </Link>
+                )}
+                <Link
+                  to="/canh-bao"
+                  style={{ color: p.muted, fontSize: 14, fontWeight: 600 }}
+                >
+                  Mọi cảnh báo
+                </Link>
+              </div>
+            </section>
+          ) : data.invalidPages.length > 0 ? (
             <section
               aria-label="Nhắc nhở"
               style={{
@@ -483,7 +546,7 @@ export function DashboardCards({
                 Nhập lại token
               </Link>
             </section>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

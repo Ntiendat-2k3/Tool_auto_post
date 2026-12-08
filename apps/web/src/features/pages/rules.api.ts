@@ -91,3 +91,27 @@ export function useOwnRule(type: 'page' | 'group', id: string | null) {
     enabled: id !== null,
   })
 }
+
+/** Quy tắc mặc định chung (cấp cuối của trang → nhóm → mặc định chung). */
+export function fetchGlobalRule(): Promise<ScheduleRule | null> {
+  return http('/api/rules/global', {
+    schema: z.object({ rule: scheduleRuleSchema.nullable() }),
+  }).then((r) => r.rule)
+}
+
+export function saveGlobalRule(rule: ScheduleRule) {
+  return http('/api/rules/global', {
+    method: 'PUT',
+    json: { rule },
+    schema: z.object({ rule: scheduleRuleSchema }),
+  })
+}
+
+export function useGlobalRule() {
+  return useQuery({ queryKey: ['rules', 'global'], queryFn: fetchGlobalRule })
+}
+
+export function useSaveGlobalRule() {
+  const invalidate = useInvalidateRules()
+  return useMutation({ mutationFn: saveGlobalRule, onSuccess: invalidate })
+}

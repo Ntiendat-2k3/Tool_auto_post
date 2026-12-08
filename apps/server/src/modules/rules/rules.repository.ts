@@ -29,6 +29,8 @@ export type RulesRepository = {
     rule: ScheduleRule,
   ): Promise<void>
   deleteOwner(ownerType: RuleOwnerType, ownerId: string): Promise<void>
+  /** Quy tắc mặc định chung; null nếu chưa đặt. */
+  getGlobal(): Promise<ScheduleRule | null>
   setGlobal(rule: ScheduleRule): Promise<void>
   deleteGlobal(): Promise<void>
 }
@@ -149,6 +151,7 @@ export function createRulesRepository(
           ),
         )
     },
+    getGlobal: globalRule,
     async setGlobal(rule) {
       await db
         .insert(settings)

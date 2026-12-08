@@ -90,6 +90,10 @@ export function createRulesService(deps: {
       await repo.deleteOwner(ownerType, ownerId)
     },
 
+    async getGlobal(): Promise<{ rule: ScheduleRule | null }> {
+      return { rule: await repo.getGlobal() }
+    },
+
     async setGlobal(rule: unknown): Promise<ScheduleRule> {
       const valid = validateRule(rule)
       await repo.setGlobal(valid)

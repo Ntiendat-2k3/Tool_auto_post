@@ -5,6 +5,7 @@ import {
   type UpdateTarget,
 } from '@tap/shared'
 import { z } from 'zod'
+import { env } from '../../shared/config/env'
 import { ApiError, http } from '../../shared/lib/http'
 import { CONFLICT_MESSAGE } from './target-actions'
 
@@ -14,17 +15,44 @@ const variantSchema = z.object({
 })
 export type Variant = z.infer<typeof variantSchema>
 
-export type TargetFilter = { pageId?: string; status?: TargetStatus }
+export type TargetFilter = {
+  pageId?: string
+  status?: TargetStatus
+  groupId?: string
+}
 
 const enc = encodeURIComponent
 
-export function fetchTargets(filter: TargetFilter = {}): Promise<TargetDto[]> {
+function filterQuery(filter: TargetFilter): string {
   const qs = new URLSearchParams()
   if (filter.pageId) qs.set('pageId', filter.pageId)
   if (filter.status) qs.set('status', filter.status)
+  if (filter.groupId) qs.set('groupId', filter.groupId)
   const q = qs.toString()
-  return http(`/api/targets${q ? `?${q}` : ''}`, {
+  return q ? `?${q}` : ''
+}
+
+export function fetchTargets(filter: TargetFilter = {}): Promise<TargetDto[]> {
+  return http(`/api/targets${filterQuery(filter)}`, {
     schema: z.array(targetDto),
+  })
+}
+
+/** Tải CSV theo bộ lọc đang chọn (trình duyệt tự lưu file nhờ content-disposition). */
+export function downloadTargetsCsv(filter: TargetFilter) {
+  const a = document.createElement('a')
+  a.href = `${env.apiBase}/api/targets/export.csv${filterQuery(filter)}`
+  a.download = ''
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+/** Xoá ngay file của bài đã đăng (không chờ hạn `cleanupAfterDays`). */
+export function cleanupPublishedMedia() {
+  return http('/api/media/cleanup-now', {
+    method: 'POST',
+    schema: z.object({ deleted: z.number(), freedBytes: z.number() }),
   })
 }
 
@@ -70,6 +98,14 @@ export function updateTarget(
       schema: targetDto,
     }),
   )
+}
+
+/** Xếp lịch bài nháp theo quy tắc hẹn lịch của trang (lỗi giữ nguyên lời máy chủ). */
+export function scheduleTarget(id: string): Promise<TargetDto> {
+  return http(`/api/targets/${enc(id)}/schedule`, {
+    method: 'POST',
+    schema: targetDto,
+  })
 }
 
 export function fetchVariant(id: string): Promise<Variant> {

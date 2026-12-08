@@ -35,6 +35,9 @@ export function targetsRoutes(svc: TargetsService) {
     .post('/:id/cancel', async (c) =>
       c.json(await svc.cancel(c.req.param('id'))),
     )
+    .post('/:id/schedule', async (c) =>
+      c.json(await svc.schedule(c.req.param('id'))),
+    )
     .post('/:id/retry', async (c) => {
       const { at } = parse(retryBody, await readJson(c, { emptyOk: true }))
       return c.json(

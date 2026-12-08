@@ -21,6 +21,8 @@ export type TargetRow = {
   errorMessage: string | null
   commentWarning: string | null
   publishedAt: Date | null
+  /** Ghi chú hệ thống, vd `fb_schedule_unsupported`. */
+  note: string | null
 }
 
 export type TargetPatch = Partial<{
@@ -78,6 +80,7 @@ const columns = {
   errorMessage: postTargets.errorMessage,
   commentWarning: postTargets.commentWarning,
   publishedAt: postTargets.publishedAt,
+  note: postTargets.note,
 }
 
 export function createTargetsRepository(
@@ -122,7 +125,8 @@ export function createTargetsRepository(
       return base()
         .where(
           and(
-            eq(postTargets.status, 'queued'),
+            // Cả bài Tool sẽ đăng lẫn bài đã hẹn trên Facebook.
+            inArray(postTargets.status, ['queued', 'scheduled_on_fb']),
             gte(postTargets.scheduledAt, from),
             lte(postTargets.scheduledAt, to),
           ),
