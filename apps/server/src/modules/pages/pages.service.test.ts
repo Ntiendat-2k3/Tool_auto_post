@@ -208,6 +208,19 @@ describe('pages service', () => {
     })
   })
 
+  it('message lỗi không lộ app secret', async () => {
+    const { svc } = setup({
+      responses: {
+        '/oauth/access_token': [
+          new GraphError('network', 'fail client_secret=sec&x=1 and sec raw'),
+        ],
+      },
+    })
+    const err = await svc.listCandidates('U').catch((e) => e)
+    expect(err.status).toBe(502)
+    expect(err.message).not.toContain('sec')
+  })
+
   describe('check', () => {
     async function withPage(debug: unknown[]) {
       const s = setup({
@@ -238,6 +251,25 @@ describe('pages service', () => {
     it('disabled vẫn giữ disabled khi token hợp lệ', async () => {
       const { svc } = await withPage([{ data: { is_valid: true } }])
       await svc.setStatus('p1', 'disabled')
+      expect((await svc.check('p1')).status).toBe('disabled')
+    })
+
+    it('disabled giữ nguyên khi is_valid:false', async () => {
+      const { svc } = await withPage([{ data: { is_valid: false } }])
+      await svc.setStatus('p1', 'disabled')
+      expect((await svc.check('p1')).status).toBe('disabled')
+    })
+
+    it('disabled giữ nguyên khi GraphError token', async () => {
+      const { svc } = await withPage([new GraphError('token', 'hết hạn')])
+      await svc.setStatus('p1', 'disabled')
+      expect((await svc.check('p1')).status).toBe('disabled')
+    })
+
+    it('disabled giữ nguyên khi không có token', async () => {
+      const { svc, rows } = await withPage([])
+      const r = rows.get('p1') as PageRow
+      rows.set('p1', { ...r, accessToken: null, status: 'disabled' })
       expect((await svc.check('p1')).status).toBe('disabled')
     })
 

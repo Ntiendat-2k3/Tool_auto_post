@@ -54,21 +54,23 @@ export function createPagesRepository(
     async upsertMany(rows) {
       if (rows.length === 0) return
       const now = new Date()
-      for (const r of rows) {
-        await db
-          .insert(pages)
-          .values({ ...r, status: 'active' })
-          .onConflictDoUpdate({
-            target: pages.id,
-            set: {
-              name: r.name,
-              pictureUrl: r.pictureUrl,
-              accessToken: r.accessToken,
-              status: 'active',
-              updatedAt: now,
-            },
-          })
-      }
+      await db.transaction(async (tx) => {
+        for (const r of rows) {
+          await tx
+            .insert(pages)
+            .values({ ...r, status: 'active' })
+            .onConflictDoUpdate({
+              target: pages.id,
+              set: {
+                name: r.name,
+                pictureUrl: r.pictureUrl,
+                accessToken: r.accessToken,
+                status: 'active',
+                updatedAt: now,
+              },
+            })
+        }
+      })
     },
     async setStatus(id, status) {
       await db

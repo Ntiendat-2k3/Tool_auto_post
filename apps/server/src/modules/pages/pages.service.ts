@@ -35,12 +35,20 @@ function toDto(r: PageRow): PageDto {
   }
 }
 
-function mapGraphError(e: unknown): never {
+function redact(msg: string, secrets: string[]): string {
+  let out = msg.replace(
+    /(access_token|client_secret|fb_exchange_token|input_token)=[^&s"']*/gi,
+    '$1=***',
+  )
+  for (const s of secrets) if (s) out = out.split(s).join('***')
+  return out
+}
+
+function mapGraphError(e: unknown, secrets: string[] = []): never {
   if (e instanceof GraphError) {
-    if (e.kind === 'token') {
-      throw new HttpError(400, 'invalid_user_token', e.message)
-    }
-    throw new HttpError(502, 'facebook_error', e.message)
+    const msg = redact(e.message, secrets)
+    if (e.kind === 'token') throw new HttpError(400, 'invalid_user_token', msg)
+    throw new HttpError(502, 'facebook_error', msg)
   }
   throw e
 }
@@ -104,7 +112,7 @@ export function createPagesService(deps: {
       }
       return all
     } catch (e) {
-      return mapGraphError(e)
+      return mapGraphError(e, [creds.appSecret, userToken])
     }
   }
 
@@ -181,8 +189,10 @@ export function createPagesService(deps: {
     async check(id: string): Promise<PageDto> {
       const page = await requirePage(id)
       const creds = await requireCredentials()
+      // Ý định của người dùng thắng: trang đã tắt thì check không đổi status.
+      const locked = page.status === 'disabled'
       if (!page.accessToken) {
-        await repo.setStatus(id, 'token_invalid')
+        if (!locked) await repo.setStatus(id, 'token_invalid')
         return toDto(await requirePage(id))
       }
       let valid: boolean
@@ -195,8 +205,9 @@ export function createPagesService(deps: {
         valid = res.data?.is_valid === true
       } catch (e) {
         if (e instanceof GraphError && e.kind === 'token') valid = false
-        else return mapGraphError(e)
+        else return mapGraphError(e, [creds.appSecret])
       }
+      if (locked) return toDto(page)
       if (!valid) {
         if (page.status !== 'token_invalid') {
           await repo.setStatus(id, 'token_invalid')
