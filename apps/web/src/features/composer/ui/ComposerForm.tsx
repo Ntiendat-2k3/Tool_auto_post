@@ -7,10 +7,10 @@ import {
   postDraftSchema,
 } from '@tap/shared'
 import { Alert, Button, Checkbox, DatePicker, Input, Radio } from 'antd'
-import dayjs from 'dayjs'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { PALETTE } from '../../../app/theme'
 import { useThemeMode } from '../../../app/theme-mode'
+import { isoToPicker, pickerToIso } from '../../../shared/lib/time'
 import type { MediaPurpose, MediaUpload } from '../composer.api'
 import { type MediaItem, MediaPicker } from './MediaPicker'
 import { SchedulePreviewTable } from './SchedulePreviewTable'
@@ -78,8 +78,10 @@ export function ComposerForm({
   const [error, setError] = useState<string | null>(null)
 
   // Mọi thay đổi bản nháp đều xoá bản xem trước để không xác nhận targets cũ.
+  const version = useRef(0)
   const edit = (fn: () => void) => {
     fn()
+    version.current += 1
     setTargets(null)
     setError(null)
   }
@@ -160,7 +162,9 @@ export function ComposerForm({
     setBusy('preview')
     setError(null)
     try {
-      setTargets(await onPreview(draft))
+      const v = version.current
+      const result = await onPreview(draft)
+      if (v === version.current) setTargets(result)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không xem trước được')
     } finally {
@@ -295,8 +299,8 @@ export function ComposerForm({
             <DatePicker
               showTime={{ format: 'HH:mm' }}
               format="DD/MM/YYYY HH:mm"
-              value={at ? dayjs(at) : null}
-              onChange={(v) => edit(() => setAt(v ? v.toISOString() : null))}
+              value={at ? isoToPicker(at) : null}
+              onChange={(v) => edit(() => setAt(v ? pickerToIso(v) : null))}
             />
           </div>
         )}
@@ -338,6 +342,7 @@ export function ComposerForm({
                 type="primary"
                 shape="round"
                 loading={busy === 'confirm'}
+                disabled={busy === 'preview'}
                 onClick={confirm}
               >
                 Xác nhận

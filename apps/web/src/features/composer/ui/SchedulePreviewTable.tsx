@@ -1,7 +1,7 @@
 import type { PageDto, PlannedTarget } from '@tap/shared'
-import dayjs from 'dayjs'
 import { PALETTE } from '../../../app/theme'
 import { useThemeMode } from '../../../app/theme-mode'
+import { formatVn } from '../../../shared/lib/time'
 
 export function SchedulePreviewTable({
   targets,
@@ -42,7 +42,7 @@ export function SchedulePreviewTable({
           <tr key={t.pageId}>
             <td style={{ ...td, fontWeight: 600 }}>{nameOf(t.pageId)}</td>
             <td style={{ ...td, whiteSpace: 'nowrap' }}>
-              {dayjs(t.scheduledAt).format('DD/MM/YYYY HH:mm')}
+              {formatVn(t.scheduledAt)}
             </td>
             <td style={{ ...td, whiteSpace: 'pre-wrap' }}>
               {t.renderedContent}
