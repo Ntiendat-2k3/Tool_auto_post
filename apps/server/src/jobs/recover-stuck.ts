@@ -8,7 +8,13 @@ const STUCK_MS = 15 * 60_000
 export function recoverStuckTargets(deps: {
   targets: Pick<PublishRepository, 'failStuck'>
   now: () => Date
+  /** Target đang được handler trong tiến trình này xử lý: không được coi là kẹt. */
+  inFlight?: () => readonly string[]
 }): Promise<number> {
   const before = new Date(deps.now().getTime() - STUCK_MS)
-  return deps.targets.failStuck(before, UNKNOWN_OUTCOME_MESSAGE)
+  return deps.targets.failStuck(
+    before,
+    UNKNOWN_OUTCOME_MESSAGE,
+    deps.inFlight?.(),
+  )
 }

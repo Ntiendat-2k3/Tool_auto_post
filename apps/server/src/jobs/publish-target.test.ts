@@ -42,8 +42,9 @@ function setup(
     getTarget: async () => ({ ...row }),
     mediaOf: async () => [{ path: 'a/x.jpg', mime: 'image/jpeg' }],
     lastPublishedAt: async () => opts.last ?? null,
-    update: async (_id, statuses, patch) => {
+    update: async (_id, statuses, patch, o) => {
       if (!statuses.includes(row.status)) return false
+      if (o?.scheduledAtLte && row.scheduledAt > o.scheduledAtLte) return false
       Object.assign(row, patch)
       return true
     },
@@ -63,6 +64,7 @@ function setup(
   const check = vi.fn(opts.check ?? (async () => ({})))
   const enqueue = vi.fn(async () => {})
   const getPageToken = vi.fn(async () => 'tok')
+  const inFlight = new Set<string>()
   const handler = createPublishTargetHandler({
     targets,
     pages: {
@@ -84,9 +86,20 @@ function setup(
     now: () => new Date(NOW),
     rng: () => 0.5,
     log: () => {},
+    inFlight,
     resolveMediaPath: (p) => `/media/${p}`,
   })
-  return { row, handler, publish, postComment, check, enqueue, getPageToken }
+  return {
+    row,
+    inFlight,
+    targets,
+    handler,
+    publish,
+    postComment,
+    check,
+    enqueue,
+    getPageToken,
+  }
 }
 
 const pubErr =
@@ -154,6 +167,36 @@ describe('publish-target handler', () => {
     await first
     await s.handler('t1')
     expect(s.publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('chiếm target thất bại nếu scheduled_at bị dời giữa bước 1 và 5', async () => {
+    const s = setup()
+    // giả lập: sau khi handler đọc (bước 1) thì lịch bị dời ra sau
+    const get = s.targets.getTarget
+    s.targets.getTarget = async (id) => {
+      const r = await get(id)
+      s.row.scheduledAt = min(20)
+      return r
+    }
+    await s.handler('t1')
+    expect(s.publish).not.toHaveBeenCalled()
+    expect(s.row.status).toBe('queued')
+  })
+
+  it('id nằm trong inFlight trong lúc đăng và được gỡ sau đó', async () => {
+    let during = false
+    const s = setup(
+      {},
+      {
+        publish: async () => {
+          during = s.inFlight.has('t1')
+          return { fbPostId: '1', permalink: null, commentObjectId: '1' }
+        },
+      },
+    )
+    await s.handler('t1')
+    expect(during).toBe(true)
+    expect(s.inFlight.size).toBe(0)
   })
 
   it('trễ 7 giờ thì missed', async () => {

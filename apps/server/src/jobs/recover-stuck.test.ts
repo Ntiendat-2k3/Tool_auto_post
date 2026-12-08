@@ -16,10 +16,15 @@ type R = {
 
 function repo(rows: R[]): Pick<PublishRepository, 'failStuck' | 'dueQueued'> {
   return {
-    failStuck: async (before, message) => {
+    failStuck: async (before, message, exclude = []) => {
       let n = 0
       for (const r of rows) {
-        if (r.status === 'publishing' && r.startedAt && r.startedAt < before) {
+        if (
+          r.status === 'publishing' &&
+          r.startedAt &&
+          r.startedAt < before &&
+          !exclude.includes(r.id)
+        ) {
           r.status = 'failed'
           r.msg = message
           n++
@@ -72,6 +77,22 @@ describe('sweep', () => {
     expect(enqueue).toHaveBeenCalledTimes(2)
     expect(enqueue).toHaveBeenCalledWith('late', NOW)
     expect(enqueue).toHaveBeenCalledWith('soon', soon)
+  })
+
+  it('bỏ qua target đang xử lý trong tiến trình', async () => {
+    const rows: R[] = [
+      { id: 'busy', status: 'publishing', startedAt: ago(40) },
+      { id: 'dead', status: 'publishing', startedAt: ago(40) },
+    ]
+    await sweep({
+      targets: repo(rows),
+      enqueue: async () => {},
+      now: () => NOW,
+      log: () => {},
+      inFlight: () => ['busy'],
+    })
+    expect(rows[0]?.status).toBe('publishing')
+    expect(rows[1]?.status).toBe('failed')
   })
 
   it('enqueue lỗi một target không chặn các target còn lại', async () => {

@@ -1,5 +1,15 @@
 import type { PostKind, TargetStatus } from '@tap/shared'
-import { and, asc, eq, inArray, isNotNull, lt, lte, max } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  lt,
+  lte,
+  max,
+  notInArray,
+} from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { media, posts, postTargets } from '../../db/schema'
 
@@ -41,9 +51,15 @@ export type PublishRepository = {
     id: string,
     statuses: TargetStatus[],
     patch: PublishPatch,
+    /** Thêm điều kiện scheduled_at <= giá trị này (dùng khi chiếm target). */
+    opts?: { scheduledAtLte?: Date },
   ): Promise<boolean>
-  /** Các target publishing có publishing_started_at < before ⇒ failed. */
-  failStuck(before: Date, message: string): Promise<number>
+  /** Các target publishing có publishing_started_at < before ⇒ failed (trừ `exclude`). */
+  failStuck(
+    before: Date,
+    message: string,
+    exclude?: readonly string[],
+  ): Promise<number>
   /** Target queued có scheduled_at <= until. */
   dueQueued(until: Date): Promise<{ id: string; scheduledAt: Date }[]>
 }
@@ -95,18 +111,24 @@ export function createPublishRepository(
         )
       return rows[0]?.at ?? null
     },
-    async update(id, statuses, patch) {
+    async update(id, statuses, patch, opts) {
       if (!UUID.test(id)) return false
       const rows = await db
         .update(postTargets)
         .set({ ...patch, updatedAt: new Date() })
         .where(
-          and(eq(postTargets.id, id), inArray(postTargets.status, statuses)),
+          and(
+            eq(postTargets.id, id),
+            inArray(postTargets.status, statuses),
+            opts?.scheduledAtLte
+              ? lte(postTargets.scheduledAt, opts.scheduledAtLte)
+              : undefined,
+          ),
         )
         .returning({ id: postTargets.id })
       return rows.length > 0
     },
-    async failStuck(before, message) {
+    async failStuck(before, message, exclude = []) {
       const rows = await db
         .update(postTargets)
         .set({
@@ -119,6 +141,9 @@ export function createPublishRepository(
           and(
             eq(postTargets.status, 'publishing'),
             lt(postTargets.publishingStartedAt, before),
+            exclude.length > 0
+              ? notInArray(postTargets.id, [...exclude])
+              : undefined,
           ),
         )
         .returning({ id: postTargets.id })

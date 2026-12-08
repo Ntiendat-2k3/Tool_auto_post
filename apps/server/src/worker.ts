@@ -7,6 +7,7 @@ import { createBoss } from './jobs/boss'
 import { createPublishTargetHandler } from './jobs/publish-target'
 import { enqueueTarget, ensureQueues, PUBLISH_TARGET } from './jobs/queues'
 import { SWEEP_INTERVAL_MS, sweep } from './jobs/sweep'
+import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
 import { postComment, publish } from './modules/facebook/publishers'
 
@@ -29,12 +30,13 @@ async function startWithBackoff(): Promise<{
     let boss: PgBoss | undefined
     try {
       boss = createBoss(env.DATABASE_URL)
-      boss.on('error', (err) => console.error('[boss]', err))
+      boss.on('error', (err) => console.error('[boss]', describeError(err)))
       await boss.start()
       await ensureQueues(boss)
       const started = boss
       const enqueue = (id: string, at: Date) => enqueueTarget(started, id, at)
       const now = () => new Date()
+      const inFlight = new Set<string>()
       const handle = createPublishTargetHandler({
         targets: c.publishRepo,
         pages: c.pages,
@@ -46,11 +48,18 @@ async function startWithBackoff(): Promise<{
         now,
         rng: Math.random,
         log,
+        inFlight,
         resolveMediaPath: (p) => resolve(c.mediaDir, p),
       })
       const runSweep = () =>
-        sweep({ targets: c.publishRepo, enqueue, now, log }).catch((err) =>
-          console.error('[worker] sweep lỗi:', err),
+        sweep({
+          targets: c.publishRepo,
+          enqueue,
+          now,
+          log,
+          inFlight: () => [...inFlight],
+        }).catch((err) =>
+          console.error('[worker] sweep lỗi:', describeError(err)),
         )
       await runSweep()
       await started.work<{ targetId: string }>(
@@ -62,7 +71,7 @@ async function startWithBackoff(): Promise<{
               await handle(job.data.targetId)
             } catch (err) {
               // Không ném lại: pg-boss không retry (retryLimit 0); sweep lo phần còn lại.
-              console.error('[worker] handler lỗi:', err)
+              console.error('[worker] handler lỗi:', describeError(err))
             }
           }
         },
@@ -71,7 +80,10 @@ async function startWithBackoff(): Promise<{
       log('đã sẵn sàng')
       return { boss: started, timer }
     } catch (err) {
-      console.error(`[worker] khởi động lỗi, thử lại sau ${delay}ms:`, err)
+      console.error(
+        `[worker] khởi động lỗi, thử lại sau ${delay}ms:`,
+        describeError(err),
+      )
       await boss?.stop({ graceful: false }).catch(() => {})
       await sleep(delay)
       delay = Math.min(delay * 2, 30_000)

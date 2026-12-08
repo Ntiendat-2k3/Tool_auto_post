@@ -1,4 +1,5 @@
 import type { PostKind } from '@tap/shared'
+import { describeError } from '../lib/describe-error'
 import { type GraphClient, GraphError } from '../modules/facebook/graph-client'
 import type {
   PublishInput,
@@ -40,6 +41,8 @@ export type PublishTargetDeps = {
   now: () => Date
   rng: () => number
   log: (msg: string) => void
+  /** Tập id target đang xử lý trong tiến trình (để sweep không coi là kẹt). */
+  inFlight?: Set<string>
   /** Thư mục gốc để đổi path media tương đối thành tuyệt đối. */
   resolveMediaPath: (relative: string) => string
 }
@@ -70,7 +73,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     log(`target ${id} (trang ${pageId}) failed: ${patch.code}`)
   }
 
-  return async function handle(targetId: string): Promise<void> {
+  async function handle(targetId: string): Promise<void> {
     const t0 = now()
     // 1. Chỉ xử lý target queued đã đến hạn (job cũ/trùng rơi vào đây).
     const target = await targets.getTarget(targetId)
@@ -119,10 +122,12 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     }
 
     // 5. Chiếm target: queued -> publishing.
-    const claimed = await targets.update(target.id, ['queued'], {
-      status: 'publishing',
-      publishingStartedAt: t0,
-    })
+    const claimed = await targets.update(
+      target.id,
+      ['queued'],
+      { status: 'publishing', publishingStartedAt: t0 },
+      { scheduledAtLte: new Date(t0.getTime() + SKEW_MS) },
+    )
     if (!claimed) return
 
     const attempts = target.attempts + 1
@@ -173,7 +178,9 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         try {
           await pages.check(target.pageId)
         } catch (checkErr) {
-          log(`kiểm tra token trang ${target.pageId} lỗi: ${String(checkErr)}`)
+          log(
+            `kiểm tra token trang ${target.pageId} lỗi: ${describeError(checkErr)}`,
+          )
         }
         await fail(target.id, target.pageId, {
           attempts,
@@ -245,6 +252,15 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         })
         log(`target ${target.id} comment lỗi`)
       }
+    }
+  }
+
+  return async function run(targetId: string): Promise<void> {
+    deps.inFlight?.add(targetId)
+    try {
+      await handle(targetId)
+    } finally {
+      deps.inFlight?.delete(targetId)
     }
   }
 }
