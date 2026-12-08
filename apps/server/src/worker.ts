@@ -101,7 +101,11 @@ const shutdown = createShutdown({
   },
   endPool: () => c.pool.end(),
 })
-const onSignal = () => void shutdown().then((code) => process.exit(code))
+const onSignal = () => {
+  // Chốt chặn: nếu tắt êm quá 15 giây thì thoát cứng.
+  setTimeout(() => process.exit(1), 15_000).unref()
+  void shutdown().then((code) => process.exit(code))
+}
 process.on('SIGINT', onSignal)
 process.on('SIGTERM', onSignal)
 

@@ -157,7 +157,7 @@ function FanpagePage() {
             <h2 style={{ margin: '8px 0 20px', fontSize: 24, fontWeight: 800 }}>
               {editingPage.name}
             </h2>
-            <SlotsPanel pageId={editing} />
+            <SlotsPanel key={editing} pageId={editing} />
           </aside>
         )}
       </div>

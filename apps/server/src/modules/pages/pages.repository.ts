@@ -1,5 +1,5 @@
 import type { PageStatus, PublishMode } from '@tap/shared'
-import { eq, inArray } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { pages } from '../../db/schema'
 
@@ -65,7 +65,7 @@ export function createPagesRepository(
                 name: r.name,
                 pictureUrl: r.pictureUrl,
                 accessToken: r.accessToken,
-                status: 'active',
+                status: sql`CASE WHEN ${pages.status} = 'disabled' THEN 'disabled' ELSE 'active' END`,
                 updatedAt: now,
               },
             })

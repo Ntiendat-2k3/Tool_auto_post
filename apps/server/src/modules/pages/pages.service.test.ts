@@ -37,7 +37,11 @@ function setup(
       }[],
     ) {
       for (const r of list)
-        rows.set(r.id, { ...r, status: 'active', publishMode: 'tool' })
+        rows.set(r.id, {
+          ...r,
+          status: rows.get(r.id)?.status === 'disabled' ? 'disabled' : 'active',
+          publishMode: 'tool',
+        })
     },
     async setStatus(id: string, status: PageRow['status']) {
       const r = rows.get(id)
@@ -187,6 +191,20 @@ describe('pages service', () => {
     expect(rows.get('p1')).toMatchObject({ name: 'Mới', status: 'active' })
     expect(rows.get('p1')?.accessToken).not.toBe(old)
     expect(await svc.getPageToken('p1')).toBe('tok-new')
+  })
+
+  it('nhập lại trang đang disabled thì giữ disabled', async () => {
+    const { svc, rows } = setup({
+      responses: {
+        '/oauth/access_token': [exchange, exchange],
+        '/me/accounts': [{ data: [acct('p1')] }, { data: [acct('p1')] }],
+      },
+    })
+    await svc.importPages('U', ['p1'])
+    const r = rows.get('p1')
+    if (r) rows.set('p1', { ...r, status: 'disabled' })
+    await svc.importPages('U', ['p1'])
+    expect(rows.get('p1')?.status).toBe('disabled')
   })
 
   it('GraphError token khi nhập thành 400 invalid_user_token, lỗi khác thành 502', async () => {

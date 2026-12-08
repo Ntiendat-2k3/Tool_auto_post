@@ -6,6 +6,7 @@ import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
 import { enqueueTarget, ensureQueues } from './jobs/queues'
+import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
 import { createMediaRepository } from './modules/media/media.repository'
@@ -26,8 +27,9 @@ const allowedHosts = [
   '127.0.0.1:5173',
   'localhost:5173',
 ]
-const boss = createBoss(env.DATABASE_URL)
-boss.on('error', (err) => console.error('[boss]', err))
+// API chỉ gửi job: tắt giám sát/lịch của pg-boss (worker lo phần đó).
+const boss = createBoss(env.DATABASE_URL, { supervise: false, schedule: false })
+boss.on('error', (err) => console.error('[boss]', describeError(err)))
 await boss.start()
 await ensureQueues(boss)
 const enqueue = (targetId: string, at: Date) =>
@@ -68,6 +70,10 @@ const shutdown = createShutdown({
   stopBoss: () => boss.stop({ graceful: true, timeout: 10_000 }),
   endPool: () => pool.end(),
 })
-const onSignal = () => void shutdown().then((code) => process.exit(code))
+const onSignal = () => {
+  // Chốt chặn: nếu tắt êm quá 15 giây thì thoát cứng.
+  setTimeout(() => process.exit(1), 15_000).unref()
+  void shutdown().then((code) => process.exit(code))
+}
 process.on('SIGINT', onSignal)
 process.on('SIGTERM', onSignal)

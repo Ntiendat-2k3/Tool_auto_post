@@ -6,7 +6,7 @@ const envSchema = z.object({
   TOKEN_ENC_KEY: z
     .string()
     .refine((v) => Buffer.from(v, 'base64').length === 32, {
-      message: 'phải là 32 byte mã hoá base64 (chạy pnpm setup)',
+      message: 'phải là 32 byte mã hoá base64 (chạy pnpm run setup)',
     }),
   MEDIA_DIR: z.string().min(1).default('data/media'),
 })
