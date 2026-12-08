@@ -1,6 +1,11 @@
-import { TZDate } from '@date-fns/tz'
+import type { ScheduleRule } from '@tap/shared'
+import { nextRuleSlot } from './next-rule-slot'
 
-export type ScheduleErrorCode = 'no_slots' | 'at_in_past' | 'at_required'
+export type ScheduleErrorCode =
+  | 'no_slots'
+  | 'at_in_past'
+  | 'at_required'
+  | 'no_rule'
 
 export class ScheduleError extends Error {
   constructor(
@@ -13,12 +18,15 @@ export class ScheduleError extends Error {
 }
 
 export interface PlanScheduleInput {
-  mode: 'now' | 'at' | 'slots'
+  /** 'slots' là bí danh cũ của 'rule': khung cố định lấy từ slotsByPage. */
+  mode: 'now' | 'at' | 'rule' | 'slots'
   pageIds: string[]
   at?: Date
   now: Date
   spacing: { minMinutes: number; maxMinutes: number }
   slotsByPage: Record<string, { timeOfDay: string; weekdays: number[] }[]>
+  rulesByPage?: Record<string, ScheduleRule>
+  lastByPage?: Record<string, Date | null>
   busyByPage: Record<string, Date[]>
   rng: () => number
   timeZone?: string
@@ -31,10 +39,6 @@ export interface PlannedPost {
 
 const DEFAULT_TZ = 'Asia/Ho_Chi_Minh'
 const MINUTE_MS = 60_000
-/** Khung phải nằm trong [now, now + 14 ngày] (tính cả mốc đúng 14 ngày). */
-const HORIZON_MS = 14 * 24 * 60 * MINUTE_MS
-
-const minuteKey = (d: Date) => Math.floor(d.getTime() / MINUTE_MS)
 
 function planSequential(input: PlanScheduleInput, start: Date): PlannedPost[] {
   const { minMinutes, maxMinutes } = input.spacing
@@ -50,39 +54,42 @@ function planSequential(input: PlanScheduleInput, start: Date): PlannedPost[] {
   })
 }
 
-function earliestSlot(
-  pageId: string,
-  input: PlanScheduleInput,
-  tz: string,
-): Date {
-  const slots = input.slotsByPage[pageId] ?? []
-  const busy = new Set((input.busyByPage[pageId] ?? []).map(minuteKey))
-  const nowMs = input.now.getTime()
-  const localNow = new TZDate(input.now, tz)
-  let best: Date | undefined
-
-  for (let day = 0; day <= 15; day++) {
-    for (const slot of slots) {
-      const [h = 0, m = 0] = slot.timeOfDay.split(':').map(Number)
-      const c = new TZDate(
-        localNow.getFullYear(),
-        localNow.getMonth(),
-        localNow.getDate() + day,
-        h,
-        m,
-        0,
-        0,
-        tz,
-      )
-      if (!slot.weekdays.includes(c.getDay())) continue
-      const ms = c.getTime()
-      if (ms <= nowMs || ms > nowMs + HORIZON_MS) continue
-      if (busy.has(Math.floor(ms / MINUTE_MS))) continue
-      if (!best || ms < best.getTime()) best = new Date(ms)
+/** Mỗi trang gọi nextRuleSlot; bài trước của cùng trang làm mốc cho bài sau. */
+function planByRule(input: PlanScheduleInput, tz: string): PlannedPost[] {
+  const last: Record<string, Date | null> = { ...input.lastByPage }
+  const busy: Record<string, Date[]> = {}
+  return input.pageIds.map((pageId) => {
+    const rule: ScheduleRule | undefined =
+      input.mode === 'slots'
+        ? {
+            type: 'fixed_slots',
+            slots: input.slotsByPage[pageId] ?? [],
+            firstPostImmediately: false,
+            quietHours: false,
+          }
+        : input.rulesByPage?.[pageId]
+    if (!rule) throw new ScheduleError('no_rule', pageId)
+    const pageBusy = busy[pageId] ?? [...(input.busyByPage[pageId] ?? [])]
+    busy[pageId] = pageBusy
+    let scheduledAt: Date
+    try {
+      scheduledAt = nextRuleSlot({
+        rule,
+        now: input.now,
+        lastScheduled: last[pageId] ?? null,
+        busy: pageBusy,
+        isFirst: (last[pageId] ?? null) === null,
+        timeZone: tz,
+      })
+    } catch (e) {
+      if (e instanceof ScheduleError && e.code === 'no_slots')
+        throw new ScheduleError('no_slots', pageId)
+      throw e
     }
-  }
-  if (!best) throw new ScheduleError('no_slots', pageId)
-  return best
+    last[pageId] = scheduledAt
+    pageBusy.push(scheduledAt)
+    return { pageId, scheduledAt }
+  })
 }
 
 export function planSchedule(input: PlanScheduleInput): PlannedPost[] {
@@ -98,8 +105,5 @@ export function planSchedule(input: PlanScheduleInput): PlannedPost[] {
     return planSequential(input, input.at)
   }
 
-  return input.pageIds.map((pageId) => ({
-    pageId,
-    scheduledAt: earliestSlot(pageId, input, tz),
-  }))
+  return planByRule(input, tz)
 }

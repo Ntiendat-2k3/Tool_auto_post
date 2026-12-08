@@ -80,6 +80,42 @@ describe('planSchedule', () => {
     ).toEqual([])
   })
 
+  it('rule: 3 bài cùng trang interval 1 giờ => cách nhau 1 giờ', () => {
+    const now = new Date('2026-12-08T01:00:00Z')
+    const r = planSchedule({
+      ...base,
+      mode: 'rule',
+      pageIds: ['a', 'a', 'a'],
+      now,
+      rulesByPage: {
+        a: {
+          type: 'interval',
+          intervalMinutes: 60,
+          firstPostImmediately: false,
+          quietHours: false,
+        },
+      },
+      lastByPage: { a: null },
+    })
+    expect(iso(r)).toEqual([
+      '2026-12-08T01:00:00.000Z',
+      '2026-12-08T02:00:00.000Z',
+      '2026-12-08T03:00:00.000Z',
+    ])
+  })
+
+  it('rule: trang không có quy tắc => no_rule', () => {
+    expect(() =>
+      planSchedule({
+        ...base,
+        mode: 'rule',
+        pageIds: ['a'],
+        now: new Date(),
+        rulesByPage: {},
+      }),
+    ).toThrowError(expect.objectContaining({ code: 'no_rule', pageId: 'a' }))
+  })
+
   it('slots: 07:00 giờ VN sau now', () => {
     const now = new Date('2026-12-08T01:00:00Z')
     const r = planSchedule({
