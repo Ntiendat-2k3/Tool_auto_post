@@ -226,7 +226,7 @@ Menu: **Tổng quan · Soạn bài · Hàng đợi · Fanpage · Cài đặt**. 
 - **Không lưu token người dùng.** Chỉ lưu Page token đã mã hoá. Thêm trang mới thì dán lại token.
 - **Khoá mã hoá trong `.env`** (`TOKEN_ENC_KEY`). Lệnh setup sinh khoá nếu chưa có. Mất khoá thì phải nhập lại token.
 - **Giãn cách mặc định 3–8 phút** giữa các trang khi đăng cùng một bài.
-- **Đăng bù trễ tối đa 12 giờ.** Trễ hơn thì đánh dấu `missed` để người dùng tự xếp lại giờ, tránh tình huống bài "chào buổi sáng" lên lúc nửa đêm.
+- **Đăng bù trễ tối đa 6 giờ** (ban đầu là 12, đổi theo 9.3). Trễ hơn thì đánh dấu `missed` để người dùng tự xếp lại giờ, tránh tình huống bài "chào buổi sáng" lên lúc nửa đêm.
 - **Retry 3 lần (sau 1, 5, 15 phút)** cho lỗi tạm thời.
 - **Target kẹt ở `publishing` thì đánh dấu `failed`, không tự đăng lại**, vì đăng trùng tệ hơn bỏ lỡ.
 - **Lỗi comment đầu bài không làm hỏng bài** và không bao giờ đổi trạng thái trang.
