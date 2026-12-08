@@ -12,10 +12,16 @@ const applyBody = z.object({
 })
 const globalBody = z.object({ rule: z.unknown() })
 
+// GET /:ownerType/:ownerId đăng ký sau /effective/:pageId để không bắt nhầm đường dẫn đó.
 export function rulesRoutes(svc: RulesService) {
   return new Hono()
     .get('/effective/:pageId', async (c) =>
       c.json(await svc.getEffective(c.req.param('pageId'))),
+    )
+    .get('/:ownerType/:ownerId', async (c) =>
+      c.json(
+        await svc.getOwn(c.req.param('ownerType'), c.req.param('ownerId')),
+      ),
     )
     .put('/', async (c) => {
       const { targets, rule } = parse(applyBody, await readJson(c))

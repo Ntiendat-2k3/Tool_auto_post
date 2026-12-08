@@ -9,9 +9,30 @@ describe('PublishModePicker', () => {
     const onChange = vi
       .fn()
       .mockResolvedValue({ failed: [{ id: 't1', error: 'Lỗi mạng' }] })
-    render(<PublishModePicker value="facebook" onChange={onChange} />)
+    render(
+      <PublishModePicker
+        pages={[{ id: 'p1', publishMode: 'facebook' }]}
+        onChange={onChange}
+      />,
+    )
     fireEvent.click(screen.getByRole('radio', { name: /Tool tự đăng/ }))
-    expect(onChange).toHaveBeenCalledWith('tool')
+    expect(onChange).toHaveBeenCalledWith(['p1'], 'tool')
     expect(await screen.findByText(/t1/)).toBeTruthy()
+  })
+
+  it('chọn nhiều trang khác chế độ: bấm Tool áp cho các trang đang khác', () => {
+    const onChange = vi.fn().mockResolvedValue({ failed: [] })
+    render(
+      <PublishModePicker
+        pages={[
+          { id: 'p1', publishMode: 'tool' },
+          { id: 'p2', publishMode: 'facebook' },
+          { id: 'p3', publishMode: 'facebook' },
+        ]}
+        onChange={onChange}
+      />,
+    )
+    fireEvent.click(screen.getByRole('radio', { name: /Tool tự đăng/ }))
+    expect(onChange).toHaveBeenCalledWith(['p2', 'p3'], 'tool')
   })
 })

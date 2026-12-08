@@ -48,10 +48,13 @@ function chipStyle(p: Palette, on: boolean, over: boolean) {
 /** Ô nhận thả trang: thả vào ⇒ onDropPages. */
 function DropZone({
   onDropPages,
+  disabled,
   children,
   render,
 }: {
   onDropPages: (ids: string[]) => void
+  /** Đang chuyển nhóm: không nhận thả để tránh dùng danh sách thành viên cũ. */
+  disabled: boolean
   children?: ReactNode
   render: (over: boolean) => ReactNode
 }) {
@@ -60,7 +63,7 @@ function DropZone({
     // biome-ignore lint/a11y/noStaticElementInteractions: ô thả chỉ dành cho chuột; bàn phím dùng menu "Đưa trang đang chọn vào nhóm".
     <div
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return
+        if (disabled || !e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'move'
         setOver(true)
@@ -69,6 +72,7 @@ function DropZone({
       onDrop={(e) => {
         e.preventDefault()
         setOver(false)
+        if (disabled) return
         const ids = readDraggedPages(e)
         if (ids.length > 0) onDropPages(ids)
       }}
@@ -107,8 +111,10 @@ export function GroupManager({
   const [name, setName] = useState('')
   const open: Dialog = creating ? { kind: 'create' } : dialog
 
-  const move = (pageIds: string[], to: string | null) =>
-    m.move.mutate({ groups, pageIds, to })
+  const moving = m.move.isPending
+  const move = (pageIds: string[], to: string | null) => {
+    if (!moving) m.move.mutate({ groups, pageIds, to })
+  }
 
   const close = () => {
     setDialog(null)
@@ -157,6 +163,7 @@ export function GroupManager({
         {chip('all', `Tất cả nhóm · ${pages.length}`, false)}
         <DropZone
           onDropPages={(ids) => move(ids, null)}
+          disabled={moving}
           render={(over) =>
             chip('none', `Chưa thuộc nhóm · ${ungrouped}`, over)
           }
@@ -165,6 +172,7 @@ export function GroupManager({
           <DropZone
             key={g.id}
             onDropPages={(ids) => move(ids, g.id)}
+            disabled={moving}
             render={(over) =>
               chip(g.id, `${g.name} · ${g.pageIds.length}`, over)
             }
@@ -179,7 +187,7 @@ export function GroupManager({
                       selectedIds.length > 0
                         ? `Đưa ${selectedIds.length} trang đang chọn vào nhóm`
                         : 'Chọn trang rồi kéo vào nhóm',
-                    disabled: selectedIds.length === 0,
+                    disabled: selectedIds.length === 0 || moving,
                   },
                   { key: 'rule', label: 'Quy tắc hẹn lịch của nhóm' },
                   { key: 'rename', label: 'Đổi tên' },

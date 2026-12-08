@@ -1,13 +1,14 @@
 import { useQueries } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import type { PageDto, ScheduleRule } from '@tap/shared'
-import { Alert } from 'antd'
+import { Alert, Button } from 'antd'
 import { type ReactNode, useState } from 'react'
 import { useGroups } from '../features/pages/groups.api'
 import {
   effectiveRuleKey,
   fetchEffectiveRule,
   useApplyRule,
+  useOwnRule,
   useRemoveOwnRule,
 } from '../features/pages/rules.api'
 import {
@@ -77,6 +78,28 @@ function PanelHeading({
   )
 }
 
+/** Báo lỗi tải dữ liệu kèm nút thử lại. */
+function LoadError({
+  message,
+  onRetry,
+}: {
+  message: string
+  onRetry: () => void
+}) {
+  return (
+    <Alert
+      type="error"
+      showIcon
+      message={message}
+      action={
+        <Button size="small" shape="round" onClick={onRetry}>
+          Thử lại
+        </Button>
+      }
+    />
+  )
+}
+
 function FanpagePage() {
   const p = usePalette()
   const pages = usePages()
@@ -114,13 +137,15 @@ function FanpagePage() {
       queryFn: () => fetchEffectiveRule(x.id),
     })),
   })
-  const effectiveById = Object.fromEntries(
-    list.map((x, i) => [x.id, effective[i]?.data]),
+  const effectiveQuery = Object.fromEntries(
+    list.map((x, i) => [x.id, effective[i]]),
   )
+  // Lỗi tải ⇒ "?"; đang tải ⇒ không có khoá (thẻ hiện "…").
   const ruleSummary = Object.fromEntries(
     list.flatMap((x) => {
-      const e = effectiveById[x.id]
-      return e ? [[x.id, describeRule(e.rule)]] : []
+      const q = effectiveQuery[x.id]
+      if (q?.data) return [[x.id, describeRule(q.data.rule)]]
+      return q?.isError ? [[x.id, '?']] : []
     }),
   )
 
@@ -131,6 +156,14 @@ function FanpagePage() {
   const focusPage: PageDto | undefined =
     visible.find((x) => x.id === focus && selectedIds.includes(x.id)) ??
     visible.find((x) => x.id === selectedIds[0])
+
+  // Quy tắc riêng của nhóm: giá trị cho khung quy tắc nhóm, và để biết
+  // nút bỏ quy tắc riêng rơi về quy tắc nhóm hay về mặc định chung.
+  const groupRule = useOwnRule(
+    'group',
+    ruleTarget.kind === 'group' ? ruleTarget.id : null,
+  )
+  const focusGroupRule = useOwnRule('group', focusPage?.groupId ?? null)
 
   const select = (ids: string[], f: string) => {
     setPicked(ids)
@@ -151,10 +184,6 @@ function FanpagePage() {
   let panel: ReactNode = null
   if (ruleTarget.kind === 'group') {
     const g = groupList.find((x) => x.id === ruleTarget.id)
-    // Không có API đọc quy tắc nhóm: lấy từ một trang đang theo quy tắc nhóm.
-    const known = g?.pageIds
-      .map((id) => effectiveById[id])
-      .find((e) => e?.source === 'group')?.rule
     panel = g ? (
       <>
         <PanelHeading eyebrow="Quy tắc của nhóm" title={g.name}>
@@ -177,17 +206,28 @@ function FanpagePage() {
             </button>
           </p>
         </PanelHeading>
-        <RulePanel
-          key={`group:${g.id}:${JSON.stringify(known ?? null)}`}
-          value={known ?? null}
-          saving={applyRule.isPending}
-          onSave={saveRule([{ type: 'group', id: g.id }])}
-        />
+        {groupRule.isError ? (
+          <LoadError
+            message={`Không tải được quy tắc nhóm: ${groupRule.error.message}`}
+            onRetry={() => void groupRule.refetch()}
+          />
+        ) : groupRule.isSuccess ? (
+          <RulePanel
+            key={`group:${g.id}:${JSON.stringify(groupRule.data)}`}
+            value={groupRule.data}
+            saving={applyRule.isPending}
+            onSave={saveRule([{ type: 'group', id: g.id }])}
+          />
+        ) : (
+          <div style={{ color: p.muted }}>Đang tải quy tắc...</div>
+        )}
       </>
     ) : null
   } else if (focusPage) {
     const single = selectedIds.length === 1
-    const eff = effectiveById[focusPage.id]
+    const effQ = effectiveQuery[focusPage.id]
+    const eff = effQ?.data
+    const selectedPages = list.filter((x) => selectedIds.includes(x.id))
     const groupName = focusPage.groupId
       ? (groupNames[focusPage.groupId] ?? null)
       : null
@@ -200,9 +240,9 @@ function FanpagePage() {
           }
         />
         <PublishModePicker
-          value={focusPage.publishMode}
+          pages={selectedPages}
           disabled={setMode.isPending}
-          onChange={(mode) => setMode.mutateAsync({ ids: selectedIds, mode })}
+          onChange={(ids, mode) => setMode.mutateAsync({ ids, mode })}
         />
         {eff ? (
           <RulePanel
@@ -211,6 +251,11 @@ function FanpagePage() {
             saving={applyRule.isPending}
             source={single ? eff.source : undefined}
             groupName={groupName}
+            inheritLabel={
+              focusGroupRule.data
+                ? 'Dùng quy tắc của nhóm'
+                : 'Dùng quy tắc mặc định chung'
+            }
             inheriting={removeRule.isPending}
             onUseInherited={
               single && eff.source === 'page'
@@ -220,6 +265,11 @@ function FanpagePage() {
             onSave={saveRule(
               selectedIds.map((id) => ({ type: 'page' as const, id })),
             )}
+          />
+        ) : effQ?.isError ? (
+          <LoadError
+            message={`Không tải được quy tắc: ${effQ.error.message}`}
+            onRetry={() => void effQ.refetch()}
           />
         ) : (
           <div style={{ color: p.muted }}>Đang tải quy tắc...</div>
@@ -233,7 +283,7 @@ function FanpagePage() {
       <PageHeader
         eyebrow={
           pages.data
-            ? `${list.length} trang · ${groupList.length} nhóm · ${fbCount} Facebook tự đăng`
+            ? `${list.length} trang · ${groups.data ? groupList.length : '?'} nhóm · ${fbCount} Facebook tự đăng`
             : 'Đang tải'
         }
         title={
@@ -264,7 +314,22 @@ function FanpagePage() {
         <Alert type="error" showIcon message={actionError.message} />
       )}
       {pages.isError && (
-        <Alert type="error" showIcon message="Không tải được danh sách trang" />
+        <LoadError
+          message="Không tải được danh sách trang"
+          onRetry={() => void pages.refetch()}
+        />
+      )}
+      {groups.isError && (
+        <LoadError
+          message={`Không tải được danh sách nhóm: ${groups.error.message}`}
+          onRetry={() => void groups.refetch()}
+        />
+      )}
+      {pending.isError && (
+        <LoadError
+          message={`Không đếm được số bài chờ: ${pending.error.message}`}
+          onRetry={() => void pending.refetch()}
+        />
       )}
       <GroupManager
         groups={groupList}
@@ -313,7 +378,7 @@ function FanpagePage() {
                 focusId={focusPage?.id ?? null}
                 onSelect={select}
                 ruleSummary={ruleSummary}
-                pendingCounts={pending.data ?? {}}
+                pendingCounts={pending.isError ? null : pending.data}
                 groupNames={groupNames}
                 busyId={
                   check.isPending

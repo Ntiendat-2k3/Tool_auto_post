@@ -63,6 +63,21 @@ export function createRulesService(deps: {
       return { applied: targets.length }
     },
 
+    /** Quy tắc riêng của một trang/nhóm (không xét kế thừa); null nếu chưa đặt. */
+    async getOwn(
+      ownerType: string,
+      ownerId: string,
+    ): Promise<{ rule: ScheduleRule | null }> {
+      if (ownerType !== 'page' && ownerType !== 'group') {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          'Loại chủ sở hữu không hợp lệ',
+        )
+      }
+      return { rule: await repo.getOwnerRule(ownerType, ownerId) }
+    },
+
     async removeOwner(ownerType: string, ownerId: string): Promise<void> {
       if (ownerType === 'global') return repo.deleteGlobal()
       if (ownerType !== 'page' && ownerType !== 'group') {

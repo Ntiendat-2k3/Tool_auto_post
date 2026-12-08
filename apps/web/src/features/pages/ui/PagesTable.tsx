@@ -42,7 +42,8 @@ export function PagesTable({
   focusId: string | null
   onSelect: (ids: string[], focusId: string) => void
   ruleSummary: Record<string, string>
-  pendingCounts: Record<string, number>
+  /** undefined = đang tải, null = tải lỗi (hiện "?"). */
+  pendingCounts: Record<string, number> | null | undefined
   groupNames: Record<string, string>
   busyId?: string | null
   onCheck: (id: string) => void
@@ -85,7 +86,12 @@ export function PagesTable({
         const color = p[st.color]
         const on = selectedIds.includes(page.id)
         const busy = busyId === page.id
-        const pending = pendingCounts[page.id] ?? 0
+        const pending =
+          pendingCounts === undefined
+            ? '…'
+            : pendingCounts === null
+              ? '?'
+              : (pendingCounts[page.id] ?? 0)
         const group = page.groupId
           ? (groupNames[page.groupId] ?? 'Nhóm')
           : 'Chưa có nhóm'
@@ -186,7 +192,7 @@ export function PagesTable({
                   {page.name}
                 </span>
                 <span style={{ fontSize: 13, color: p.muted }}>
-                  {ruleSummary[page.id] ?? '...'} · {pending} bài chờ · {group}
+                  {ruleSummary[page.id] ?? '…'} · {pending} bài chờ · {group}
                 </span>
               </span>
             </button>

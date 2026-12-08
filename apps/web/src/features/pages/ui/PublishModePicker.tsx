@@ -1,4 +1,4 @@
-import type { PublishMode } from '@tap/shared'
+import type { PageDto, PublishMode } from '@tap/shared'
 import { Modal } from 'antd'
 import { useState } from 'react'
 import {
@@ -23,22 +23,33 @@ const MODES: { value: PublishMode; title: string; desc: string }[] = [
 ]
 
 export function PublishModePicker({
-  value,
+  pages,
   onChange,
   disabled = false,
 }: {
-  value: PublishMode
-  /** Trả về các bài hẹn trên Facebook không xoá được khi đổi về tool. */
-  onChange: (mode: PublishMode) => Promise<{ failed: PublishModeFailure[] }>
+  /** Các trang đang chọn; chế độ khác nhau ⇒ không thẻ nào được đánh dấu. */
+  pages: Pick<PageDto, 'id' | 'publishMode'>[]
+  /**
+   * Đổi chế độ cho các trang (chỉ những trang đang khác `mode`).
+   * Trả về các bài hẹn trên Facebook không xoá được khi đổi về tool.
+   */
+  onChange: (
+    ids: string[],
+    mode: PublishMode,
+  ) => Promise<{ failed: PublishModeFailure[] }>
   disabled?: boolean
 }) {
   const p = usePalette()
   const [failed, setFailed] = useState<PublishModeFailure[]>([])
+  const modes = new Set(pages.map((x) => x.publishMode))
+  // null = các trang đang chọn có chế độ khác nhau.
+  const value = modes.size === 1 ? (pages[0]?.publishMode ?? null) : null
 
   const pick = async (mode: PublishMode) => {
-    if (mode === value || disabled) return
+    const ids = pages.filter((x) => x.publishMode !== mode).map((x) => x.id)
+    if (ids.length === 0 || disabled) return
     try {
-      const r = await onChange(mode)
+      const r = await onChange(ids, mode)
       if (mode === 'tool' && r.failed.length > 0) setFailed(r.failed)
     } catch {
       // Lỗi gọi API do nơi gọi hiển thị (mutation.error).
@@ -56,6 +67,12 @@ export function PublishModePicker({
         }}
       >
         Ai giữ lịch?
+        {value === null && (
+          <span style={{ fontWeight: 500, color: p.dim }}>
+            {' '}
+            (các trang đang chọn khác nhau, bấm để áp cho tất cả)
+          </span>
+        )}
       </div>
       <ChoiceGroup
         label="Ai giữ lịch?"

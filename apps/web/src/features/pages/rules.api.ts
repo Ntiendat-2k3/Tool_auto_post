@@ -73,3 +73,21 @@ export function useRemoveOwnRule() {
     onSuccess: invalidate,
   })
 }
+
+/** Quy tắc riêng của trang/nhóm (không kế thừa); null nếu chưa đặt. */
+export function fetchOwnRule(
+  type: 'page' | 'group',
+  id: string,
+): Promise<ScheduleRule | null> {
+  return http(`/api/rules/${type}/${enc(id)}`, {
+    schema: z.object({ rule: scheduleRuleSchema.nullable() }),
+  }).then((r) => r.rule)
+}
+
+export function useOwnRule(type: 'page' | 'group', id: string | null) {
+  return useQuery({
+    queryKey: ['rules', 'own', type, id ?? ''],
+    queryFn: () => fetchOwnRule(type, id ?? ''),
+    enabled: id !== null,
+  })
+}

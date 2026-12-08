@@ -15,7 +15,7 @@ function setup() {
     repo: {
       getEffectiveRule: async () => null,
       getEffectiveWithSource: async () => ({ rule: null, source: null }),
-      getOwnerRule: async () => null,
+      getOwnerRule: async (type, id) => rows.get(`${type}:${id}`) ?? null,
       listPageRules: async () => ({}),
       async upsertMany(targets, r) {
         for (const t of targets) rows.set(`${t.type}:${t.id}`, r)
@@ -30,6 +30,12 @@ function setup() {
 }
 
 describe('rules service', () => {
+  it('đọc quy tắc riêng của nhóm vừa đặt', async () => {
+    const { svc } = setup()
+    await svc.applyToTargets([{ type: 'group', id: 'g1' }], rule)
+    expect(await svc.getOwn('group', 'g1')).toEqual({ rule })
+  })
+
   it('áp một quy tắc cho 3 trang ⇒ 3 dòng', async () => {
     const { svc, rows } = setup()
     await svc.applyToTargets(

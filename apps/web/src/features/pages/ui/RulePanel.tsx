@@ -256,6 +256,7 @@ export function RulePanel({
   source,
   groupName,
   onUseInherited,
+  inheritLabel = 'Dùng quy tắc mặc định chung',
   inheriting = false,
 }: {
   /** Quy tắc đang áp dụng (null ⇒ form mặc định). */
@@ -267,6 +268,8 @@ export function RulePanel({
   groupName?: string | null
   /** Có ⇒ hiện nút bỏ quy tắc riêng để dùng quy tắc của nhóm/mặc định. */
   onUseInherited?: () => void
+  /** Nhãn nút: "Dùng quy tắc của nhóm" chỉ khi nhóm thật sự có quy tắc. */
+  inheritLabel?: string
   inheriting?: boolean
 }) {
   const p = usePalette()
@@ -338,7 +341,7 @@ export function RulePanel({
               loading={inheriting}
               onClick={onUseInherited}
             >
-              {groupName ? 'Dùng quy tắc của nhóm' : 'Dùng mặc định chung'}
+              {inheritLabel}
             </Button>
           )}
         </div>
