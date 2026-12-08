@@ -1,7 +1,14 @@
-import { resolve } from 'node:path'
+import { stat, statfs } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
 import type { Env } from './config/env'
 import { createDb } from './db/client'
 import { createCipher } from './lib/crypto'
+import {
+  createAlertsRepository,
+  createCheckQueries,
+} from './modules/alerts/alerts.repository'
+import { createAlertsService } from './modules/alerts/alerts.service'
+import { buildChecks } from './modules/alerts/checks'
 import { createRaiseAlert } from './modules/alerts/raise-alert'
 import { createGraphClient } from './modules/facebook/graph-client'
 import { createGroupsRepository } from './modules/groups/groups.repository'
@@ -60,6 +67,24 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       ? (change) => fbSync.onPublishModeChange(change)
       : undefined,
   })
+  const alertsRepo = createAlertsRepository(db)
+  const mediaDir = resolve(env.MEDIA_DIR)
+  const checkQueries = createCheckQueries(db)
+  const alerts = createAlertsService({
+    repo: alertsRepo,
+    checks: () =>
+      buildChecks({
+        now: new Date(),
+        queries: checkQueries,
+        rules: rulesRepo,
+        settings,
+        dataDir: dirname(mediaDir),
+        statfs,
+        dirExists: async (p) =>
+          (await stat(p).catch(() => null))?.isDirectory() ?? false,
+      }),
+    log: (msg) => console.log(`[alerts] ${msg}`),
+  })
   return {
     db,
     pool,
@@ -72,7 +97,8 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     publishRepo: createPublishRepository(db),
     targetsRepo,
     fbSync,
-    raiseAlert: createRaiseAlert(db),
+    alerts,
+    raiseAlert: createRaiseAlert(alertsRepo),
     rulesRepo,
     rules: createRulesService({
       repo: rulesRepo,
@@ -98,6 +124,6 @@ export function createContainer(env: Env, jobs?: FbJobs) {
         (await pagesRepo.getMany(ids)).map((p) => p.id),
     }),
     mediaRepo: createMediaRepository(db),
-    mediaDir: resolve(env.MEDIA_DIR),
+    mediaDir,
   }
 }

@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { hostGuard } from './lib/host-guard'
 import { errorHandler } from './lib/http-error'
 import { serveWeb } from './lib/serve-web'
+import { alertsRoutes } from './modules/alerts/alerts.routes'
+import type { AlertsService } from './modules/alerts/alerts.service'
 import { groupsRoutes } from './modules/groups/groups.routes'
 import type { GroupsService } from './modules/groups/groups.service'
 import { healthRoutes } from './modules/health/health.routes'
@@ -34,6 +36,7 @@ export function createApp(deps: {
   posts: PostsService
   inbox: InboxService
   targets: TargetsService
+  alerts: AlertsService
   allowedHosts: string[]
   webDistDir?: string
 }) {
@@ -49,6 +52,7 @@ export function createApp(deps: {
   app.route('/api/media', mediaRoutes(deps.media))
   app.route('/api/posts', postsRoutes(deps.posts))
   app.route('/api/targets', targetsRoutes(deps.targets))
+  app.route('/api/alerts', alertsRoutes(deps.alerts))
   app.route('/api/dashboard', dashboardRoutes(deps.targets))
   if (deps.webDistDir) serveWeb(app, deps.webDistDir)
   app.notFound((c) =>

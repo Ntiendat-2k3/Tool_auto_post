@@ -8,6 +8,9 @@ export const POST_DUE_COMMENT = 'post-due-comment'
 /** Kiểm tra bài hẹn trên Facebook đã lên chưa. */
 export const CONFIRM_FB_PUBLISHED = 'confirm-fb-published'
 
+/** Tự kiểm tra cảnh báo (cron mỗi 10 phút). */
+export const ALERTS_CHECK = 'alerts-check'
+
 /** Cao hơn nhiều so với thời gian upload video/reel dài nhất (mặc định pg-boss chỉ 15 phút). */
 export const PUBLISH_EXPIRE_SECONDS = 2 * 60 * 60
 
@@ -16,6 +19,7 @@ const QUEUES = [
   PUSH_FB_SCHEDULE,
   POST_DUE_COMMENT,
   CONFIRM_FB_PUBLISHED,
+  ALERTS_CHECK,
 ] as const
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

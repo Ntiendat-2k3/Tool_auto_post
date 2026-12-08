@@ -1,7 +1,5 @@
 import type { AlertSeverity } from '@tap/shared'
-import { sql } from 'drizzle-orm'
-import type { createDb } from '../../db/client'
-import { alerts } from '../../db/schema'
+import type { AlertsRepository } from './alerts.repository'
 
 export type RaiseAlert = (a: {
   code: string
@@ -13,34 +11,24 @@ export type RaiseAlert = (a: {
 }) => Promise<void>
 
 /**
- * Tạo cảnh báo; nếu đã có cảnh báo đang mở cùng (code, scope) thì chỉ tăng
- * `count` và cập nhật `last_seen`. Task 10 sẽ dựng module cảnh báo quanh hàm này.
+ * Cảnh báo do sự kiện (không do kiểm tra định kỳ): ghi qua cùng kho với `runChecks`.
+ * Loại này không tự đóng, chỉ đóng khi người dùng bấm ẩn.
  */
 export function createRaiseAlert(
-  db: ReturnType<typeof createDb>['db'],
+  repo: Pick<AlertsRepository, 'upsert'>,
+  now: () => Date = () => new Date(),
 ): RaiseAlert {
   return async (a) => {
-    const now = new Date()
-    await db
-      .insert(alerts)
-      .values({
+    await repo.upsert(
+      {
         code: a.code,
         scope: a.scope ?? '',
         severity: a.severity,
         message: a.message,
-        fixHint: a.fixHint ?? null,
-        fixPath: a.fixPath ?? null,
-        firstSeen: now,
-        lastSeen: now,
-      })
-      .onConflictDoUpdate({
-        target: [alerts.code, alerts.scope],
-        targetWhere: sql`${alerts.resolvedAt} is null`,
-        set: {
-          lastSeen: now,
-          count: sql`${alerts.count} + 1`,
-          message: a.message,
-        },
-      })
+        fixHint: a.fixHint ?? '',
+        fixPath: a.fixPath ?? '',
+      },
+      now(),
+    )
   }
 }

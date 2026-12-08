@@ -1,6 +1,7 @@
 import { healthResponseSchema } from '@tap/shared'
 import { describe, expect, it } from 'vitest'
 import { createApp } from './app'
+import type { AlertsService } from './modules/alerts/alerts.service'
 import { createGroupsService } from './modules/groups/groups.service'
 import { createHealthService } from './modules/health/health.service'
 import type { InboxService } from './modules/inbox/inbox.service'
@@ -99,6 +100,7 @@ const app = createApp({
     pages: pagesService,
     enqueue: unused,
   }),
+  alerts: {} as AlertsService,
   allowedHosts: ['127.0.0.1:3000'],
 })
 

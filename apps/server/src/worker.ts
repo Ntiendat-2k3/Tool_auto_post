@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import type { PgBoss } from 'pg-boss'
 import { parseEnv } from './config/env'
 import { createContainer } from './container'
+import { ALERTS_CHECK_CRON, alertsCheck } from './jobs/alerts-check'
 import { createBoss } from './jobs/boss'
 import { createConfirmFbPublishedHandler } from './jobs/confirm-fb-published'
 import { startInboxWatcher } from './jobs/inbox-watcher'
@@ -10,6 +11,7 @@ import { createPostDueCommentHandler } from './jobs/post-due-comment'
 import { createPublishTargetHandler } from './jobs/publish-target'
 import { PUSH_FB_SCHEDULE_CRON, pushFbSchedule } from './jobs/push-fb-schedule'
 import {
+  ALERTS_CHECK,
   CONFIRM_FB_PUBLISHED,
   type ConfirmJob,
   type DueCommentJob,
@@ -158,6 +160,16 @@ async function startWithBackoff(): Promise<{
           await pushFbSchedule({ targets: c.publishRepo, enqueue, now, log })
         } catch (err) {
           console.error('[worker] push-fb-schedule lỗi:', describeError(err))
+        }
+      })
+      await started.schedule(ALERTS_CHECK, ALERTS_CHECK_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      await started.work(ALERTS_CHECK, async () => {
+        try {
+          await alertsCheck({ run: c.alerts.run, log })
+        } catch (err) {
+          console.error('[worker] alerts-check lỗi:', describeError(err))
         }
       })
       const postsService = createPostsService({
