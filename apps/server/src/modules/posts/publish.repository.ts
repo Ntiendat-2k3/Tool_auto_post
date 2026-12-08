@@ -1,0 +1,139 @@
+import type { PostKind, TargetStatus } from '@tap/shared'
+import { and, asc, eq, inArray, isNotNull, lt, lte, max } from 'drizzle-orm'
+import type { createDb } from '../../db/client'
+import { media, posts, postTargets } from '../../db/schema'
+
+export type PublishTarget = {
+  id: string
+  postId: string
+  pageId: string
+  kind: PostKind
+  linkUrl: string | null
+  scheduledAt: Date
+  originalScheduledAt: Date
+  status: TargetStatus
+  attempts: number
+  renderedContent: string | null
+  renderedComment: string | null
+}
+
+export type PublishPatch = Partial<{
+  status: TargetStatus
+  attempts: number
+  scheduledAt: Date
+  publishingStartedAt: Date | null
+  fbPostId: string
+  permalink: string | null
+  publishedAt: Date
+  errorCode: string | null
+  errorMessage: string | null
+  commentWarning: string | null
+}>
+
+/** Truy vấn dành cho worker đăng bài. */
+export type PublishRepository = {
+  getTarget(id: string): Promise<PublishTarget | null>
+  /** Media của bài, theo `order`; path tương đối so với MEDIA_DIR. */
+  mediaOf(postId: string): Promise<{ path: string; mime: string }[]>
+  lastPublishedAt(pageId: string): Promise<Date | null>
+  /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
+  update(
+    id: string,
+    statuses: TargetStatus[],
+    patch: PublishPatch,
+  ): Promise<boolean>
+  /** Các target publishing có publishing_started_at < before ⇒ failed. */
+  failStuck(before: Date, message: string): Promise<number>
+  /** Target queued có scheduled_at <= until. */
+  dueQueued(until: Date): Promise<{ id: string; scheduledAt: Date }[]>
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function createPublishRepository(
+  db: ReturnType<typeof createDb>['db'],
+): PublishRepository {
+  return {
+    async getTarget(id) {
+      if (!UUID.test(id)) return null
+      const rows = await db
+        .select({
+          id: postTargets.id,
+          postId: postTargets.postId,
+          pageId: postTargets.pageId,
+          kind: posts.kind,
+          linkUrl: posts.linkUrl,
+          scheduledAt: postTargets.scheduledAt,
+          originalScheduledAt: postTargets.originalScheduledAt,
+          status: postTargets.status,
+          attempts: postTargets.attempts,
+          renderedContent: postTargets.renderedContent,
+          renderedComment: postTargets.renderedComment,
+        })
+        .from(postTargets)
+        .innerJoin(posts, eq(posts.id, postTargets.postId))
+        .where(eq(postTargets.id, id))
+      return rows[0] ?? null
+    },
+    mediaOf(postId) {
+      return db
+        .select({ path: media.path, mime: media.mime })
+        .from(media)
+        .where(eq(media.postId, postId))
+        .orderBy(asc(media.order))
+    },
+    async lastPublishedAt(pageId) {
+      const rows = await db
+        .select({ at: max(postTargets.publishedAt) })
+        .from(postTargets)
+        .where(
+          and(
+            eq(postTargets.pageId, pageId),
+            eq(postTargets.status, 'published'),
+            isNotNull(postTargets.publishedAt),
+          ),
+        )
+      return rows[0]?.at ?? null
+    },
+    async update(id, statuses, patch) {
+      if (!UUID.test(id)) return false
+      const rows = await db
+        .update(postTargets)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(
+          and(eq(postTargets.id, id), inArray(postTargets.status, statuses)),
+        )
+        .returning({ id: postTargets.id })
+      return rows.length > 0
+    },
+    async failStuck(before, message) {
+      const rows = await db
+        .update(postTargets)
+        .set({
+          status: 'failed',
+          errorCode: 'stuck',
+          errorMessage: message,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(postTargets.status, 'publishing'),
+            lt(postTargets.publishingStartedAt, before),
+          ),
+        )
+        .returning({ id: postTargets.id })
+      return rows.length
+    },
+    dueQueued(until) {
+      return db
+        .select({ id: postTargets.id, scheduledAt: postTargets.scheduledAt })
+        .from(postTargets)
+        .where(
+          and(
+            eq(postTargets.status, 'queued'),
+            lte(postTargets.scheduledAt, until),
+          ),
+        )
+    },
+  }
+}

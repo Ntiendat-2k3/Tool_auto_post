@@ -242,6 +242,10 @@ export function createPagesService(deps: {
       return cipher.decrypt(page.accessToken)
     },
 
+    async getStatus(id: string): Promise<PageRow['status'] | null> {
+      return (await repo.get(id))?.status ?? null
+    },
+
     async markTokenInvalid(id: string): Promise<void> {
       await repo.setStatus(id, 'token_invalid')
     },

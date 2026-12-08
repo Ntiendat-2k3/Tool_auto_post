@@ -1,36 +1,96 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { PgBoss } from 'pg-boss'
 import { parseEnv } from './config/env'
+import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
+import { createPublishTargetHandler } from './jobs/publish-target'
+import { enqueueTarget, ensureQueues, PUBLISH_TARGET } from './jobs/queues'
+import { SWEEP_INTERVAL_MS, sweep } from './jobs/sweep'
+import { createShutdown } from './lib/shutdown'
+import { postComment, publish } from './modules/facebook/publishers'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
 const env = parseEnv(process.env)
 
-const SHUTDOWN_TIMEOUT_MS = 15_000
+const log = (msg: string) => console.log(`[worker] ${msg}`)
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-const boss = createBoss(env.DATABASE_URL)
-boss.on('error', (error) => {
-  console.error('pg-boss lỗi:', error)
-})
+const c = createContainer(env)
 
-await boss.start()
-console.log('pg-boss started')
-
-let stopping = false
-async function shutdown(signal: string) {
-  if (stopping) return
-  stopping = true
-  console.log(`Nhận ${signal}, đang tắt worker...`)
-  setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref()
-  try {
-    await boss.stop({ graceful: true })
-    process.exit(0)
-  } catch (error) {
-    console.error('Tắt pg-boss thất bại:', error)
-    process.exit(1)
+/** Khởi động boss + sweep, thử lại với backoff 1s nhân đôi tới 30s. */
+async function startWithBackoff(): Promise<{
+  boss: PgBoss
+  timer: NodeJS.Timeout
+}> {
+  let delay = 1_000
+  for (;;) {
+    let boss: PgBoss | undefined
+    try {
+      boss = createBoss(env.DATABASE_URL)
+      boss.on('error', (err) => console.error('[boss]', err))
+      await boss.start()
+      await ensureQueues(boss)
+      const started = boss
+      const enqueue = (id: string, at: Date) => enqueueTarget(started, id, at)
+      const now = () => new Date()
+      const handle = createPublishTargetHandler({
+        targets: c.publishRepo,
+        pages: c.pages,
+        settings: c.settings,
+        graph: c.graph,
+        publish,
+        postComment,
+        enqueue,
+        now,
+        rng: Math.random,
+        log,
+        resolveMediaPath: (p) => resolve(c.mediaDir, p),
+      })
+      const runSweep = () =>
+        sweep({ targets: c.publishRepo, enqueue, now, log }).catch((err) =>
+          console.error('[worker] sweep lỗi:', err),
+        )
+      await runSweep()
+      await started.work<{ targetId: string }>(
+        PUBLISH_TARGET,
+        { batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            try {
+              await handle(job.data.targetId)
+            } catch (err) {
+              // Không ném lại: pg-boss không retry (retryLimit 0); sweep lo phần còn lại.
+              console.error('[worker] handler lỗi:', err)
+            }
+          }
+        },
+      )
+      const timer = setInterval(() => void runSweep(), SWEEP_INTERVAL_MS)
+      log('đã sẵn sàng')
+      return { boss: started, timer }
+    } catch (err) {
+      console.error(`[worker] khởi động lỗi, thử lại sau ${delay}ms:`, err)
+      await boss?.stop({ graceful: false }).catch(() => {})
+      await sleep(delay)
+      delay = Math.min(delay * 2, 30_000)
+    }
   }
 }
 
-process.on('SIGINT', () => void shutdown('SIGINT'))
-process.on('SIGTERM', () => void shutdown('SIGTERM'))
+let current: { boss: PgBoss; timer: NodeJS.Timeout } | undefined
+const shutdown = createShutdown({
+  closeServer: async () => {
+    if (current) clearInterval(current.timer)
+  },
+  stopBoss: async () => {
+    await current?.boss.stop({ graceful: true, timeout: 10_000 })
+  },
+  endPool: () => c.pool.end(),
+})
+const onSignal = () => void shutdown().then((code) => process.exit(code))
+process.on('SIGINT', onSignal)
+process.on('SIGTERM', onSignal)
+
+current = await startWithBackoff()
