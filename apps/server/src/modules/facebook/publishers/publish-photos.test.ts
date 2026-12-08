@@ -97,7 +97,7 @@ describe('publishPhotos', () => {
   })
 
   it('file không đọc được => prepare/other', async () => {
-    const { graph } = fakeGraph()
+    const { graph, calls } = fakeGraph()
     const e = await publishPhotos(graph, {
       ...base,
       content: '',
@@ -105,5 +105,6 @@ describe('publishPhotos', () => {
     }).catch((x) => x)
     expect(e.phase).toBe('prepare')
     expect(e.cause.kind).toBe('other')
+    expect(calls).toHaveLength(0)
   })
 })

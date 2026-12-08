@@ -43,3 +43,16 @@ describe('publishVideo', () => {
     expect(e.phase).toBe('final')
   })
 })
+
+describe('publishVideo file thiếu', () => {
+  it('prepare và không gọi graph', async () => {
+    const { graph, calls } = fakeGraph()
+    const e = await publishVideo(graph, {
+      ...input,
+      media: [{ path: `${p}.missing`, mime: 'video/mp4' }],
+    }).catch((x) => x)
+    expect(e).toBeInstanceOf(PublishError)
+    expect(e.phase).toBe('prepare')
+    expect(calls).toHaveLength(0)
+  })
+})

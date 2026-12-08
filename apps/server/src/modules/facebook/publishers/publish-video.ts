@@ -8,7 +8,7 @@ export async function publishVideo(
   input: PublishInput,
 ): Promise<PublishResult> {
   const form = new FormData()
-  form.set('source', await inPhase('final', () => readBlob(firstMedia(input))))
+  form.set('source', await readBlob(firstMedia(input)))
   form.set('description', input.content)
   const r = await inPhase('final', () =>
     graph.post<{ id: string }>(

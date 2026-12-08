@@ -12,10 +12,7 @@ export async function publishPhotos(
 
   if (media.length === 1) {
     const form = new FormData()
-    form.set(
-      'source',
-      await inPhase('final', () => readBlob(firstMedia(input))),
-    )
+    form.set('source', await readBlob(firstMedia(input)))
     // Tài liệu Meta: `message` của /photos đã deprecated, dùng `caption`.
     form.set('caption', input.content)
     const r = await inPhase('final', () =>
