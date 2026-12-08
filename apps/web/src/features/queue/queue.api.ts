@@ -56,12 +56,13 @@ export function cleanupPublishedMedia() {
   })
 }
 
-// 409 nghĩa là bài đã chuyển trạng thái, đổi sang thông báo thống nhất.
+// 409 nghĩa là bài đã chuyển trạng thái. Máy chủ có gửi thông báo riêng thì giữ
+// nguyên (vd. "Chỉ xếp lịch được bài nháp"), không thì dùng thông báo thống nhất.
 async function guard<T>(run: Promise<T>): Promise<T> {
   try {
     return await run
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) {
+    if (e instanceof ApiError && e.status === 409 && e.code === 'unknown') {
       throw new ApiError(409, e.code, CONFLICT_MESSAGE)
     }
     throw e

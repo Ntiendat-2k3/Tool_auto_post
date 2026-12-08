@@ -14,8 +14,9 @@ export function allowedActions(status: TargetStatus): TargetAction[] {
       return ['edit', 'retry', 'cancel']
     case 'published':
       return ['open']
+    // Máy chủ đổi giờ hẹn trên Facebook (hoặc gỡ về queued nếu ngoài khoảng cho phép).
     case 'scheduled_on_fb':
-      return ['edit', 'cancel', 'open']
+      return ['edit', 'reschedule', 'cancel', 'open']
     case 'publishing':
     case 'cancelled':
       return []

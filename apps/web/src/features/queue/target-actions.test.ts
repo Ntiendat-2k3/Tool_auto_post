@@ -10,6 +10,7 @@ describe('allowedActions', () => {
     expect(allowedActions('draft')).toEqual(['edit', 'cancel'])
     expect(allowedActions('scheduled_on_fb')).toEqual([
       'edit',
+      'reschedule',
       'cancel',
       'open',
     ])
