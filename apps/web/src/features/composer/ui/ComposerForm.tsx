@@ -21,6 +21,7 @@ import {
 } from '../../../shared/ui/atoms/design'
 import type { MediaPurpose, MediaUpload } from '../composer.api'
 import { type MediaItem, MediaPicker } from './MediaPicker'
+import { PoolNote, type PoolSummaries, poolCoverage } from './PoolNote'
 import { SchedulePreviewTable } from './SchedulePreviewTable'
 import { SpintaxPreview } from './SpintaxPreview'
 
@@ -69,8 +70,11 @@ export function ComposerForm({
   onPreview,
   onConfirm,
   onUpload,
+  poolSummaries = {},
 }: {
   pages: PageDto[]
+  /** Kho hiệu lực theo từng trang (pageId ⇒ tóm tắt), để ghi chú "bốc từ kho". */
+  poolSummaries?: PoolSummaries
   onPreview: (draft: PostDraft) => Promise<PlannedTarget[]>
   onConfirm: (body: CreatePost) => Promise<void>
   onUpload: (file: File, purpose: MediaPurpose) => Promise<MediaUpload>
@@ -106,6 +110,11 @@ export function ComposerForm({
     m.status === 'done' && m.mediaId ? [m.mediaId] : [],
   )
 
+  const selectedPages = activePages.filter((x) => pageIds.includes(x.id))
+  const captionPool = poolCoverage('caption', selectedPages, poolSummaries)
+  const commentPool = poolCoverage('comment', selectedPages, poolSummaries)
+  const linkPool = poolCoverage('link', selectedPages, poolSummaries)
+
   const draftInput = {
     kind,
     content,
@@ -127,10 +136,11 @@ export function ComposerForm({
     validationError = 'Chọn thời điểm đăng'
   } else if (media.some((m) => m.status === 'error')) {
     validationError = 'Có tệp tải lên lỗi, hãy xoá tệp đó'
-  } else if (kind === 'link' && !draftInput.linkUrl) {
-    // Schema dùng chung cho phép trống (để lấy từ kho); form tạm giữ kiểm tra này.
+  } else if (kind === 'link' && !draftInput.linkUrl && !linkPool.some) {
+    // Trống link chỉ hợp lệ khi có trang được chọn có kho link (bốc một lần cho cả bài).
     validationError = 'Bài link cần linkUrl'
-  } else if (kind === 'text' && content.trim() === '') {
+  } else if (kind === 'text' && content.trim() === '' && !captionPool.all) {
+    // Trống nội dung chỉ hợp lệ khi mọi trang được chọn đều có kho caption có mục.
     validationError = 'Bài văn bản cần nội dung'
   } else {
     const parsed = postDraftSchema.safeParse(draftInput)
@@ -203,8 +213,6 @@ export function ComposerForm({
       setBusy(null)
     }
   }
-  const selectedPages = activePages.filter((x) => pageIds.includes(x.id))
-
   const chip = (on: boolean) => ({
     display: 'inline-flex',
     alignItems: 'center',
@@ -305,6 +313,7 @@ export function ComposerForm({
               Xem biến thể khác
             </button>
           </div>
+          {content.trim() === '' && <PoolNote coverage={captionPool} />}
         </Field>
 
         {kind === 'link' && (
@@ -316,6 +325,9 @@ export function ComposerForm({
               placeholder="https://"
               onChange={(e) => edit(() => setLinkUrl(e.target.value))}
             />
+            {linkUrl.trim() === '' && (
+              <PoolNote coverage={linkPool} showMissing={false} />
+            )}
           </Field>
         )}
 
@@ -350,6 +362,7 @@ export function ComposerForm({
             placeholder="Không bắt buộc, cũng hỗ trợ spintax"
             onChange={(e) => edit(() => setFirstComment(e.target.value))}
           />
+          {firstComment.trim() === '' && <PoolNote coverage={commentPool} />}
         </Field>
 
         <Field label="Đăng lên trang">

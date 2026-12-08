@@ -2,6 +2,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import type { CSSProperties, ReactNode } from 'react'
 import { PALETTE } from '../../../app/theme'
 import { useThemeMode } from '../../../app/theme-mode'
+import { useOpenAlerts } from '../../../features/alerts/alerts.api'
 import { useHealth } from '../../../features/health/use-health'
 import { ThemeSwitch } from '../molecules/ThemeSwitch'
 
@@ -10,13 +11,20 @@ export const menuItems = [
   { key: '/soan-bai', number: '02', text: 'Soạn bài', enabled: true },
   { key: '/hang-doi', number: '03', text: 'Hàng đợi', enabled: true },
   { key: '/fanpage', number: '04', text: 'Fanpage', enabled: true },
-  { key: '/cai-dat', number: '05', text: 'Cài đặt', enabled: true },
+  { key: '/kho-noi-dung', number: '05', text: 'Kho nội dung', enabled: true },
+  { key: '/thu-muc-nhap', number: '06', text: 'Thư mục nhập', enabled: true },
+  { key: '/canh-bao', number: '07', text: 'Cảnh báo', enabled: true },
+  { key: '/cai-dat', number: '08', text: 'Cài đặt', enabled: true },
 ]
+
+const ALERTS_KEY = '/canh-bao'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const { mode, setMode } = useThemeMode()
   const health = useHealth()
+  const alerts = useOpenAlerts()
+  const openAlerts = alerts.data?.length ?? 0
   const p = PALETTE[mode]
   const selected =
     menuItems.find((m) => m.key !== '/' && pathname.startsWith(m.key))?.key ??
@@ -100,6 +108,28 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {m.number}
               </span>
               {m.text}
+              {m.key === ALERTS_KEY && openAlerts > 0 && (
+                <span
+                  title={`${openAlerts} cảnh báo đang mở`}
+                  style={{
+                    marginLeft: 'auto',
+                    minWidth: 22,
+                    height: 22,
+                    padding: '0 6px',
+                    boxSizing: 'border-box',
+                    borderRadius: 11,
+                    background: p.badgeBg,
+                    color: p.amber,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {openAlerts}
+                </span>
+              )}
             </>
           )
           return m.enabled ? (
