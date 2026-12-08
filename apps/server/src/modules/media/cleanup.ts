@@ -14,6 +14,8 @@ export type CleanupCandidate = {
   statuses: string[]
   /** Lần đăng cuối = published_at lớn nhất trong các target của bài. */
   lastPublishedAt: Date | null
+  /** updated_at lớn nhất của các target; làm mốc tuổi khi bài chỉ có target đã huỷ. */
+  lastUpdatedAt?: Date | null
 }
 
 export type CleanupRepo = {
@@ -36,8 +38,8 @@ export async function findCleanable(
       (c) =>
         c.statuses.length > 0 &&
         c.statuses.every((s) => DONE.has(s)) &&
-        c.lastPublishedAt !== null &&
-        c.lastPublishedAt.getTime() <= cutoff,
+        (c.lastPublishedAt ?? c.lastUpdatedAt ?? null) !== null &&
+        ((c.lastPublishedAt ?? c.lastUpdatedAt) as Date).getTime() <= cutoff,
     )
     .map((c) => ({ mediaId: c.mediaId, path: c.path }))
 }
@@ -47,7 +49,12 @@ export async function findCleanable(
  * Giữ nguyên sha256 để thư mục nhập vẫn nhận ra file đã đăng khi bị thả lại.
  */
 export async function cleanupMedia(
-  deps: { repo: Pick<CleanupRepo, 'markDeleted'>; mediaDir: string; now: Date },
+  deps: {
+    repo: Pick<CleanupRepo, 'markDeleted'>
+    mediaDir: string
+    now: Date
+    log?: (msg: string) => void
+  },
   items: { mediaId: string; path: string }[],
 ): Promise<{ deleted: number; freedBytes: number }> {
   let deleted = 0
@@ -60,7 +67,13 @@ export async function cleanupMedia(
       freedBytes += size
     } catch (e) {
       // Không còn trên ổ thì coi như đã xoá; lỗi khác (đang bị khoá...) thì bỏ qua, lần sau thử lại.
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') continue
+      const code = (e as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT') {
+        deps.log?.(
+          `không xoá được ${abs} (${code ?? 'lỗi lạ'}), thử lại lần sau`,
+        )
+        continue
+      }
     }
     await deps.repo.markDeleted(it.mediaId, deps.now)
     deleted++
@@ -79,6 +92,7 @@ export function createCleanupRepo(
           path: media.path,
           status: postTargets.status,
           publishedAt: postTargets.publishedAt,
+          updatedAt: postTargets.updatedAt,
         })
         .from(media)
         .leftJoin(postTargets, eq(postTargets.postId, media.postId))
@@ -92,10 +106,13 @@ export function createCleanupRepo(
             path: r.path as string,
             statuses: [],
             lastPublishedAt: null,
+            lastUpdatedAt: null,
           }
           byId.set(r.mediaId, c)
         }
         if (r.status) c.statuses.push(r.status)
+        if (r.updatedAt && (!c.lastUpdatedAt || r.updatedAt > c.lastUpdatedAt))
+          c.lastUpdatedAt = r.updatedAt
         if (
           r.publishedAt &&
           (!c.lastPublishedAt || r.publishedAt > c.lastPublishedAt)
@@ -121,13 +138,14 @@ export function createMediaCleanup(deps: {
     get(): Promise<{ autoCleanup: boolean; cleanupAfterDays: number }>
   }
   now?: () => Date
+  log?: (msg: string) => void
 }) {
   const now = deps.now ?? (() => new Date())
   async function run(days: number) {
     const at = now()
     const items = await findCleanable(deps.repo, at, days)
     return cleanupMedia(
-      { repo: deps.repo, mediaDir: deps.mediaDir, now: at },
+      { repo: deps.repo, mediaDir: deps.mediaDir, now: at, log: deps.log },
       items,
     )
   }

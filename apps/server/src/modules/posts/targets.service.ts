@@ -79,6 +79,7 @@ export function createTargetsService(deps: {
       pageId?: string
       status?: TargetStatus
       groupId?: string
+      limit?: number
     }) {
       return (await targets.list(filter)).map(toDto)
     },

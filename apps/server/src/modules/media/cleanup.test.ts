@@ -39,6 +39,23 @@ describe('findCleanable', () => {
   })
 })
 
+describe('findCleanable (huỷ hết)', () => {
+  it('bài chỉ có target đã huỷ thì tính tuổi theo updated_at', async () => {
+    const repo = {
+      candidates: async () => [
+        {
+          mediaId: 'm1',
+          path: 'a.jpg',
+          statuses: ['cancelled'],
+          lastPublishedAt: null,
+          lastUpdatedAt: daysAgo(5),
+        },
+      ],
+    }
+    expect(await findCleanable(repo, NOW, 3)).toHaveLength(1)
+  })
+})
+
 describe('cleanupMedia', () => {
   it('xoá file, đánh dấu DB, file đã mất vẫn cập nhật DB', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'cleanup-'))

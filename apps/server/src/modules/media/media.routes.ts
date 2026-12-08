@@ -7,11 +7,9 @@ import { isPurpose } from './media-rules'
 
 type NodeEnv = { incoming?: Readable }
 
-export function mediaRoutes(svc: MediaService, cleanup?: MediaCleanup) {
+export function mediaRoutes(svc: MediaService, cleanup: MediaCleanup) {
   return new Hono()
     .post('/cleanup-now', async (c) => {
-      if (!cleanup)
-        throw new HttpError(501, 'not_implemented', 'Chưa bật dọn file')
       return c.json(await cleanup.runNow())
     })
     .post('/', async (c) => {

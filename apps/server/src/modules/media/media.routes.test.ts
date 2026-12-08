@@ -7,6 +7,7 @@ import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { errorHandler } from '../../lib/http-error'
+import type { MediaCleanup } from './cleanup'
 import type { MediaRepository, MediaRow } from './media.repository'
 import { mediaRoutes } from './media.routes'
 import { createMediaService } from './media.service'
@@ -26,7 +27,7 @@ function makeApp() {
   }
   const svc = createMediaService({ repo, mediaDir: dir })
   const app = new Hono()
-  app.route('/api/media', mediaRoutes(svc))
+  app.route('/api/media', mediaRoutes(svc, {} as MediaCleanup))
   app.onError(errorHandler)
   return app
 }

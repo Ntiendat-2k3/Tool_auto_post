@@ -206,6 +206,7 @@ async function startWithBackoff(): Promise<{
         repo: createCleanupRepo(c.db),
         mediaDir: c.mediaDir,
         settings: c.settings,
+        log,
       })
       await started.work(MEDIA_CLEANUP, async () => {
         try {

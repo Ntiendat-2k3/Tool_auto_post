@@ -102,6 +102,7 @@ const app = createApp({
     repo: createCleanupRepo(db),
     mediaDir,
     settings,
+    log: (m) => console.log(`[media] ${m}`),
   }),
   posts: postsService,
   targets: createTargetsService({

@@ -16,13 +16,15 @@ const queryFilter = (c: { req: { query(k: string): string | undefined } }) =>
     status: c.req.query('status'),
     groupId: c.req.query('groupId'),
   })
+/** Mức trần an toàn cho xuất CSV (danh sách thường vẫn giới hạn 500). */
+const EXPORT_LIMIT = 50_000
 const retryBody = z.object({ at: z.iso.datetime().optional() })
 
 export function targetsRoutes(svc: TargetsService) {
   return new Hono()
     .get('/', async (c) => c.json(await svc.list(queryFilter(c))))
     .get('/export.csv', async (c) => {
-      const rows = await svc.list(queryFilter(c))
+      const rows = await svc.list({ ...queryFilter(c), limit: EXPORT_LIMIT })
       return new Response(toCsv(rows), {
         headers: {
           'content-type': 'text/csv; charset=utf-8',

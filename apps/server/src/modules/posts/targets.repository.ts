@@ -43,6 +43,8 @@ export type TargetsRepository = {
     pageId?: string
     status?: TargetStatus
     groupId?: string
+    /** Mặc định 500 (danh sách); xuất CSV truyền mức trần lớn hơn. */
+    limit?: number
   }): Promise<TargetRow[]>
   get(id: string): Promise<TargetRow | null>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
@@ -89,7 +91,7 @@ export function createTargetsRepository(
       .innerJoin(posts, eq(posts.id, postTargets.postId))
 
   return {
-    list({ pageId, status, groupId }) {
+    list({ pageId, status, groupId, limit = 500 }) {
       const conds = [
         pageId ? eq(postTargets.pageId, pageId) : undefined,
         status ? eq(postTargets.status, status) : undefined,
@@ -98,7 +100,7 @@ export function createTargetsRepository(
       return base()
         .where(and(...conds))
         .orderBy(desc(postTargets.scheduledAt))
-        .limit(500)
+        .limit(limit)
     },
     async get(id) {
       if (!UUID.test(id)) return null
