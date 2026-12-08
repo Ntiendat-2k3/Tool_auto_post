@@ -77,7 +77,7 @@ function setup(
       Object.assign(row, patch)
       return true
     },
-    failStuck: async () => 0,
+    failStuck: async () => [],
     dueQueued: async () => [],
     queuedForFbPush: async () => [],
   }
@@ -487,7 +487,7 @@ describe('publish-target handler', () => {
           if (patch.status === 'published') throw new Error('db')
           return true
         },
-        failStuck: async () => 0,
+        failStuck: async () => [],
         dueQueued: async () => [],
         queuedForFbPush: async () => [],
       },

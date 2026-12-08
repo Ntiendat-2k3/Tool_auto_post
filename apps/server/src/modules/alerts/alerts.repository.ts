@@ -35,6 +35,8 @@ export type AlertsRepository = {
   ): Promise<{ id: string; code: string; scope: string }[]>
   /** Chỉ đóng dòng còn mở và chưa được lượt chạy khác ghi lại (`last_seen` < `now`). */
   resolve(ids: string[], now: Date): Promise<void>
+  /** Đóng mọi cảnh báo đang mở theo mã. */
+  resolveByCode(code: string, now: Date): Promise<void>
   /** `last_seen` của cảnh báo đang mở theo mã (null nếu không có). */
   lastSeenOpen(code: string): Promise<Date | null>
   list(state: AlertState): Promise<AlertDto[]>
@@ -95,6 +97,13 @@ export function createAlertsRepository(
             lt(alerts.lastSeen, now),
           ),
         )
+    },
+
+    async resolveByCode(code, now) {
+      await db
+        .update(alerts)
+        .set({ resolvedAt: now })
+        .where(and(eq(alerts.code, code), isNull(alerts.resolvedAt)))
     },
 
     async lastSeenOpen(code) {

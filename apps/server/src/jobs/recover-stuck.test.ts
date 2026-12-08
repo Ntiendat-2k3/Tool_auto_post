@@ -17,7 +17,7 @@ type R = {
 function repo(rows: R[]): Pick<PublishRepository, 'failStuck' | 'dueQueued'> {
   return {
     failStuck: async (before, message, exclude = []) => {
-      let n = 0
+      const n: { id: string; pageId: string }[] = []
       for (const r of rows) {
         if (
           r.status === 'publishing' &&
@@ -27,7 +27,7 @@ function repo(rows: R[]): Pick<PublishRepository, 'failStuck' | 'dueQueued'> {
         ) {
           r.status = 'failed'
           r.msg = message
-          n++
+          n.push({ id: r.id, pageId: 'p' })
         }
       }
       return n
@@ -49,7 +49,7 @@ describe('recoverStuckTargets', () => {
       { id: 'new', status: 'publishing', startedAt: ago(5) },
     ]
     const n = await recoverStuckTargets({ targets: repo(rows), now: () => NOW })
-    expect(n).toBe(1)
+    expect(n.map((r) => r.id)).toEqual(['old'])
     expect(rows[0]).toMatchObject({
       status: 'failed',
       msg: 'Không rõ đã đăng hay chưa, hãy kiểm tra trên trang',

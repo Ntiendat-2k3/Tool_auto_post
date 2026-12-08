@@ -13,6 +13,8 @@ export function createAlertsService(deps: {
   checks: () => CheckDef[]
   now?: () => Date
   log?: (msg: string) => void
+  /** Gọi một lần cho mỗi lượt chạy thật, bất kể ai kích hoạt (cron hay bấm tay). */
+  notifyAlerts?: (created: AlertFinding[]) => Promise<void>
 }) {
   const now = deps.now ?? (() => new Date())
   // Lượt chạy đang diễn ra: gọi chồng (cron + bấm tay) dùng chung một lượt,
@@ -29,11 +31,24 @@ export function createAlertsService(deps: {
     /** Chạy kiểm tra ngay; trả về các cảnh báo mới. */
     run(): Promise<AlertFinding[]> {
       if (!inFlight) {
-        inFlight = runChecks(deps.checks(), deps.repo, now(), deps.log).finally(
-          () => {
-            inFlight = null
-          },
-        )
+        inFlight = (async () => {
+          const created = await runChecks(
+            deps.checks(),
+            deps.repo,
+            now(),
+            deps.log,
+          )
+          try {
+            await deps.notifyAlerts?.(created)
+          } catch (err) {
+            deps.log?.(
+              `báo cảnh báo lỗi: ${err instanceof Error ? err.message : err}`,
+            )
+          }
+          return created
+        })().finally(() => {
+          inFlight = null
+        })
       }
       return inFlight
     },

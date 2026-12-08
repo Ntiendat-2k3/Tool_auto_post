@@ -24,6 +24,9 @@ function setup(configured: boolean, fetchFake: ReturnType<typeof vi.fn>) {
         lastSeen = now
       },
       lastSeen: async () => lastSeen,
+      resolve: async () => {
+        lastSeen = null
+      },
     },
     now: () => now,
     log: () => {},

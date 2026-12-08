@@ -96,6 +96,7 @@ async function startWithBackoff(): Promise<{
           now,
           log,
           inFlight: () => [...inFlight],
+          notifyFailed: c.notifier.notifyFailed,
         }).catch((err) =>
           console.error('[worker] sweep lỗi:', describeError(err)),
         )
@@ -174,8 +175,8 @@ async function startWithBackoff(): Promise<{
       })
       await started.work(ALERTS_CHECK, async () => {
         try {
-          const created = await alertsCheck({ run: c.alerts.run, log })
-          await c.notifier.notifyAlerts(created)
+          // Gửi Telegram đã nằm trong c.alerts.run (một lần cho mỗi lượt chạy).
+          await alertsCheck({ run: c.alerts.run, log })
         } catch (err) {
           console.error('[worker] alerts-check lỗi:', describeError(err))
         }

@@ -38,7 +38,11 @@ export function createNotifier(deps: {
     raise: RaiseAlert
     /** Lần ghi gần nhất của cảnh báo đang mở theo mã, null nếu không có. */
     lastSeen(code: string): Promise<Date | null>
+    /** Đóng cảnh báo đang mở theo mã (gửi lại được thì hết lỗi). */
+    resolve(code: string): Promise<void>
   }
+  /** Tên trang để hiện trong tin; lỗi/không có thì dùng id. */
+  pageName?: (pageId: string) => Promise<string | null>
   now?: () => Date
   log: (msg: string) => void
 }): Notifier {
@@ -65,6 +69,8 @@ export function createNotifier(deps: {
       if (opts?.dailyOnly && !cfg.dailySummary) return
       try {
         await deps.client(cfg.token).send(cfg.chatId, text)
+        if (await deps.alerts.lastSeen(TELEGRAM_SEND_FAILED))
+          await deps.alerts.resolve(TELEGRAM_SEND_FAILED)
       } catch (err) {
         deps.log(
           `gửi Telegram lỗi: ${err instanceof Error ? err.message : err}`,
@@ -79,8 +85,13 @@ export function createNotifier(deps: {
   }
 
   return {
-    notifyFailed: (t) =>
-      send(`Đăng bài thất bại (trang ${t.pageId}): ${t.message}`),
+    async notifyFailed(t) {
+      let name = t.pageId
+      try {
+        name = (await deps.pageName?.(t.pageId)) || t.pageId
+      } catch {}
+      await send(`Đăng bài thất bại (trang ${name}): ${t.message}`)
+    },
     async notifyAlerts(findings) {
       for (const f of findings) {
         if (f.severity === 'minor') continue

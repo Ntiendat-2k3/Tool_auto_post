@@ -72,7 +72,7 @@ export type PublishRepository = {
     before: Date,
     message: string,
     exclude?: readonly string[],
-  ): Promise<number>
+  ): Promise<{ id: string; pageId: string }[]>
   /** Target queued có scheduled_at <= until. */
   dueQueued(until: Date): Promise<{ id: string; scheduledAt: Date }[]>
   /** Target queued của trang chế độ `facebook` có scheduled_at trong (from, to]. */
@@ -183,8 +183,8 @@ export function createPublishRepository(
               : undefined,
           ),
         )
-        .returning({ id: postTargets.id })
-      return rows.length
+        .returning({ id: postTargets.id, pageId: postTargets.pageId })
+      return rows
     },
     dueQueued(until) {
       return db

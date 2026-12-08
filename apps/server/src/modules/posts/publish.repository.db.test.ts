@@ -109,8 +109,8 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
         publishingStartedAt: T(-5),
       })
       expect(
-        await repo.failStuck(T(-15), 'kẹt', [keep]),
-      ).toBeGreaterThanOrEqual(1)
+        (await repo.failStuck(T(-15), 'kẹt', [keep])).map((r) => r.id),
+      ).toContain(old)
       expect((await repo.getTarget(old))?.status).toBe('failed')
       expect((await repo.getTarget(keep))?.status).toBe('publishing')
       expect((await repo.getTarget(fresh))?.status).toBe('publishing')

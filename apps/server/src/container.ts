@@ -72,7 +72,21 @@ export function createContainer(env: Env, jobs?: FbJobs) {
   const alertsRepo = createAlertsRepository(db)
   const mediaDir = resolve(env.MEDIA_DIR)
   const checkQueries = createCheckQueries(db)
+  const makeTelegramClient = (token: string) =>
+    createTelegramClient({ fetch, token })
+  const notifier = createNotifier({
+    settings,
+    client: makeTelegramClient,
+    alerts: {
+      raise: createRaiseAlert(alertsRepo),
+      lastSeen: (code) => alertsRepo.lastSeenOpen(code),
+      resolve: (code) => alertsRepo.resolveByCode(code, new Date()),
+    },
+    pageName: async (id) => (await pagesRepo.getMany([id]))[0]?.name ?? null,
+    log: (msg) => console.log(`[telegram] ${msg}`),
+  })
   const alerts = createAlertsService({
+    notifyAlerts: notifier.notifyAlerts,
     repo: alertsRepo,
     checks: () =>
       buildChecks({
@@ -86,17 +100,6 @@ export function createContainer(env: Env, jobs?: FbJobs) {
           (await stat(p).catch(() => null))?.isDirectory() ?? false,
       }),
     log: (msg) => console.log(`[alerts] ${msg}`),
-  })
-  const makeTelegramClient = (token: string) =>
-    createTelegramClient({ fetch, token })
-  const notifier = createNotifier({
-    settings,
-    client: makeTelegramClient,
-    alerts: {
-      raise: createRaiseAlert(alertsRepo),
-      lastSeen: (code) => alertsRepo.lastSeenOpen(code),
-    },
-    log: (msg) => console.log(`[telegram] ${msg}`),
   })
   return {
     makeTelegramClient,
