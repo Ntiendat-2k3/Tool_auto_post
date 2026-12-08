@@ -7,6 +7,7 @@ import {
   renderSpintax,
   type SlotDto,
 } from '@tap/shared'
+import { describeError } from '../../lib/describe-error'
 import { HttpError } from '../../lib/http-error'
 import { planSchedule, ScheduleError } from '../scheduling/plan-schedule'
 import type { SettingsService } from '../settings/settings.service'
@@ -172,11 +173,22 @@ export function createPostsService(deps: {
         mediaIds: input.mediaIds,
         targets,
       })
-      // Enqueue sau commit; nếu lỗi thì target vẫn ở 'queued' (xử lý ở bước sau).
-      for (const [i, id] of result.targetIds.entries()) {
-        await enqueue(id, targets[i]?.scheduledAt ?? current)
+      // Enqueue sau commit; lỗi enqueue không được làm create thất bại (client
+      // sẽ tạo lại ⇒ đăng đôi). Sweep của worker enqueue lại target queued đến hạn.
+      for (const t of result.targets) {
+        try {
+          await enqueue(t.id, t.scheduledAt)
+        } catch (err) {
+          console.error(
+            `[posts] enqueue target ${t.id} lỗi, sweep sẽ xử lý:`,
+            describeError(err),
+          )
+        }
       }
-      return result
+      return {
+        postId: result.postId,
+        targetIds: result.targets.map((t) => t.id),
+      }
     },
   }
 }

@@ -31,7 +31,11 @@ function setup(
       created.push(input)
       return {
         postId: 'post1',
-        targetIds: input.targets.map((_, i) => `t${i + 1}`),
+        targets: input.targets.map((t, i) => ({
+          id: `t${i + 1}`,
+          pageId: t.pageId,
+          scheduledAt: t.scheduledAt,
+        })),
       }
     },
   }
@@ -152,6 +156,16 @@ describe('posts.create', () => {
     expect(created[0]?.targets[0]?.scheduledAt).toEqual(
       new Date(t1.scheduledAt),
     )
+  })
+
+  it('enqueue lỗi sau commit vẫn trả thành công', async () => {
+    const { svc, enqueue } = setup()
+    enqueue.mockRejectedValue(new Error('boss down'))
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const out = await svc.create({ ...draft, targets })
+    expect(out).toEqual({ postId: 'post1', targetIds: ['t1', 't2'] })
+    expect(enqueue).toHaveBeenCalledTimes(2)
+    errSpy.mockRestore()
   })
 
   it('giờ quá khứ trong 5 phút thì kẹp về now, quá 5 phút thì 400', async () => {

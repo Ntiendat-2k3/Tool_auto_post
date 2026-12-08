@@ -32,7 +32,10 @@ export type PostsRepository = {
     post: NewPost
     mediaIds: string[]
     targets: NewTarget[]
-  }): Promise<{ postId: string; targetIds: string[] }>
+  }): Promise<{
+    postId: string
+    targets: { id: string; pageId: string; scheduledAt: Date }[]
+  }>
 }
 
 export type PostContent = { content: string; firstComment: string | null }
@@ -107,8 +110,12 @@ export function createPostsRepository(
               status: 'queued' as const,
             })),
           )
-          .returning({ id: postTargets.id })
-        return { postId: p.id, targetIds: rows.map((r) => r.id) }
+          .returning({
+            id: postTargets.id,
+            pageId: postTargets.pageId,
+            scheduledAt: postTargets.scheduledAt,
+          })
+        return { postId: p.id, targets: rows }
       })
     },
 
