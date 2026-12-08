@@ -13,8 +13,8 @@ export const inboxMissing: Check = async (ctx) => {
       scope: '',
       severity: 'minor',
       message: `Thư mục nhập không tồn tại: ${dir}`,
-      fixHint: 'Tạo thư mục này hoặc đổi đường dẫn trong Cài đặt',
-      fixPath: '/settings',
+      fixHint: 'Tạo thư mục này hoặc đổi đường dẫn ở màn Thư mục nhập',
+      fixPath: '/inbox',
     },
   ]
 }

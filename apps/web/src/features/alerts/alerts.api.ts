@@ -53,8 +53,10 @@ const FIX_ROUTES: Record<string, string> = {
   '/pages': '/fanpage',
   '/schedule-rules': '/fanpage',
   '/posts': '/hang-doi',
+  '/inbox': '/thu-muc-nhap',
 }
 
+/** Đường dẫn lạ ⇒ về màn Cảnh báo (không đưa người dùng tới trang không tồn tại). */
 export function fixRoute(fixPath: string): string {
-  return FIX_ROUTES[fixPath] ?? fixPath
+  return FIX_ROUTES[fixPath] ?? '/canh-bao'
 }

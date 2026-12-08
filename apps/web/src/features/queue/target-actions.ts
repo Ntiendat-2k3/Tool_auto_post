@@ -5,8 +5,10 @@ export type TargetAction = 'edit' | 'reschedule' | 'cancel' | 'retry' | 'open'
 export function allowedActions(status: TargetStatus): TargetAction[] {
   switch (status) {
     case 'queued':
-    case 'draft':
       return ['edit', 'reschedule', 'cancel']
+    // Nháp chưa có lịch: đổi giờ qua nút "Xếp lịch" (theo quy tắc).
+    case 'draft':
+      return ['edit', 'cancel']
     case 'failed':
     case 'missed':
       return ['edit', 'retry', 'cancel']

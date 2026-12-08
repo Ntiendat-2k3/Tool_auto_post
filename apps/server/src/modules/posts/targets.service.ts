@@ -19,6 +19,8 @@ import type {
 
 const EDITABLE: TargetStatus[] = ['queued', 'failed', 'missed']
 const RETRYABLE: TargetStatus[] = ['failed', 'missed']
+/** Bài nháp sửa nội dung và huỷ được; giờ đăng thì phải qua "Xếp lịch". */
+const DRAFT_OK: TargetStatus[] = [...EDITABLE, 'draft']
 const DAY_MS = 24 * 60 * 60_000
 
 const bad = (message: string) => new HttpError(400, 'invalid_input', message)
@@ -96,7 +98,7 @@ export function createTargetsService(deps: {
         await fbSync.cancel(row)
         return toDto(await load(id))
       }
-      return toDto(await write(id, EDITABLE, { status: 'cancelled' }))
+      return toDto(await write(id, DRAFT_OK, { status: 'cancelled' }))
     },
 
     async retry(id: string, at?: Date): Promise<TargetDto> {
@@ -119,13 +121,15 @@ export function createTargetsService(deps: {
     async update(id: string, patch: UpdateTarget): Promise<TargetDto> {
       const row = await load(id)
       const onFb = row.status === 'scheduled_on_fb' && fbSync !== undefined
-      if (!onFb && !EDITABLE.includes(row.status)) {
+      if (!onFb && !DRAFT_OK.includes(row.status)) {
         throw new HttpError(
           409,
           'conflict',
           'Trạng thái bài đăng không cho phép thao tác này',
         )
       }
+      if (row.status === 'draft' && patch.scheduledAt !== undefined)
+        throw bad('Bài nháp chưa có lịch, hãy dùng "Xếp lịch"')
       if (
         patch.renderedContent !== undefined &&
         patch.renderedContent.length > MAX_CONTENT_LENGTH

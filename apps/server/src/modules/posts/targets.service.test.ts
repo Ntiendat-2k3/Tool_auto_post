@@ -187,6 +187,12 @@ describe('targets.retry / cancel', () => {
     await svc.cancel('b')
     expect(store.get('b')?.status).toBe('cancelled')
   })
+
+  it('huỷ bài nháp thì cancelled', async () => {
+    const { svc, store } = setup([row('d', 'draft')])
+    await svc.cancel('d')
+    expect(store.get('d')?.status).toBe('cancelled')
+  })
 })
 
 describe('targets khác', () => {

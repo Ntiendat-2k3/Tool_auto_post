@@ -66,8 +66,21 @@ function QueuePage() {
         }
         actions={
           <>
+            <span
+              id="csv-hint"
+              style={{
+                alignSelf: 'center',
+                maxWidth: 200,
+                fontSize: 12,
+                lineHeight: 1.4,
+                color: p.dim,
+              }}
+            >
+              CSV theo bộ lọc trạng thái, trang, nhóm; không theo ô tìm kiếm.
+            </span>
             <button
               type="button"
+              aria-describedby="csv-hint"
               onClick={() => downloadTargetsCsv(filter)}
               style={outline}
             >
