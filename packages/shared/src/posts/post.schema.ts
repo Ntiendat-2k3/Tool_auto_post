@@ -1,0 +1,78 @@
+import { z } from 'zod'
+import { MAX_CONTENT_LENGTH, POST_KINDS, TARGET_STATUSES } from './post.enums'
+
+const scheduleSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('now') }),
+  z.object({ mode: z.literal('at'), at: z.iso.datetime() }),
+  z.object({ mode: z.literal('slots') }),
+])
+
+export const postDraftSchema = z
+  .object({
+    kind: z.enum(POST_KINDS),
+    content: z.string().max(MAX_CONTENT_LENGTH),
+    linkUrl: z.string().optional(),
+    firstComment: z.string().optional(),
+    mediaIds: z.array(z.string()),
+    pageIds: z.array(z.string()).min(1),
+    schedule: scheduleSchema,
+  })
+  .superRefine((p, ctx) => {
+    const fail = (path: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [path], message })
+    if (p.kind === 'link' && !p.linkUrl) fail('linkUrl', 'Bài link cần linkUrl')
+    if (
+      p.kind === 'photos' &&
+      (p.mediaIds.length < 1 || p.mediaIds.length > 10)
+    ) {
+      fail('mediaIds', 'Bài ảnh cần 1-10 ảnh')
+    }
+    if ((p.kind === 'video' || p.kind === 'reel') && p.mediaIds.length !== 1) {
+      fail('mediaIds', 'Bài video/reel cần đúng 1 media')
+    }
+    if (p.kind === 'text' && p.content.trim() === '')
+      fail('content', 'Bài văn bản cần nội dung')
+  })
+export type PostDraft = z.infer<typeof postDraftSchema>
+
+export const plannedTargetSchema = z.object({
+  pageId: z.string(),
+  scheduledAt: z.iso.datetime(),
+  renderedContent: z.string(),
+  renderedComment: z.string().nullable(),
+})
+export type PlannedTarget = z.infer<typeof plannedTargetSchema>
+
+// Không dùng .extend vì postDraftSchema đã có refine; ghép bằng intersection.
+export const createPostSchema = postDraftSchema.and(
+  z.object({ targets: z.array(plannedTargetSchema) }),
+)
+export type CreatePost = z.infer<typeof createPostSchema>
+
+export const targetDto = z.object({
+  id: z.string(),
+  postId: z.string(),
+  pageId: z.string(),
+  pageName: z.string(),
+  kind: z.enum(POST_KINDS),
+  scheduledAt: z.iso.datetime(),
+  originalScheduledAt: z.iso.datetime(),
+  status: z.enum(TARGET_STATUSES),
+  attempts: z.number().int(),
+  renderedContent: z.string(),
+  renderedComment: z.string().nullable(),
+  fbPostId: z.string().nullable(),
+  permalink: z.string().nullable(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  commentWarning: z.string().nullable(),
+  publishedAt: z.iso.datetime().nullable(),
+})
+export type TargetDto = z.infer<typeof targetDto>
+
+export const updateTargetSchema = z.object({
+  scheduledAt: z.iso.datetime().optional(),
+  renderedContent: z.string().optional(),
+  renderedComment: z.string().nullable().optional(),
+})
+export type UpdateTarget = z.infer<typeof updateTargetSchema>
