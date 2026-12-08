@@ -1,0 +1,90 @@
+import { type SettingsResponse, settingsSchema } from '@tap/shared'
+import { HttpError } from '../../lib/http-error'
+import type { SettingsRepository } from './settings.repository'
+
+type Cipher = { encrypt(plain: string): string; decrypt(enc: string): string }
+
+export type SettingsView = SettingsResponse
+export type SchedulingParams = {
+  spacingMinMinutes: number
+  spacingMaxMinutes: number
+  missedGraceHours: number
+}
+
+const DEFAULTS = {
+  fbAppId: '',
+  spacingMinMinutes: 3,
+  spacingMaxMinutes: 8,
+  missedGraceHours: 6,
+}
+
+function num(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback
+  const n = Number(raw)
+  return Number.isFinite(n) ? n : fallback
+}
+
+export function createSettingsService(deps: {
+  repo: SettingsRepository
+  cipher: Cipher
+}) {
+  const { repo, cipher } = deps
+
+  function toView(kv: Record<string, string>): SettingsView {
+    return {
+      fbAppId: kv.fbAppId ?? DEFAULTS.fbAppId,
+      hasAppSecret: Boolean(kv.fbAppSecret),
+      ...toScheduling(kv),
+    }
+  }
+
+  function toScheduling(kv: Record<string, string>): SchedulingParams {
+    return {
+      spacingMinMinutes: num(kv.spacingMinMinutes, DEFAULTS.spacingMinMinutes),
+      spacingMaxMinutes: num(kv.spacingMaxMinutes, DEFAULTS.spacingMaxMinutes),
+      missedGraceHours: num(kv.missedGraceHours, DEFAULTS.missedGraceHours),
+    }
+  }
+
+  return {
+    async get(): Promise<SettingsView> {
+      return toView(await repo.getAll())
+    },
+
+    async update(input: unknown): Promise<SettingsView> {
+      const parsed = settingsSchema.safeParse(input)
+      if (!parsed.success) {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          parsed.error.issues.map((i) => i.message).join('; '),
+        )
+      }
+      const { fbAppSecret, ...rest } = parsed.data
+      const kv: Record<string, string> = {
+        fbAppId: rest.fbAppId,
+        spacingMinMinutes: String(rest.spacingMinMinutes),
+        spacingMaxMinutes: String(rest.spacingMaxMinutes),
+        missedGraceHours: String(rest.missedGraceHours),
+      }
+      if (fbAppSecret) kv.fbAppSecret = cipher.encrypt(fbAppSecret)
+      await repo.setMany(kv)
+      return toView(await repo.getAll())
+    },
+
+    async getAppCredentials(): Promise<{
+      appId: string
+      appSecret: string
+    } | null> {
+      const kv = await repo.getAll()
+      if (!kv.fbAppId || !kv.fbAppSecret) return null
+      return { appId: kv.fbAppId, appSecret: cipher.decrypt(kv.fbAppSecret) }
+    },
+
+    async getSchedulingParams(): Promise<SchedulingParams> {
+      return toScheduling(await repo.getAll())
+    },
+  }
+}
+
+export type SettingsService = ReturnType<typeof createSettingsService>

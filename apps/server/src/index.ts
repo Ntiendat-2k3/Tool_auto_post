@@ -4,13 +4,16 @@ import { serve } from '@hono/node-server'
 import { createApp } from './app'
 import { parseEnv } from './config/env'
 import { createDb } from './db/client'
+import { createCipher } from './lib/crypto'
 import { createHealthService } from './modules/health/health.service'
+import { createSettingsRepository } from './modules/settings/settings.repository'
+import { createSettingsService } from './modules/settings/settings.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
 const env = parseEnv(process.env)
 
-const { ping } = createDb(env.DATABASE_URL)
+const { db, ping } = createDb(env.DATABASE_URL)
 const allowedHosts = [
   `127.0.0.1:${env.PORT}`,
   `localhost:${env.PORT}`,
@@ -19,6 +22,10 @@ const allowedHosts = [
 ]
 const app = createApp({
   health: createHealthService({ pingDb: ping }),
+  settings: createSettingsService({
+    repo: createSettingsRepository(db),
+    cipher: createCipher(env.TOKEN_ENC_KEY),
+  }),
   allowedHosts,
 })
 
