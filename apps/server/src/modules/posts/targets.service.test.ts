@@ -126,6 +126,9 @@ describe('targets.update', () => {
     expect(
       await code(svc.update('a', { renderedContent: 'a'.repeat(63207) })),
     ).toBe('400:invalid_input')
+    expect(
+      await code(svc.update('a', { renderedComment: 'a'.repeat(63207) })),
+    ).toBe('400:invalid_input')
   })
 })
 

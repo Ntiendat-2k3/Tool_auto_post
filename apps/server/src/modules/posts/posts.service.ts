@@ -56,6 +56,11 @@ export function createPostsService(deps: {
     const found = new Map(
       (await posts.getMedia(draft.mediaIds)).map((m) => [m.id, m]),
     )
+    if (draft.kind === 'text' || draft.kind === 'link') {
+      if (draft.mediaIds.length > 0)
+        throw bad('Bài văn bản/link không có media')
+      return
+    }
     const want = draft.kind === 'photos' ? 'image' : 'video'
     for (const id of draft.mediaIds) {
       const m = found.get(id)
@@ -111,13 +116,15 @@ export function createPostsService(deps: {
       return planned.map((p) => {
         const renderedContent = renderSpintax(draft.content, rng)
         checkLength(renderedContent, all.get(p.pageId)?.name)
+        const renderedComment = draft.firstComment
+          ? renderSpintax(draft.firstComment, rng)
+          : null
+        if (renderedComment) checkLength(renderedComment)
         return {
           pageId: p.pageId,
           scheduledAt: p.scheduledAt.toISOString(),
           renderedContent,
-          renderedComment: draft.firstComment
-            ? renderSpintax(draft.firstComment, rng)
-            : null,
+          renderedComment,
         }
       })
     },

@@ -7,6 +7,7 @@ import { createDb } from './db/client'
 import { createBoss } from './jobs/boss'
 import { enqueueTarget, ensureQueues } from './jobs/queues'
 import { createCipher } from './lib/crypto'
+import { createShutdown } from './lib/shutdown'
 import { createGraphClient } from './modules/facebook/graph-client'
 import { createHealthService } from './modules/health/health.service'
 import { createMediaRepository } from './modules/media/media.repository'
@@ -77,17 +78,15 @@ const server = serve(
   },
 )
 
-let stopping = false
-async function shutdown() {
-  if (stopping) return
-  stopping = true
-  server.close()
-  try {
-    await boss.stop({ graceful: true, timeout: 10_000 })
-    await pool.end()
-  } finally {
-    process.exit(0)
-  }
-}
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+const shutdown = createShutdown({
+  closeServer: () =>
+    new Promise<void>((res, rej) => {
+      server.close((err) => (err ? rej(err) : res()))
+      if ('closeIdleConnections' in server) server.closeIdleConnections()
+    }),
+  stopBoss: () => boss.stop({ graceful: true, timeout: 10_000 }),
+  endPool: () => pool.end(),
+})
+const onSignal = () => void shutdown().then((code) => process.exit(code))
+process.on('SIGINT', onSignal)
+process.on('SIGTERM', onSignal)

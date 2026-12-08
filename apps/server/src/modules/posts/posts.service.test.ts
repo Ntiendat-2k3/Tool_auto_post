@@ -117,6 +117,16 @@ describe('posts.preview', () => {
   })
 })
 
+describe('posts.preview bình luận', () => {
+  it('firstComment sau render quá dài thì 400', async () => {
+    const { svc } = setup()
+    const r = await status(
+      svc.preview({ ...draft, firstComment: 'a'.repeat(63207) }),
+    )
+    expect(r?.status).toBe(400)
+  })
+})
+
 describe('posts.create', () => {
   const t1 = {
     pageId: 'p1',
@@ -171,6 +181,24 @@ describe('posts.create', () => {
     expect(
       await status(svc.create({ ...draft, targets: [t1, t1] })),
     ).toMatchObject({ status: 400 })
+  })
+
+  it('bài text/link kèm media thì 400', async () => {
+    const m = setup({ media: [{ id: 'm1', kind: 'image', postId: null }] })
+    for (const kind of ['text', 'link'] as const) {
+      expect(
+        await status(
+          m.svc.create({
+            ...draft,
+            kind,
+            linkUrl: 'https://x.vn',
+            pageIds: ['p1'],
+            mediaIds: ['m1'],
+            targets: [t1],
+          }),
+        ),
+      ).toMatchObject({ status: 400 })
+    }
   })
 
   it('media sai loại hoặc đã gắn bài khác thì 400', async () => {

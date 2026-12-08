@@ -105,6 +105,8 @@ export function createTargetsService(deps: {
         patch.renderedContent.length > MAX_CONTENT_LENGTH
       )
         throw bad(`Nội dung vượt quá ${MAX_CONTENT_LENGTH} ký tự`)
+      if ((patch.renderedComment?.length ?? 0) > MAX_CONTENT_LENGTH)
+        throw bad(`Bình luận vượt quá ${MAX_CONTENT_LENGTH} ký tự`)
       const set: TargetPatch = {}
       if (patch.renderedContent !== undefined)
         set.renderedContent = patch.renderedContent
