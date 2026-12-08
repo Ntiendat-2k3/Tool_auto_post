@@ -65,7 +65,7 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
   const shift = (ms: number) => (rule.quietHours ? applyQuietHours(ms, tz) : ms)
 
   if (rule.type === 'interval') {
-    if (isFirst && rule.firstPostImmediately) return new Date(nowMs)
+    if (isFirst && rule.firstPostImmediately) return new Date(shift(nowMs))
     const raw =
       lastScheduled === null
         ? nowMs
@@ -76,7 +76,7 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
     return new Date(shift(raw))
   }
 
-  if (isFirst && rule.firstPostImmediately) return new Date(nowMs)
+  if (isFirst && rule.firstPostImmediately) return new Date(shift(nowMs))
 
   const busy = new Set(input.busy.map((d) => minuteKey(d.getTime())))
   const fromMs = Math.max(nowMs, lastScheduled?.getTime() ?? 0)

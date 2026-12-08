@@ -49,6 +49,17 @@ describe('nextRuleSlot', () => {
     expect(r).toEqual(vn('2026-12-09T06:00'))
   })
 
+  it('firstPostImmediately lúc 23:30 có quietHours => 06:00 hôm sau', () => {
+    const r = nextRuleSlot({
+      ...base,
+      isFirst: true,
+      rule: interval(120, { firstPostImmediately: true, quietHours: true }),
+      now: vn('2026-12-08T23:30'),
+      lastScheduled: null,
+    })
+    expect(r).toEqual(vn('2026-12-09T06:00'))
+  })
+
   it('interval: quietHours tắt thì giữ 23:30', () => {
     const r = nextRuleSlot({
       ...base,
