@@ -22,7 +22,7 @@ type PageStatus = 'active' | 'disabled' | 'token_invalid'
 
 export type PublishTargetDeps = {
   targets: PublishRepository
-  rules: RulesRepository
+  rules: Pick<RulesRepository, 'getEffectiveRule'>
   pages: {
     getStatus(id: string): Promise<PageStatus | null>
     getPageToken(id: string): Promise<string>

@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { hostGuard } from './lib/host-guard'
 import { errorHandler } from './lib/http-error'
 import { serveWeb } from './lib/serve-web'
+import { groupsRoutes } from './modules/groups/groups.routes'
+import type { GroupsService } from './modules/groups/groups.service'
 import { healthRoutes } from './modules/health/health.routes'
 import type { HealthService } from './modules/health/health.service'
 import { mediaRoutes } from './modules/media/media.routes'
@@ -12,6 +14,8 @@ import { postsRoutes } from './modules/posts/posts.routes'
 import type { PostsService } from './modules/posts/posts.service'
 import { dashboardRoutes, targetsRoutes } from './modules/posts/targets.routes'
 import type { TargetsService } from './modules/posts/targets.service'
+import { rulesRoutes } from './modules/rules/rules.routes'
+import type { RulesService } from './modules/rules/rules.service'
 import { settingsRoutes } from './modules/settings/settings.routes'
 import type { SettingsService } from './modules/settings/settings.service'
 
@@ -19,6 +23,8 @@ export function createApp(deps: {
   health: HealthService
   settings: SettingsService
   pages: PagesService
+  groups: GroupsService
+  rules: RulesService
   media: MediaService
   posts: PostsService
   targets: TargetsService
@@ -30,6 +36,8 @@ export function createApp(deps: {
   app.route('/api/health', healthRoutes(deps.health))
   app.route('/api/settings', settingsRoutes(deps.settings))
   app.route('/api/pages', pagesRoutes(deps.pages))
+  app.route('/api/groups', groupsRoutes(deps.groups))
+  app.route('/api/rules', rulesRoutes(deps.rules))
   app.route('/api/media', mediaRoutes(deps.media))
   app.route('/api/posts', postsRoutes(deps.posts))
   app.route('/api/targets', targetsRoutes(deps.targets))

@@ -1,9 +1,15 @@
-import { type PageDto, type SlotDto, slotDto } from '@tap/shared'
+import {
+  type PageDto,
+  type PublishMode,
+  type ScheduleRule,
+  type SlotDto,
+  slotDto,
+} from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
 import { type GraphClient, GraphError } from '../facebook/graph-client'
 import { scrubToken } from '../facebook/graph-error'
+import type { RulesRepository } from '../rules/rules.repository'
 import type { SettingsService } from '../settings/settings.service'
-import type { PageSlotsRepository } from './page-slots.repository'
 import type { PageRow, PagesRepository } from './pages.repository'
 
 type Cipher = { encrypt(plain: string): string; decrypt(enc: string): string }
@@ -26,15 +32,15 @@ type AccountsResponse = {
 
 const MAX_ACCOUNT_PAGES = 20
 
-function toDto(r: PageRow): PageDto {
+function toDto(r: PageRow, rule: ScheduleRule | null = null): PageDto {
   return {
     id: r.id,
     name: r.name,
     pictureUrl: r.pictureUrl,
     status: r.status,
     publishMode: r.publishMode,
-    groupId: null,
-    rule: null,
+    groupId: r.groupId,
+    rule,
   }
 }
 
@@ -49,12 +55,24 @@ function mapGraphError(e: unknown, secrets: string[] = []): never {
 
 export function createPagesService(deps: {
   repo: PagesRepository
-  slotsRepo: PageSlotsRepository
+  rules: Pick<
+    RulesRepository,
+    'getOwnerRule' | 'listPageRules' | 'upsertMany' | 'deleteOwner'
+  >
   graph: GraphClient
   cipher: Cipher
-  settings: Pick<SettingsService, 'getAppCredentials'>
+  settings: Pick<SettingsService, 'getAppCredentials' | 'get'>
+  /**
+   * Điểm móc cho Task 7: gọi sau khi đã lưu chế độ đăng mới (chỉ khi thật sự đổi).
+   * Chỗ này xử lý bài đã đẩy lên Facebook khi chuyển facebook ↔ tool.
+   */
+  onPublishModeChange?: (change: {
+    pageId: string
+    from: PublishMode
+    to: PublishMode
+  }) => Promise<void>
 }) {
-  const { repo, slotsRepo, graph, cipher, settings } = deps
+  const { repo, rules, graph, cipher, settings } = deps
 
   async function requireCredentials() {
     const creds = await settings.getAppCredentials()
@@ -66,6 +84,10 @@ export function createPagesService(deps: {
       )
     }
     return creds
+  }
+
+  async function withRule(r: PageRow): Promise<PageDto> {
+    return toDto(r, await rules.getOwnerRule('page', r.id))
   }
 
   async function requirePage(id: string): Promise<PageRow> {
@@ -153,6 +175,7 @@ export function createPagesService(deps: {
           `Không tìm thấy trang trong tài khoản: ${missing.join(', ')}`,
         )
       }
+      const { defaultPublishMode } = await settings.get()
       await repo.upsertMany(
         ids.map((id) => {
           const a = byId.get(id)
@@ -161,14 +184,19 @@ export function createPagesService(deps: {
             name: a?.name ?? id,
             pictureUrl: a?.picture?.data?.url ?? null,
             accessToken: cipher.encrypt(a?.access_token ?? ''),
+            publishMode: defaultPublishMode,
           }
         }),
       )
-      return (await repo.getMany(ids)).map(toDto)
+      return Promise.all((await repo.getMany(ids)).map(withRule))
     },
 
     async list(): Promise<PageDto[]> {
-      return (await repo.list()).map(toDto)
+      const [rows, pageRules] = await Promise.all([
+        repo.list(),
+        rules.listPageRules(),
+      ])
+      return rows.map((r) => toDto(r, pageRules[r.id] ?? null))
     },
 
     async setStatus(id: string, status: string): Promise<PageDto> {
@@ -177,7 +205,27 @@ export function createPagesService(deps: {
       }
       await requirePage(id)
       await repo.setStatus(id, status)
-      return toDto(await requirePage(id))
+      return withRule(await requirePage(id))
+    },
+
+    async setPublishMode(id: string, mode: string): Promise<PageDto> {
+      if (mode !== 'tool' && mode !== 'facebook') {
+        throw new HttpError(400, 'invalid_input', 'Chế độ đăng không hợp lệ')
+      }
+      const page = await requirePage(id)
+      if (page.publishMode !== mode) {
+        await repo.setPublishMode(id, mode)
+        await deps.onPublishModeChange?.({
+          pageId: id,
+          from: page.publishMode,
+          to: mode,
+        })
+      }
+      return withRule(await requirePage(id))
+    },
+
+    async get(id: string): Promise<PageDto> {
+      return withRule(await requirePage(id))
     },
 
     async check(id: string): Promise<PageDto> {
@@ -187,7 +235,7 @@ export function createPagesService(deps: {
       const locked = page.status === 'disabled'
       if (!page.accessToken) {
         if (!locked) await repo.setStatus(id, 'token_invalid')
-        return toDto(await requirePage(id))
+        return withRule(await requirePage(id))
       }
       let valid: boolean
       try {
@@ -206,7 +254,7 @@ export function createPagesService(deps: {
           ])
         }
       }
-      if (locked) return toDto(page)
+      if (locked) return withRule(page)
       if (!valid) {
         if (page.status !== 'token_invalid') {
           await repo.setStatus(id, 'token_invalid')
@@ -214,18 +262,35 @@ export function createPagesService(deps: {
       } else if (page.status === 'token_invalid') {
         await repo.setStatus(id, 'active')
       }
-      return toDto(await requirePage(id))
+      return withRule(await requirePage(id))
     },
 
     async getSlots(id: string): Promise<SlotDto[]> {
       await requirePage(id)
-      return slotsRepo.list(id)
+      const rule = await rules.getOwnerRule('page', id)
+      if (rule?.type !== 'fixed_slots') return []
+      return rule.slots
+        .map((s, i) => ({ id: String(i), ...s }))
+        .sort((a, b) => a.timeOfDay.localeCompare(b.timeOfDay))
     },
 
     async replaceSlots(id: string, slots: SlotDto[]): Promise<SlotDto[]> {
       const valid = validateSlots(slots)
       await requirePage(id)
-      return slotsRepo.replace(id, valid)
+      // Khung giờ của trang lưu thành quy tắc fixed_slots riêng của trang.
+      if (valid.length === 0) {
+        await rules.deleteOwner('page', id)
+        return []
+      }
+      const existing = await rules.getOwnerRule('page', id)
+      const keep = existing?.type === 'fixed_slots' ? existing : null
+      await rules.upsertMany([{ type: 'page', id }], {
+        type: 'fixed_slots',
+        slots: valid,
+        firstPostImmediately: keep?.firstPostImmediately ?? false,
+        quietHours: keep?.quietHours ?? false,
+      })
+      return this.getSlots(id)
     },
 
     async getPageToken(id: string): Promise<string> {

@@ -19,8 +19,18 @@ const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
 const env = parseEnv(process.env)
 
-const { db, pool, ping, settings, pages, postsRepo, mediaDir } =
-  createContainer(env)
+const {
+  db,
+  pool,
+  ping,
+  settings,
+  pages,
+  groups,
+  rules,
+  rulesRepo,
+  postsRepo,
+  mediaDir,
+} = createContainer(env)
 const allowedHosts = [
   `127.0.0.1:${env.PORT}`,
   `localhost:${env.PORT}`,
@@ -39,11 +49,19 @@ const app = createApp({
   health: createHealthService({ pingDb: ping }),
   settings,
   pages,
+  groups,
+  rules,
   media: createMediaService({
     repo: createMediaRepository(db),
     mediaDir,
   }),
-  posts: createPostsService({ posts: postsRepo, pages, settings, enqueue }),
+  posts: createPostsService({
+    posts: postsRepo,
+    pages,
+    rules: rulesRepo,
+    settings,
+    enqueue,
+  }),
   targets: createTargetsService({
     targets: createTargetsRepository(db),
     posts: postsRepo,

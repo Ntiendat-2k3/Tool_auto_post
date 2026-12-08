@@ -1,4 +1,4 @@
-import type { PageDto } from '@tap/shared'
+import type { PageDto, ScheduleRule } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '../../lib/http-error'
 import type { PostsRepository } from './posts.repository'
@@ -19,7 +19,7 @@ const page = (id: string, status: PageDto['status'] = 'active'): PageDto => ({
 function setup(
   opts: {
     pages?: PageDto[]
-    slots?: Record<string, { timeOfDay: string; weekdays: number[] }[]>
+    rule?: ScheduleRule
     media?: { id: string; kind: 'image' | 'video'; postId: string | null }[]
   } = {},
 ) {
@@ -46,8 +46,8 @@ function setup(
     posts,
     pages: {
       list: async () => pages,
-      getSlots: async (id: string) => opts.slots?.[id] ?? [],
     },
+    rules: { getEffectiveRule: async () => opts.rule ?? null },
     settings: {
       getSchedulingParams: async () => ({
         spacingMinMinutes: 10,
@@ -113,6 +113,20 @@ describe('posts.preview', () => {
     )
     expect(r?.status).toBe(400)
     expect(r?.message).toContain('Trang p1')
+  })
+
+  it('slots dùng quy tắc hiệu lực của trang', async () => {
+    const { svc } = setup({
+      rule: {
+        type: 'interval',
+        intervalMinutes: 60,
+        firstPostImmediately: true,
+        quietHours: false,
+      },
+    })
+    const out = await svc.preview({ ...draft, schedule: { mode: 'slots' } })
+    expect(out.map((t) => t.pageId)).toEqual(['p1', 'p2'])
+    expect(out[0]?.scheduledAt).toBe(NOW.toISOString())
   })
 
   it('nội dung sau render quá dài thì 400', async () => {

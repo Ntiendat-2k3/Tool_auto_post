@@ -3,12 +3,14 @@ import type { Env } from './config/env'
 import { createDb } from './db/client'
 import { createCipher } from './lib/crypto'
 import { createGraphClient } from './modules/facebook/graph-client'
-import { createPageSlotsRepository } from './modules/pages/page-slots.repository'
+import { createGroupsRepository } from './modules/groups/groups.repository'
+import { createGroupsService } from './modules/groups/groups.service'
 import { createPagesRepository } from './modules/pages/pages.repository'
 import { createPagesService } from './modules/pages/pages.service'
 import { createPostsRepository } from './modules/posts/posts.repository'
 import { createPublishRepository } from './modules/posts/publish.repository'
 import { createRulesRepository } from './modules/rules/rules.repository'
+import { createRulesService } from './modules/rules/rules.service'
 import { createSettingsRepository } from './modules/settings/settings.repository'
 import { createSettingsService } from './modules/settings/settings.service'
 
@@ -21,9 +23,11 @@ export function createContainer(env: Env) {
     repo: createSettingsRepository(db),
     cipher,
   })
+  const rulesRepo = createRulesRepository(db)
+  const pagesRepo = createPagesRepository(db)
   const pages = createPagesService({
-    repo: createPagesRepository(db),
-    slotsRepo: createPageSlotsRepository(db),
+    repo: pagesRepo,
+    rules: rulesRepo,
     graph,
     cipher,
     settings,
@@ -38,7 +42,13 @@ export function createContainer(env: Env) {
     pages,
     postsRepo: createPostsRepository(db),
     publishRepo: createPublishRepository(db),
-    rulesRepo: createRulesRepository(db),
+    rulesRepo,
+    rules: createRulesService({ repo: rulesRepo }),
+    groups: createGroupsService({
+      repo: createGroupsRepository(db),
+      existingPageIds: async (ids) =>
+        (await pagesRepo.getMany(ids)).map((p) => p.id),
+    }),
     mediaDir: resolve(env.MEDIA_DIR),
   }
 }

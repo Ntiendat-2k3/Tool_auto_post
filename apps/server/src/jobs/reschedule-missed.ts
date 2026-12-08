@@ -27,7 +27,7 @@ function withShiftCount(note: string | null, n: number): string {
 
 export type RescheduleMissedDeps = {
   targets: PublishRepository
-  rules: RulesRepository
+  rules: Pick<RulesRepository, 'getEffectiveRule'>
   now: () => Date
   enqueue: (targetId: string, at: Date) => Promise<void>
 }

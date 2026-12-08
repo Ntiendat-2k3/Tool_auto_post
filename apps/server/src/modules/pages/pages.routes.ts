@@ -25,7 +25,11 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
 
 const tokenBody = z.object({ userToken: z.string().min(1) })
 const importBody = tokenBody.extend({ pageIds: z.array(z.string().min(1)) })
-const statusBody = z.object({ status: z.string() })
+const patchBody = z
+  .object({ status: z.string().optional(), publishMode: z.string().optional() })
+  .refine((b) => b.status !== undefined || b.publishMode !== undefined, {
+    message: 'Cần status hoặc publishMode',
+  })
 const slotsBody = z.object({
   slots: z.array(
     z.object({
@@ -48,8 +52,12 @@ export function pagesRoutes(svc: PagesService) {
       return c.json(await svc.importPages(userToken, pageIds))
     })
     .patch('/:id', async (c) => {
-      const { status } = parse(statusBody, await readJson(c))
-      return c.json(await svc.setStatus(c.req.param('id'), status))
+      const { status, publishMode } = parse(patchBody, await readJson(c))
+      const id = c.req.param('id')
+      if (status !== undefined) await svc.setStatus(id, status)
+      if (publishMode !== undefined)
+        return c.json(await svc.setPublishMode(id, publishMode))
+      return c.json(await svc.get(id))
     })
     .post('/:id/check', async (c) => c.json(await svc.check(c.req.param('id'))))
     .get('/:id/slots', async (c) =>

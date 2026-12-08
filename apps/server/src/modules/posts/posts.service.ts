@@ -5,7 +5,7 @@ import {
   type PlannedTarget,
   type PostDraft,
   renderSpintax,
-  type SlotDto,
+  type ScheduleRule,
 } from '@tap/shared'
 import { describeError } from '../../lib/describe-error'
 import { HttpError } from '../../lib/http-error'
@@ -19,16 +19,14 @@ const bad = (message: string) => new HttpError(400, 'invalid_input', message)
 
 export function createPostsService(deps: {
   posts: PostsRepository
-  pages: {
-    list(): Promise<PageDto[]>
-    getSlots(id: string): Promise<SlotDto[]>
-  }
+  pages: { list(): Promise<PageDto[]> }
+  rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
   settings: Pick<SettingsService, 'getSchedulingParams'>
   enqueue: (targetId: string, at: Date) => Promise<void>
   now?: () => Date
   rng?: () => number
 }) {
-  const { posts, pages, settings, enqueue } = deps
+  const { posts, pages, rules, settings, enqueue } = deps
   const now = deps.now ?? (() => new Date())
   const rng = deps.rng ?? Math.random
 
@@ -75,15 +73,27 @@ export function createPostsService(deps: {
     async preview(draft: PostDraft): Promise<PlannedTarget[]> {
       const all = await requireActivePages(draft.pageIds)
       const params = await settings.getSchedulingParams()
-      const slotsByPage: Record<string, SlotDto[]> = {}
+      // Chế độ 'slots' của web = theo quy tắc hiệu lực của từng trang.
+      const rulesByPage: Record<string, ScheduleRule> = {}
       if (draft.schedule.mode === 'slots') {
-        for (const id of draft.pageIds)
-          slotsByPage[id] = await pages.getSlots(id)
+        for (const id of draft.pageIds) {
+          const rule = await rules.getEffectiveRule(id)
+          if (rule) rulesByPage[id] = rule
+        }
+      }
+      const busyByPage = await posts.busyByPage(draft.pageIds)
+      // Mốc 'bài trước' = target queued/publishing muộn nhất của trang.
+      const lastByPage: Record<string, Date | null> = {}
+      for (const id of draft.pageIds) {
+        const times = busyByPage[id] ?? []
+        lastByPage[id] = times.length
+          ? new Date(Math.max(...times.map((t) => t.getTime())))
+          : null
       }
       let planned: ReturnType<typeof planSchedule>
       try {
         planned = planSchedule({
-          mode: draft.schedule.mode,
+          mode: draft.schedule.mode === 'slots' ? 'rule' : draft.schedule.mode,
           pageIds: draft.pageIds,
           at:
             draft.schedule.mode === 'at'
@@ -94,12 +104,20 @@ export function createPostsService(deps: {
             minMinutes: params.spacingMinMinutes,
             maxMinutes: params.spacingMaxMinutes,
           },
-          slotsByPage,
-          busyByPage: await posts.busyByPage(draft.pageIds),
+          slotsByPage: {},
+          rulesByPage,
+          lastByPage,
+          busyByPage,
           rng,
         })
       } catch (e) {
         if (e instanceof ScheduleError) {
+          if (e.code === 'no_rule') {
+            const name = all.get(e.pageId ?? '')?.name ?? e.pageId
+            throw bad(
+              `Trang "${name}" chưa có quy tắc hẹn lịch (của trang, nhóm hoặc mặc định chung)`,
+            )
+          }
           if (e.code === 'no_slots') {
             const name = all.get(e.pageId ?? '')?.name ?? e.pageId
             throw bad(
