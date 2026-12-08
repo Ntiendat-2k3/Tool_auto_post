@@ -1,0 +1,163 @@
+import {
+  MAX_CONTENT_LENGTH,
+  type PageDto,
+  renderSpintax,
+  type TargetDto,
+  type TargetStatus,
+  type UpdateTarget,
+} from '@tap/shared'
+import { HttpError } from '../../lib/http-error'
+import type { PostLookup } from './posts.repository'
+import type {
+  TargetPatch,
+  TargetRow,
+  TargetsRepository,
+} from './targets.repository'
+
+const EDITABLE: TargetStatus[] = ['queued', 'failed', 'missed']
+const RETRYABLE: TargetStatus[] = ['failed', 'missed']
+const DAY_MS = 24 * 60 * 60_000
+
+const bad = (message: string) => new HttpError(400, 'invalid_input', message)
+
+function toDto(r: TargetRow): TargetDto {
+  return {
+    ...r,
+    scheduledAt: r.scheduledAt.toISOString(),
+    originalScheduledAt: r.originalScheduledAt.toISOString(),
+    renderedContent: r.renderedContent ?? '',
+    publishedAt: r.publishedAt?.toISOString() ?? null,
+  }
+}
+
+export function createTargetsService(deps: {
+  targets: TargetsRepository
+  posts: PostLookup
+  pages: { list(): Promise<PageDto[]> }
+  enqueue: (targetId: string, at: Date) => Promise<void>
+  now?: () => Date
+  rng?: () => number
+}) {
+  const { targets, posts, pages, enqueue } = deps
+  const now = deps.now ?? (() => new Date())
+  const rng = deps.rng ?? Math.random
+
+  async function load(id: string): Promise<TargetRow> {
+    const row = await targets.get(id)
+    if (!row) throw new HttpError(404, 'not_found', 'Không tìm thấy bài đăng')
+    return row
+  }
+
+  /** Ghi có điều kiện; 0 dòng ⇒ 404 nếu id không tồn tại, ngược lại 409. */
+  async function write(
+    id: string,
+    statuses: TargetStatus[],
+    patch: TargetPatch,
+  ): Promise<TargetRow> {
+    if (!(await targets.updateIf(id, statuses, patch))) {
+      await load(id)
+      throw new HttpError(
+        409,
+        'conflict',
+        'Trạng thái bài đăng không cho phép thao tác này',
+      )
+    }
+    return load(id)
+  }
+
+  return {
+    async list(filter: { pageId?: string; status?: TargetStatus }) {
+      return (await targets.list(filter)).map(toDto)
+    },
+
+    async cancel(id: string): Promise<TargetDto> {
+      return toDto(await write(id, EDITABLE, { status: 'cancelled' }))
+    },
+
+    async retry(id: string, at?: Date): Promise<TargetDto> {
+      const current = now()
+      if (at && at.getTime() < current.getTime())
+        throw bad('Giờ đăng đã ở quá khứ')
+      const when = at ?? current
+      const row = await write(id, RETRYABLE, {
+        status: 'queued',
+        attempts: 0,
+        scheduledAt: when,
+        originalScheduledAt: when,
+        errorCode: null,
+        errorMessage: null,
+      })
+      await enqueue(id, when)
+      return toDto(row)
+    },
+
+    async update(id: string, patch: UpdateTarget): Promise<TargetDto> {
+      const row = await load(id)
+      if (!EDITABLE.includes(row.status)) {
+        throw new HttpError(
+          409,
+          'conflict',
+          'Trạng thái bài đăng không cho phép thao tác này',
+        )
+      }
+      if (
+        patch.renderedContent !== undefined &&
+        patch.renderedContent.length > MAX_CONTENT_LENGTH
+      )
+        throw bad(`Nội dung vượt quá ${MAX_CONTENT_LENGTH} ký tự`)
+      const set: TargetPatch = {}
+      if (patch.renderedContent !== undefined)
+        set.renderedContent = patch.renderedContent
+      if (patch.renderedComment !== undefined)
+        set.renderedComment = patch.renderedComment
+      let at: Date | undefined
+      if (patch.scheduledAt !== undefined) {
+        at = new Date(patch.scheduledAt)
+        if (at.getTime() < now().getTime()) throw bad('Giờ đăng đã ở quá khứ')
+        set.scheduledAt = at
+        set.originalScheduledAt = at
+        if (row.status !== 'queued') {
+          set.status = 'queued'
+          set.attempts = 0
+          set.errorCode = null
+          set.errorMessage = null
+        }
+      }
+      const updated = await write(id, [row.status], set)
+      if (at) await enqueue(id, at)
+      return toDto(updated)
+    },
+
+    async freshVariant(
+      id: string,
+    ): Promise<{ renderedContent: string; renderedComment: string | null }> {
+      const row = await load(id)
+      const post = await posts.get(row.postId)
+      if (!post) throw new HttpError(404, 'not_found', 'Không tìm thấy bài gốc')
+      return {
+        renderedContent: renderSpintax(post.content, rng),
+        renderedComment: post.firstComment
+          ? renderSpintax(post.firstComment, rng)
+          : null,
+      }
+    },
+
+    async dashboard() {
+      const from = now()
+      const [upcoming, recent, failedCount, allPages] = await Promise.all([
+        targets.upcoming(from, new Date(from.getTime() + DAY_MS)),
+        targets.recentPublished(10),
+        targets.failedCount(),
+        pages.list(),
+      ])
+      return {
+        upcoming24h: upcoming.map(toDto),
+        recentPublished: recent.map(toDto),
+        failedCount,
+        invalidPages: allPages.filter((p) => p.status === 'token_invalid'),
+      }
+    },
+  }
+}
+
+export type TargetsService = ReturnType<typeof createTargetsService>

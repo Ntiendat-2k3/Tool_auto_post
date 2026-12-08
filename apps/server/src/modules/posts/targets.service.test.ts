@@ -1,0 +1,185 @@
+import type { PageDto, TargetStatus } from '@tap/shared'
+import { describe, expect, it, vi } from 'vitest'
+import { HttpError } from '../../lib/http-error'
+import type { TargetRow, TargetsRepository } from './targets.repository'
+import { createTargetsService } from './targets.service'
+
+const NOW = new Date('2026-12-08T10:00:00Z')
+
+function row(id: string, status: TargetStatus, over: Partial<TargetRow> = {}) {
+  return {
+    id,
+    postId: 'post1',
+    pageId: 'p1',
+    pageName: 'Trang 1',
+    kind: 'text',
+    scheduledAt: new Date('2026-12-08T09:00:00Z'),
+    originalScheduledAt: new Date('2026-12-08T09:00:00Z'),
+    status,
+    attempts: 3,
+    renderedContent: 'xin chào',
+    renderedComment: null,
+    fbPostId: null,
+    permalink: null,
+    errorCode: status === 'failed' ? 'x' : null,
+    errorMessage: status === 'failed' ? 'lỗi' : null,
+    commentWarning: null,
+    publishedAt: null,
+    ...over,
+  } satisfies TargetRow
+}
+
+function setup(rows: TargetRow[], invalid: PageDto[] = []) {
+  const store = new Map(rows.map((r) => [r.id, { ...r }]))
+  const targets: TargetsRepository = {
+    list: async () => [...store.values()],
+    get: async (id) => store.get(id) ?? null,
+    updateIf: async (id, statuses, patch) => {
+      const r = store.get(id)
+      if (!r || !statuses.includes(r.status)) return false
+      Object.assign(r, patch)
+      return true
+    },
+    upcoming: async () => [],
+    recentPublished: async () => [],
+    failedCount: async () => 2,
+  }
+  const enqueue = vi.fn(async (_id: string, _at: Date) => {})
+  const svc = createTargetsService({
+    targets,
+    posts: { get: async () => ({ content: '{A|B}', firstComment: '{C|D}' }) },
+    pages: {
+      list: async () => [
+        ...invalid,
+        {
+          id: 'ok',
+          name: 'ok',
+          pictureUrl: null,
+          status: 'active',
+          publishMode: 'tool',
+        },
+      ],
+    },
+    enqueue,
+    now: () => NOW,
+    rng: () => 0.99,
+  })
+  return { svc, store, enqueue }
+}
+
+async function code(p: Promise<unknown>) {
+  try {
+    await p
+  } catch (e) {
+    if (e instanceof HttpError) return `${e.status}:${e.code}`
+    throw e
+  }
+  return null
+}
+
+describe('targets.update', () => {
+  it('publishing hoặc published thì 409', async () => {
+    const { svc } = setup([row('a', 'publishing'), row('b', 'published')])
+    expect(await code(svc.update('a', { renderedContent: 'x' }))).toBe(
+      '409:conflict',
+    )
+    expect(await code(svc.update('b', { renderedContent: 'x' }))).toBe(
+      '409:conflict',
+    )
+  })
+
+  it('không tồn tại thì 404', async () => {
+    const { svc } = setup([])
+    expect(await code(svc.update('zz', { renderedContent: 'x' }))).toBe(
+      '404:not_found',
+    )
+    expect(await code(svc.cancel('zz'))).toBe('404:not_found')
+  })
+
+  it('đổi giờ target queued: enqueue lại, cập nhật cả originalScheduledAt', async () => {
+    const { svc, store, enqueue } = setup([row('a', 'queued')])
+    const at = '2026-12-08T12:00:00.000Z'
+    const dto = await svc.update('a', { scheduledAt: at })
+    expect(enqueue).toHaveBeenCalledWith('a', new Date(at))
+    expect(store.get('a')?.originalScheduledAt).toEqual(new Date(at))
+    expect(dto.scheduledAt).toBe(at)
+  })
+
+  it('đổi giờ target failed thì về queued, attempts 0, xoá lỗi', async () => {
+    const { svc, store } = setup([row('a', 'failed')])
+    await svc.update('a', { scheduledAt: '2026-12-08T12:00:00.000Z' })
+    expect(store.get('a')).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+      errorCode: null,
+      errorMessage: null,
+    })
+  })
+
+  it('chỉ sửa nội dung thì không enqueue; giờ quá khứ hoặc nội dung dài thì 400', async () => {
+    const { svc, enqueue } = setup([row('a', 'queued')])
+    await svc.update('a', { renderedContent: 'mới' })
+    expect(enqueue).not.toHaveBeenCalled()
+    expect(
+      await code(svc.update('a', { scheduledAt: '2026-12-08T09:00:00.000Z' })),
+    ).toBe('400:invalid_input')
+    expect(
+      await code(svc.update('a', { renderedContent: 'a'.repeat(63207) })),
+    ).toBe('400:invalid_input')
+  })
+})
+
+describe('targets.retry / cancel', () => {
+  it('retry target failed: queued, attempts 0, errorMessage null, enqueue', async () => {
+    const { svc, store, enqueue } = setup([row('a', 'failed')])
+    await svc.retry('a')
+    expect(store.get('a')).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+      errorMessage: null,
+      scheduledAt: NOW,
+      originalScheduledAt: NOW,
+    })
+    expect(enqueue).toHaveBeenCalledWith('a', NOW)
+  })
+
+  it('retry target queued thì 409; at quá khứ thì 400', async () => {
+    const { svc } = setup([row('a', 'queued'), row('b', 'failed')])
+    expect(await code(svc.retry('a'))).toBe('409:conflict')
+    expect(await code(svc.retry('b', new Date('2026-12-08T09:00:00Z')))).toBe(
+      '400:invalid_input',
+    )
+  })
+
+  it('cancel target published thì 409, queued thì cancelled', async () => {
+    const { svc, store } = setup([row('a', 'published'), row('b', 'queued')])
+    expect(await code(svc.cancel('a'))).toBe('409:conflict')
+    await svc.cancel('b')
+    expect(store.get('b')?.status).toBe('cancelled')
+  })
+})
+
+describe('targets khác', () => {
+  it('freshVariant chọn lại biến thể, không lưu', async () => {
+    const { svc, store } = setup([row('a', 'queued')])
+    expect(await svc.freshVariant('a')).toEqual({
+      renderedContent: 'B',
+      renderedComment: 'D',
+    })
+    expect(store.get('a')?.renderedContent).toBe('xin chào')
+  })
+
+  it('dashboard gom số liệu và trang token_invalid', async () => {
+    const bad: PageDto = {
+      id: 'x',
+      name: 'X',
+      pictureUrl: null,
+      status: 'token_invalid',
+      publishMode: 'tool',
+    }
+    const { svc } = setup([], [bad])
+    const d = await svc.dashboard()
+    expect(d.failedCount).toBe(2)
+    expect(d.invalidPages).toEqual([bad])
+  })
+})

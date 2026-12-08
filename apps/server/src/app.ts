@@ -7,6 +7,10 @@ import { mediaRoutes } from './modules/media/media.routes'
 import type { MediaService } from './modules/media/media.service'
 import { pagesRoutes } from './modules/pages/pages.routes'
 import type { PagesService } from './modules/pages/pages.service'
+import { postsRoutes } from './modules/posts/posts.routes'
+import type { PostsService } from './modules/posts/posts.service'
+import { dashboardRoutes, targetsRoutes } from './modules/posts/targets.routes'
+import type { TargetsService } from './modules/posts/targets.service'
 import { settingsRoutes } from './modules/settings/settings.routes'
 import type { SettingsService } from './modules/settings/settings.service'
 
@@ -15,6 +19,8 @@ export function createApp(deps: {
   settings: SettingsService
   pages: PagesService
   media: MediaService
+  posts: PostsService
+  targets: TargetsService
   allowedHosts: string[]
 }) {
   const app = new Hono()
@@ -23,6 +29,9 @@ export function createApp(deps: {
   app.route('/api/settings', settingsRoutes(deps.settings))
   app.route('/api/pages', pagesRoutes(deps.pages))
   app.route('/api/media', mediaRoutes(deps.media))
+  app.route('/api/posts', postsRoutes(deps.posts))
+  app.route('/api/targets', targetsRoutes(deps.targets))
+  app.route('/api/dashboard', dashboardRoutes(deps.targets))
   app.notFound((c) =>
     c.json({ error: { code: 'not_found', message: 'Không tìm thấy' } }, 404),
   )

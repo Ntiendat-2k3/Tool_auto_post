@@ -4,6 +4,8 @@ import { createApp } from './app'
 import { createHealthService } from './modules/health/health.service'
 import { createMediaService } from './modules/media/media.service'
 import { createPagesService } from './modules/pages/pages.service'
+import { createPostsService } from './modules/posts/posts.service'
+import { createTargetsService } from './modules/posts/targets.service'
 import { createSettingsService } from './modules/settings/settings.service'
 
 const settings = createSettingsService({
@@ -13,25 +15,45 @@ const settings = createSettingsService({
 const unused = async () => {
   throw new Error('không dùng')
 }
+const pagesService = createPagesService({
+  repo: {
+    list: async () => [],
+    get: async () => null,
+    getMany: async () => [],
+    upsertMany: async () => {},
+    setStatus: async () => {},
+  },
+  slotsRepo: { list: async () => [], replace: async () => [] },
+  graph: { get: unused, post: unused, postRaw: unused },
+  cipher: { encrypt: (s) => s, decrypt: (s) => s },
+  settings,
+})
 const app = createApp({
   health: createHealthService({ pingDb: async () => {} }),
   settings,
-  pages: createPagesService({
-    repo: {
-      list: async () => [],
-      get: async () => null,
-      getMany: async () => [],
-      upsertMany: async () => {},
-      setStatus: async () => {},
-    },
-    slotsRepo: { list: async () => [], replace: async () => [] },
-    graph: { get: unused, post: unused, postRaw: unused },
-    cipher: { encrypt: (s) => s, decrypt: (s) => s },
-    settings,
-  }),
+  pages: pagesService,
   media: createMediaService({
     repo: { insert: unused, get: async () => null },
     mediaDir: 'data/media',
+  }),
+  posts: createPostsService({
+    posts: { getMedia: unused, busyByPage: unused, createWithTargets: unused },
+    pages: pagesService,
+    settings,
+    enqueue: unused,
+  }),
+  targets: createTargetsService({
+    targets: {
+      list: async () => [],
+      get: async () => null,
+      updateIf: async () => false,
+      upcoming: async () => [],
+      recentPublished: async () => [],
+      failedCount: async () => 0,
+    },
+    posts: { get: async () => null },
+    pages: pagesService,
+    enqueue: unused,
   }),
   allowedHosts: ['127.0.0.1:3000'],
 })
