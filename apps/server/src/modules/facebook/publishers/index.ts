@@ -1,0 +1,28 @@
+import type { GraphClient } from '../graph-client'
+import { publishFeed } from './publish-feed'
+import { publishPhotos } from './publish-photos'
+import { publishReel } from './publish-reel'
+import { publishVideo } from './publish-video'
+import type { PublishInput, PublishOpts, PublishResult } from './types'
+
+export { postComment } from './post-comment'
+export { PublishError } from './publish-error'
+export type { PublishInput, PublishOpts, PublishResult } from './types'
+
+export function publish(
+  graph: GraphClient,
+  input: PublishInput,
+  opts?: PublishOpts,
+): Promise<PublishResult> {
+  switch (input.kind) {
+    case 'text':
+    case 'link':
+      return publishFeed(graph, input)
+    case 'photos':
+      return publishPhotos(graph, input)
+    case 'video':
+      return publishVideo(graph, input)
+    case 'reel':
+      return publishReel(graph, input, opts)
+  }
+}
