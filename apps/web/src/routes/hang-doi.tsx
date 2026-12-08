@@ -1,28 +1,26 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { PALETTE } from '../app/theme'
-import { useThemeMode } from '../app/theme-mode'
+import { usePages } from '../features/pages/use-pages'
 import { QueueTable } from '../features/queue/ui/QueueTable'
+import { Accent, PageHeader, PillLink } from '../shared/ui/atoms/design'
 
 export const Route = createFileRoute('/hang-doi')({
   component: QueuePage,
 })
 
 function QueuePage() {
-  const { mode } = useThemeMode()
-  const p = PALETTE[mode]
+  const pages = usePages()
+  const n = pages.data?.length
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
-      <h1
-        style={{
-          margin: 0,
-          fontSize: 48,
-          lineHeight: 1,
-          letterSpacing: '-0.04em',
-          fontWeight: 800,
-        }}
-      >
-        Hàng đợi<span style={{ color: p.accentText }}>.</span>
-      </h1>
+      <PageHeader
+        eyebrow={n === undefined ? 'Mọi bài đăng' : `Mọi bài đăng · ${n} trang`}
+        title={
+          <>
+            Hàng đợi<Accent>.</Accent>
+          </>
+        }
+        actions={<PillLink to="/soan-bai">+ Soạn bài</PillLink>}
+      />
       <QueueTable />
     </div>
   )

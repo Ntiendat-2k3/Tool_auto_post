@@ -1,8 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Alert, Button } from 'antd'
+import { Alert } from 'antd'
 import { useState } from 'react'
-import { PALETTE } from '../app/theme'
-import { useThemeMode } from '../app/theme-mode'
 import { ImportPagesModal } from '../features/pages/ui/ImportPagesModal'
 import { PagesTable } from '../features/pages/ui/PagesTable'
 import { SlotsEditor } from '../features/pages/ui/SlotsEditor'
@@ -13,6 +11,14 @@ import {
   useSetPageStatus,
   useSlots,
 } from '../features/pages/use-pages'
+import {
+  Accent,
+  ModeTag,
+  PageHeader,
+  panelStyle,
+  pillStyle,
+  usePalette,
+} from '../shared/ui/atoms/design'
 
 export const Route = createFileRoute('/fanpage')({
   component: FanpagePage,
@@ -26,7 +32,7 @@ function SlotsPanel({ pageId }: { pageId: string }) {
   }
   if (!slots.data) return <div>Đang tải khung giờ...</div>
   return (
-    <>
+    <div>
       <SlotsEditor
         key={pageId}
         value={slots.data}
@@ -49,47 +55,47 @@ function SlotsPanel({ pageId }: { pageId: string }) {
           message="Đã lưu khung giờ"
         />
       )}
-    </>
+    </div>
   )
 }
 
 function FanpagePage() {
-  const { mode } = useThemeMode()
-  const p = PALETTE[mode]
+  const p = usePalette()
   const pages = usePages()
   const check = useCheckPage()
   const setStatus = useSetPageStatus()
   const [importing, setImporting] = useState(false)
-  const [editing, setEditing] = useState<string | null>(null)
-  const editingPage = pages.data?.find((x) => x.id === editing)
+  const [picked, setPicked] = useState<string | null>(null)
+  const list = pages.data ?? []
+  // Mặc định chọn trang đầu để khung quy tắc luôn có nội dung.
+  const editingPage = list.find((x) => x.id === picked) ?? list[0]
+  const editing = editingPage?.id ?? null
   const actionError = check.error ?? setStatus.error
+  const fbCount = list.filter((x) => x.publishMode === 'facebook').length
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
-      <header
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'flex-end',
-          gap: 20,
-        }}
-      >
-        <h1
-          style={{
-            margin: 0,
-            fontSize: 48,
-            lineHeight: 1,
-            letterSpacing: '-0.04em',
-            fontWeight: 800,
-          }}
-        >
-          Fanpage<span style={{ color: p.accentText }}>.</span>
-        </h1>
-        <Button type="primary" shape="round" onClick={() => setImporting(true)}>
-          Nhập trang
-        </Button>
-      </header>
+      <PageHeader
+        eyebrow={
+          pages.data
+            ? `${list.length} trang · ${fbCount} Facebook tự đăng`
+            : 'Đang tải'
+        }
+        title={
+          <>
+            Fanpage<Accent>.</Accent>
+          </>
+        }
+        actions={
+          <button
+            type="button"
+            onClick={() => setImporting(true)}
+            style={pillStyle(p, 'primary')}
+          >
+            Nhập token
+          </button>
+        }
+      />
       {actionError && (
         <Alert type="error" showIcon message={actionError.message} />
       )}
@@ -105,13 +111,13 @@ function FanpagePage() {
         }}
       >
         <div style={{ flex: '3 1 460px', minWidth: 0 }}>
-          {pages.data && pages.data.length === 0 ? (
-            <div style={{ color: p.muted }}>
-              Chưa có trang nào. Bấm "Nhập trang" để bắt đầu.
+          {pages.data && list.length === 0 ? (
+            <div style={{ ...panelStyle(p), color: p.muted }}>
+              Chưa có trang nào. Bấm "Nhập token" để lấy danh sách trang.
             </div>
           ) : (
             <PagesTable
-              pages={pages.data ?? []}
+              pages={list}
               selectedId={editing}
               busyId={
                 check.isPending
@@ -127,7 +133,7 @@ function FanpagePage() {
                   status: page.status === 'disabled' ? 'active' : 'disabled',
                 })
               }
-              onEditSlots={setEditing}
+              onEditSlots={setPicked}
             />
           )}
         </div>
@@ -135,28 +141,53 @@ function FanpagePage() {
           <aside
             aria-label="Khung giờ"
             style={{
+              ...panelStyle(p),
               flex: '2 1 380px',
               minWidth: 0,
-              boxSizing: 'border-box',
-              padding: 28,
-              borderRadius: 10,
-              background: p.panel,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 24,
             }}
           >
-            <div
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                letterSpacing: '.12em',
-                textTransform: 'uppercase',
-                color: p.dim,
-              }}
-            >
-              Khung giờ đăng
+            <div>
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  letterSpacing: '.12em',
+                  textTransform: 'uppercase',
+                  color: p.dim,
+                }}
+              >
+                Khung giờ đăng
+              </div>
+              <h2
+                style={{
+                  margin: '8px 0 10px',
+                  fontSize: 28,
+                  fontWeight: 800,
+                  letterSpacing: '-0.03em',
+                }}
+              >
+                {editingPage.name}
+              </h2>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  fontSize: 13,
+                  color: p.muted,
+                  lineHeight: 1.5,
+                }}
+              >
+                <ModeTag mode={editingPage.publishMode} />
+                {editingPage.publishMode === 'facebook'
+                  ? 'Đẩy lịch lên Facebook, tắt máy vẫn đăng.'
+                  : 'Tool giữ lịch, máy phải bật lúc đăng.'}
+              </div>
             </div>
-            <h2 style={{ margin: '8px 0 20px', fontSize: 24, fontWeight: 800 }}>
-              {editingPage.name}
-            </h2>
             <SlotsPanel key={editing} pageId={editing} />
           </aside>
         )}

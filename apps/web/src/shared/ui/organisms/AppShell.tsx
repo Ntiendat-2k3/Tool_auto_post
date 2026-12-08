@@ -24,12 +24,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const healthy = health.data?.api === 'ok' && health.data?.db === 'ok'
   const healthLabel = health.isError
-    ? 'Hệ thống: lỗi kết nối'
+    ? 'Mất kết nối máy chủ'
     : health.data
       ? healthy
-        ? 'Hệ thống: ổn định'
-        : 'Hệ thống: có lỗi'
-      : 'Hệ thống: đang kiểm tra'
+        ? 'Máy chủ ổn định'
+        : 'Hệ thống có lỗi'
+      : 'Đang kiểm tra'
   const healthColor =
     health.isError || (health.data && !healthy)
       ? p.rose
@@ -51,6 +51,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         style={{
           flex: '0 0 240px',
           boxSizing: 'border-box',
+          position: 'sticky',
+          top: 0,
+          height: '100vh',
+          overflowY: 'auto',
           padding: '32px 16px',
           display: 'flex',
           flexDirection: 'column',
@@ -67,7 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             padding: '0 12px 28px',
           }}
         >
-          nhịp<span style={{ color: p.accent }}>.</span>
+          nhịp<span style={{ color: p.accentText }}>.</span>
         </div>
         {menuItems.map((m) => {
           const on = m.key === selected
@@ -117,29 +121,47 @@ export function AppShell({ children }: { children: ReactNode }) {
             marginTop: 'auto',
             padding: 16,
             borderRadius: 8,
-            background: p.chip,
+            background: p.card2,
             display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 13,
-            fontWeight: 600,
+            flexDirection: 'column',
+            gap: 6,
           }}
         >
-          <span
+          <div
             style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              background: healthColor,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 13,
+              fontWeight: 600,
             }}
-          />
-          {healthLabel}
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                background: healthColor,
+              }}
+            />
+            {healthLabel}
+          </div>
+          <div style={{ fontSize: 12, color: p.muted, lineHeight: 1.5 }}>
+            Máy cần bật cho các trang ở chế độ Tool đăng.
+          </div>
         </div>
         <div style={{ marginTop: 12 }}>
           <ThemeSwitch mode={mode} setMode={setMode} />
         </div>
       </nav>
-      <main style={{ flex: 1, minWidth: 0, padding: '44px 48px 64px' }}>
+      <main
+        style={{
+          flex: 1,
+          minWidth: 0,
+          boxSizing: 'border-box',
+          padding: '44px 48px 64px',
+        }}
+      >
         {children}
       </main>
     </div>

@@ -1,4 +1,3 @@
-import { Button } from 'antd'
 import { PALETTE } from '../../../app/theme'
 import type { ThemeMode } from '../../../app/theme-mode'
 
@@ -25,27 +24,32 @@ export function ThemeSwitch({
         border: 0,
         padding: 4,
         borderRadius: 999,
-        background: p.chip,
+        background: p.card2,
       }}
     >
       {OPTIONS.map((o) => {
         const on = o.value === mode
         return (
-          <Button
+          <button
             key={o.value}
-            shape="round"
-            type={on ? 'primary' : 'text'}
+            type="button"
             aria-pressed={on}
             onClick={() => setMode(o.value)}
             style={{
               flex: 1,
-              height: 40,
+              minHeight: 40,
+              border: 0,
+              borderRadius: 999,
+              fontFamily: 'inherit',
+              fontSize: 13,
               fontWeight: 600,
-              color: on ? p.onAccent : p.muted,
+              cursor: 'pointer',
+              background: on ? p.panel : 'transparent',
+              color: on ? p.text : p.muted,
             }}
           >
             {o.label}
-          </Button>
+          </button>
         )
       })}
     </fieldset>

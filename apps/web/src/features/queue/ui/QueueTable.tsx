@@ -1,9 +1,11 @@
 import { TARGET_STATUSES, type TargetDto, type TargetStatus } from '@tap/shared'
-import { Alert, Button, Modal, message, Select } from 'antd'
+import { Alert, Input, Modal, message, Select } from 'antd'
+import dayjs from 'dayjs'
+import type { CSSProperties } from 'react'
 import { useState } from 'react'
-import { PALETTE } from '../../../app/theme'
-import { useThemeMode } from '../../../app/theme-mode'
-import { formatVn } from '../../../shared/lib/time'
+import { KIND_LABEL } from '../../../shared/lib/labels'
+import { formatVn, TZ } from '../../../shared/lib/time'
+import { panelStyle, usePalette } from '../../../shared/ui/atoms/design'
 import { TargetStatusBadge } from '../../../shared/ui/molecules/TargetStatusBadge'
 import { usePages } from '../../pages/use-pages'
 import {
@@ -14,6 +16,25 @@ import {
 import { useTargetMutations, useTargets } from '../use-queue'
 import { EditTargetModal } from './EditTargetModal'
 import { RescheduleModal } from './RescheduleModal'
+
+// Trạng thái luôn có nút lọc; các trạng thái còn lại chỉ hiện khi có bài.
+const MAIN_FILTERS: TargetStatus[] = [
+  'queued',
+  'scheduled_on_fb',
+  'published',
+  'failed',
+  'missed',
+]
+const GRID = '120px minmax(0, 1fr) 90px 150px 250px'
+
+function dayLabel(iso: string): string {
+  const d = dayjs(iso).tz(TZ).startOf('day')
+  const diff = d.diff(dayjs().tz(TZ).startOf('day'), 'day')
+  if (diff === 0) return 'Hôm nay'
+  if (diff === -1) return 'Hôm qua'
+  if (diff === 1) return 'Ngày mai'
+  return d.format('DD/MM/YYYY')
+}
 
 const ACTION_LABEL: Record<TargetAction, string> = {
   edit: 'Sửa',
@@ -31,8 +52,8 @@ type Dialog =
   | { kind: 'retryAt'; target: TargetDto }
 
 export function QueueTable() {
-  const { mode } = useThemeMode()
-  const p = PALETTE[mode]
+  const p = usePalette()
+  const [search, setSearch] = useState('')
   const [pageId, setPageId] = useState<string | undefined>()
   const [status, setStatus] = useState<TargetStatus | undefined>()
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -44,7 +65,14 @@ export function QueueTable() {
   const all = query.data ?? []
   const counts = new Map<TargetStatus, number>()
   for (const t of all) counts.set(t.status, (counts.get(t.status) ?? 0) + 1)
-  const rows = status ? all.filter((t) => t.status === status) : all
+  const q = search.trim().toLowerCase()
+  const rows = all.filter(
+    (t) =>
+      (!status || t.status === status) &&
+      (!q ||
+        t.renderedContent.toLowerCase().includes(q) ||
+        t.pageName.toLowerCase().includes(q)),
+  )
 
   const run = async (job: Promise<unknown>, ok: string) => {
     try {
@@ -89,158 +117,285 @@ export function QueueTable() {
       })
   }
 
-  const filterBtn = (
+  const filterChip = (
     key: TargetStatus | undefined,
     label: string,
     n: number,
   ) => {
     const on = status === key
     return (
-      <Button
+      <button
         key={key ?? 'all'}
-        shape="round"
-        type={on ? 'primary' : 'default'}
+        type="button"
+        aria-pressed={on}
         onClick={() => setStatus(key)}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 8,
+          minHeight: 44,
+          padding: '0 16px',
+          borderRadius: 999,
+          fontFamily: 'inherit',
+          fontSize: 14,
+          fontWeight: 600,
+          cursor: 'pointer',
+          border: `1px solid ${on ? p.text : p.lineStrong}`,
+          background: on ? p.text : 'transparent',
+          color: on ? p.bg : p.text,
+        }}
       >
-        {label} ({n})
-      </Button>
+        {label}
+        <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.8 }}>{n}</span>
+      </button>
     )
   }
+  const filters = TARGET_STATUSES.filter(
+    (s) => MAIN_FILTERS.includes(s) || (counts.get(s) ?? 0) > 0,
+  )
 
-  const th = {
-    textAlign: 'left' as const,
-    padding: '8px 12px 8px 0',
-    fontSize: 12,
-    fontWeight: 700,
-    letterSpacing: '.12em',
-    textTransform: 'uppercase' as const,
-    color: p.dim,
-    borderBottom: `1px solid ${p.lineStrong}`,
-  }
-  const td = {
-    padding: '14px 12px 14px 0',
-    verticalAlign: 'top' as const,
-    borderBottom: `1px solid ${p.rowLine}`,
-  }
+  const actionBtn = (color: string): CSSProperties => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: 36,
+    padding: '0 12px',
+    borderRadius: 10,
+    border: `1px solid ${p.inputBorder}`,
+    background: 'transparent',
+    color,
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    textDecoration: 'none',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  })
+  const actionColor = (a: TargetAction) =>
+    a === 'cancel' ? p.rose : a === 'retry' ? p.accentText : p.text
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {filterBtn(undefined, 'Tất cả', all.length)}
-        {TARGET_STATUSES.map((s) =>
-          filterBtn(s, STATUS_LABEL[s], counts.get(s) ?? 0),
-        )}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 12,
+          alignItems: 'center',
+        }}
+      >
+        <fieldset
+          aria-label="Lọc theo trạng thái"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            margin: 0,
+            padding: 0,
+            border: 0,
+          }}
+        >
+          {filterChip(undefined, 'Tất cả', all.length)}
+          {filters.map((s) =>
+            filterChip(s, STATUS_LABEL[s], counts.get(s) ?? 0),
+          )}
+        </fieldset>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginLeft: 'auto',
+          }}
+        >
+          <Input
+            allowClear
+            aria-label="Tìm bài"
+            placeholder="Tìm nội dung, tên trang…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            size="large"
+            style={{ width: 240 }}
+          />
+          <Select
+            allowClear
+            placeholder="Mọi trang"
+            aria-label="Lọc theo trang"
+            size="large"
+            style={{ width: 200 }}
+            value={pageId}
+            onChange={(v) => setPageId(v)}
+            options={(pages.data ?? []).map((x) => ({
+              value: x.id,
+              label: x.name,
+            }))}
+          />
+        </div>
       </div>
-      <Select
-        allowClear
-        placeholder="Tất cả trang"
-        aria-label="Lọc theo trang"
-        style={{ width: 280 }}
-        value={pageId}
-        onChange={(v) => setPageId(v)}
-        options={(pages.data ?? []).map((x) => ({
-          value: x.id,
-          label: x.name,
-        }))}
-      />
       {query.isError && (
         <Alert type="error" showIcon message={query.error.message} />
       )}
-      {query.data && rows.length === 0 ? (
-        <div style={{ color: p.muted }}>Không có bài nào.</div>
-      ) : (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={th}>Trang</th>
-              <th style={th}>Giờ đăng</th>
-              <th style={th}>Nội dung</th>
-              <th style={th}>Trạng thái</th>
-              <th style={th}>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((t) => {
-              const actions = allowedActions(t.status)
-              return (
-                <tr key={t.id}>
-                  <td style={{ ...td, fontWeight: 600 }}>{t.pageName}</td>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                    {formatVn(t.scheduledAt)}
-                  </td>
-                  <td style={{ ...td, whiteSpace: 'pre-wrap', maxWidth: 420 }}>
-                    {t.renderedContent}
-                    {t.errorMessage && (
-                      <div
-                        style={{ color: p.rose, marginTop: 6, fontSize: 13 }}
-                      >
-                        {t.errorMessage}
-                      </div>
-                    )}
-                    {t.commentWarning && (
-                      <div
-                        style={{ color: p.amber, marginTop: 6, fontSize: 13 }}
-                      >
-                        {t.commentWarning}
-                      </div>
-                    )}
-                  </td>
-                  <td style={td}>
-                    <TargetStatusBadge
-                      status={t.status}
-                      label={STATUS_LABEL[t.status]}
-                    />
-                  </td>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {actions.map((a) => {
-                        if (a === 'open') {
-                          return t.permalink ? (
-                            <Button
-                              key={a}
-                              shape="round"
-                              size="small"
-                              href={t.permalink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {ACTION_LABEL[a]}
-                            </Button>
-                          ) : null
-                        }
-                        return (
-                          <Button
-                            key={a}
-                            shape="round"
-                            size="small"
-                            danger={a === 'cancel'}
-                            onClick={() => act(t, a)}
-                          >
-                            {ACTION_LABEL[a]}
-                          </Button>
-                        )
-                      })}
-                      {actions.includes('retry') && (
-                        <Button
-                          shape="round"
-                          size="small"
-                          onClick={() =>
-                            confirmUnknown(t, () =>
-                              setDialog({ kind: 'retryAt', target: t }),
-                            )
-                          }
-                        >
-                          Thử lại lúc...
-                        </Button>
-                      )}
+      <section
+        aria-label="Danh sách bài"
+        style={{ ...panelStyle(p, 0), overflowX: 'auto' }}
+      >
+        <div
+          style={{
+            minWidth: 900,
+            boxSizing: 'border-box',
+            padding: '8px 28px 16px',
+          }}
+        >
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: GRID,
+              gap: 16,
+              padding: '16px 0',
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: '.1em',
+              textTransform: 'uppercase',
+              color: p.dim,
+            }}
+          >
+            <span>Lịch</span>
+            <span>Bài · trang</span>
+            <span>Loại</span>
+            <span>Trạng thái</span>
+            <span style={{ textAlign: 'right' }}>Thao tác</span>
+          </div>
+          {query.data && rows.length === 0 && (
+            <p
+              style={{
+                margin: 0,
+                padding: '32px 0',
+                textAlign: 'center',
+                color: p.muted,
+                fontSize: 15,
+                borderTop: `1px solid ${p.rowLine}`,
+              }}
+            >
+              Không có bài nào ở trạng thái này.
+            </p>
+          )}
+          {rows.map((t) => {
+            const actions = allowedActions(t.status)
+            return (
+              <div
+                key={t.id}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: GRID,
+                  gap: 16,
+                  alignItems: 'center',
+                  padding: '16px 0',
+                  borderTop: `1px solid ${p.rowLine}`,
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      fontSize: 20,
+                      fontWeight: 700,
+                      letterSpacing: '-0.02em',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {formatVn(t.scheduledAt, 'HH:mm')}
+                  </div>
+                  <div style={{ fontSize: 12, color: p.muted, marginTop: 2 }}>
+                    {dayLabel(t.scheduledAt)}
+                  </div>
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    title={t.renderedContent}
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {t.renderedContent.split('\n').find((l) => l.trim()) ||
+                      '(không có nội dung)'}
+                  </div>
+                  <div style={{ fontSize: 13, color: p.muted, marginTop: 3 }}>
+                    {t.pageName}
+                  </div>
+                  {t.errorMessage && (
+                    <div style={{ fontSize: 13, color: p.rose, marginTop: 6 }}>
+                      {t.errorMessage}
                     </div>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      )}
+                  )}
+                  {t.commentWarning && (
+                    <div style={{ fontSize: 13, color: p.amber, marginTop: 6 }}>
+                      {t.commentWarning}
+                    </div>
+                  )}
+                </div>
+                <span style={{ fontSize: 14, color: p.text2 }}>
+                  {KIND_LABEL[t.kind]}
+                </span>
+                <span style={{ justifySelf: 'start' }}>
+                  <TargetStatusBadge
+                    status={t.status}
+                    label={STATUS_LABEL[t.status]}
+                  />
+                </span>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  {actions.map((a) => {
+                    if (a === 'open') {
+                      return t.permalink ? (
+                        <a
+                          key={a}
+                          href={t.permalink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={actionBtn(p.text)}
+                        >
+                          {ACTION_LABEL[a]}
+                        </a>
+                      ) : null
+                    }
+                    return (
+                      <button
+                        key={a}
+                        type="button"
+                        onClick={() => act(t, a)}
+                        style={actionBtn(actionColor(a))}
+                      >
+                        {ACTION_LABEL[a]}
+                      </button>
+                    )
+                  })}
+                  {actions.includes('retry') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        confirmUnknown(t, () =>
+                          setDialog({ kind: 'retryAt', target: t }),
+                        )
+                      }
+                      style={actionBtn(p.text)}
+                    >
+                      Thử lại lúc...
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
       {dialog?.kind === 'edit' && (
         <EditTargetModal
           key={dialog.target.id}

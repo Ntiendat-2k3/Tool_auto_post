@@ -22,12 +22,12 @@ export function allowedActions(status: TargetStatus): TargetAction[] {
 
 export const STATUS_LABEL: Record<TargetStatus, string> = {
   draft: 'Nháp',
-  queued: 'Đang chờ',
-  scheduled_on_fb: 'Hẹn trên Facebook',
+  queued: 'Chờ đăng',
+  scheduled_on_fb: 'Hẹn trên FB',
   publishing: 'Đang đăng',
   published: 'Đã đăng',
   failed: 'Lỗi',
-  missed: 'Lỡ giờ',
+  missed: 'Bỏ lỡ',
   cancelled: 'Đã hủy',
 }
 

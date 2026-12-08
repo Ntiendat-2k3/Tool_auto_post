@@ -6,23 +6,24 @@ import {
   type PostKind,
   postDraftSchema,
 } from '@tap/shared'
-import { Alert, Button, Checkbox, DatePicker, Input, Radio } from 'antd'
+import { Alert, DatePicker, Input } from 'antd'
 import { type ReactNode, useRef, useState } from 'react'
-import { PALETTE } from '../../../app/theme'
-import { useThemeMode } from '../../../app/theme-mode'
+import { KIND_LABEL } from '../../../shared/lib/labels'
 import { isoToPicker, pickerToIso } from '../../../shared/lib/time'
+import {
+  Choice,
+  ChoiceGroup,
+  fieldLabelStyle,
+  PageAvatar,
+  panelStyle,
+  Segmented,
+  usePalette,
+} from '../../../shared/ui/atoms/design'
 import type { MediaPurpose, MediaUpload } from '../composer.api'
 import { type MediaItem, MediaPicker } from './MediaPicker'
 import { SchedulePreviewTable } from './SchedulePreviewTable'
 import { SpintaxPreview } from './SpintaxPreview'
 
-const KIND_LABEL: Record<PostKind, string> = {
-  text: 'Văn bản',
-  link: 'Link',
-  photos: 'Ảnh',
-  video: 'Video',
-  reel: 'Reel',
-}
 const KIND_PURPOSE: Partial<Record<PostKind, MediaPurpose>> = {
   photos: 'image',
   video: 'video',
@@ -32,19 +33,32 @@ const MAX_PHOTOS = 10
 
 type ScheduleMode = 'now' | 'at' | 'slots'
 
-function Label({ children }: { children: ReactNode }) {
-  const { mode } = useThemeMode()
+const SCHEDULE_HINT: Record<ScheduleMode, string> = {
+  now: 'Trang đầu đăng ngay, các trang sau giãn cách ngẫu nhiên.',
+  at: 'Bắt đầu từ giờ đã chọn, các trang sau giãn cách ngẫu nhiên.',
+  slots: 'Mỗi trang lấy khung trống sớm nhất theo khung giờ của trang đó.',
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  children: ReactNode
+}) {
+  const p = usePalette()
+  const style = fieldLabelStyle(p)
   return (
-    <div
-      style={{
-        fontSize: 12,
-        fontWeight: 700,
-        letterSpacing: '.12em',
-        textTransform: 'uppercase',
-        color: PALETTE[mode].dim,
-        margin: '20px 0 8px',
-      }}
-    >
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      {htmlFor ? (
+        <label htmlFor={htmlFor} style={style}>
+          {label}
+        </label>
+      ) : (
+        <span style={style}>{label}</span>
+      )}
       {children}
     </div>
   )
@@ -61,8 +75,7 @@ export function ComposerForm({
   onConfirm: (body: CreatePost) => Promise<void>
   onUpload: (file: File, purpose: MediaPurpose) => Promise<MediaUpload>
 }) {
-  const { mode } = useThemeMode()
-  const p = PALETTE[mode]
+  const p = usePalette()
   const activePages = pages.filter((x) => x.status === 'active')
 
   const [kind, setKind] = useState<PostKind>('text')
@@ -76,6 +89,7 @@ export function ComposerForm({
   const [targets, setTargets] = useState<PlannedTarget[] | null>(null)
   const [busy, setBusy] = useState<'preview' | 'confirm' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [seed, setSeed] = useState(0)
 
   // Mọi thay đổi bản nháp đều xoá bản xem trước để không xác nhận targets cũ.
   const version = useRef(0)
@@ -184,15 +198,18 @@ export function ComposerForm({
       setBusy(null)
     }
   }
+  const selectedPages = activePages.filter((x) => pageIds.includes(x.id))
 
-  const panel = {
-    flex: '1 1 420px',
-    minWidth: 0,
-    boxSizing: 'border-box' as const,
-    padding: 28,
-    borderRadius: 10,
-    background: p.panel,
-  }
+  const chip = (on: boolean) => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+    borderRadius: 999,
+    fontSize: 14,
+    fontWeight: 600,
+    border: `1px solid ${on ? p.accent : p.lineStrong}`,
+  })
 
   return (
     <div
@@ -203,158 +220,309 @@ export function ComposerForm({
         alignItems: 'flex-start',
       }}
     >
-      <section aria-label="Soạn nội dung" style={panel}>
-        <Label>Loại bài</Label>
-        <Radio.Group
-          optionType="button"
-          value={kind}
-          onChange={(e) => changeKind(e.target.value as PostKind)}
-          options={(Object.keys(KIND_LABEL) as PostKind[]).map((k) => ({
-            label: KIND_LABEL[k],
-            value: k,
-          }))}
-        />
+      <section
+        aria-label="Soạn nội dung"
+        style={{
+          ...panelStyle(p, 30),
+          flex: '3 1 520px',
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 26,
+        }}
+      >
+        <Field label="Loại bài">
+          <ChoiceGroup label="Loại bài">
+            {(Object.keys(KIND_LABEL) as PostKind[]).map((k) => {
+              const on = k === kind
+              return (
+                <Choice
+                  key={k}
+                  type="radio"
+                  name="kind"
+                  checked={on}
+                  onChange={() => changeKind(k)}
+                  style={{
+                    ...chip(on),
+                    padding: '0 18px',
+                    background: on ? p.accent : 'transparent',
+                    color: on ? p.onAccent : p.text,
+                  }}
+                >
+                  {KIND_LABEL[k]}
+                </Choice>
+              )
+            })}
+          </ChoiceGroup>
+        </Field>
 
-        <Label>
-          <label htmlFor="composer-content">Nội dung</label>
-        </Label>
-        <Input.TextArea
-          id="composer-content"
-          rows={6}
-          value={content}
-          placeholder="Hỗ trợ spintax: {Xin chào|Chào bạn}"
-          onChange={(e) => edit(() => setContent(e.target.value))}
-        />
+        <Field label="Nội dung" htmlFor="composer-content">
+          <Input.TextArea
+            id="composer-content"
+            autoSize={{ minRows: 4, maxRows: 14 }}
+            value={content}
+            placeholder="{Bữa tối|Cơm tối} 30 phút cho {cả nhà|gia đình bận rộn}."
+            onChange={(e) => edit(() => setContent(e.target.value))}
+            style={{ padding: '14px 18px', fontSize: 16, lineHeight: 1.6 }}
+          />
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              marginTop: 10,
+              fontSize: 13,
+              color: p.muted,
+            }}
+          >
+            <span>
+              Spintax <code style={{ color: p.amber }}>{'{a|b}'}</code> · mỗi
+              trang một biến thể
+            </span>
+            <button
+              type="button"
+              onClick={() => setSeed((n) => n + 1)}
+              style={{
+                minHeight: 36,
+                padding: '0 16px',
+                borderRadius: 999,
+                border: `1px solid ${p.lineStrong}`,
+                background: 'transparent',
+                color: p.text,
+                fontFamily: 'inherit',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Xem biến thể khác
+            </button>
+          </div>
+        </Field>
 
         {kind === 'link' && (
-          <>
-            <Label>
-              <label htmlFor="composer-link">Link</label>
-            </Label>
+          <Field label="Link" htmlFor="composer-link">
             <Input
               id="composer-link"
+              size="large"
               value={linkUrl}
               placeholder="https://"
               onChange={(e) => edit(() => setLinkUrl(e.target.value))}
             />
-          </>
+          </Field>
         )}
 
         {hasMedia && (
-          <>
-            <Label>
-              {kind === 'photos' ? `Ảnh (tối đa ${MAX_PHOTOS})` : 'Tệp'}
-            </Label>
+          <Field
+            label={kind === 'photos' ? `Ảnh (tối đa ${MAX_PHOTOS})` : 'Media'}
+          >
             <MediaPicker
               multiple={kind === 'photos'}
               accept={kind === 'photos' ? 'image/*' : 'video/*'}
+              hint={
+                kind === 'reel'
+                  ? 'Video dọc 9:16, 3 giây đến 15 phút'
+                  : kind === 'video'
+                    ? 'Một tệp video'
+                    : 'Nhiều ảnh, đăng thành một album'
+              }
               items={media}
               onPick={pick}
               onRemove={(uid) =>
                 edit(() => setMedia((cur) => cur.filter((m) => m.uid !== uid)))
               }
             />
-          </>
+          </Field>
         )}
 
-        <Label>
-          <label htmlFor="composer-comment">Comment đầu bài</label>
-        </Label>
-        <Input.TextArea
-          id="composer-comment"
-          rows={2}
-          value={firstComment}
-          onChange={(e) => edit(() => setFirstComment(e.target.value))}
-        />
-
-        <Label>Trang đăng</Label>
-        {activePages.length === 0 ? (
-          <div style={{ color: p.muted }}>
-            Chưa có trang nào đang hoạt động.
-          </div>
-        ) : (
-          <Checkbox.Group
-            value={pageIds}
-            onChange={(v) => edit(() => setPageIds(v as string[]))}
-            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-            options={activePages.map((x) => ({ label: x.name, value: x.id }))}
+        <Field label="Comment đầu bài" htmlFor="composer-comment">
+          <Input
+            id="composer-comment"
+            size="large"
+            value={firstComment}
+            placeholder="Không bắt buộc, cũng hỗ trợ spintax"
+            onChange={(e) => edit(() => setFirstComment(e.target.value))}
           />
-        )}
+        </Field>
 
-        <Label>Lịch đăng</Label>
-        <Radio.Group
-          optionType="button"
-          value={scheduleMode}
-          onChange={(e) =>
-            edit(() => setScheduleMode(e.target.value as ScheduleMode))
-          }
-          options={[
-            { label: 'Đăng ngay', value: 'now' },
-            { label: 'Hẹn giờ', value: 'at' },
-            { label: 'Theo khung giờ', value: 'slots' },
-          ]}
-        />
-        {scheduleMode === 'at' && (
-          <div style={{ marginTop: 12 }}>
-            <DatePicker
-              showTime={{ format: 'HH:mm' }}
-              format="DD/MM/YYYY HH:mm"
-              value={at ? isoToPicker(at) : null}
-              onChange={(v) => edit(() => setAt(v ? pickerToIso(v) : null))}
-            />
-          </div>
-        )}
+        <Field label="Đăng lên trang">
+          {activePages.length === 0 ? (
+            <div style={{ color: p.muted }}>
+              Chưa có trang nào đang hoạt động.
+            </div>
+          ) : (
+            <ChoiceGroup label="Đăng lên trang">
+              {activePages.map((pg) => {
+                const on = pageIds.includes(pg.id)
+                return (
+                  <Choice
+                    key={pg.id}
+                    type="checkbox"
+                    name="pages"
+                    checked={on}
+                    onChange={() =>
+                      edit(() =>
+                        setPageIds((cur) =>
+                          on ? cur.filter((x) => x !== pg.id) : [...cur, pg.id],
+                        ),
+                      )
+                    }
+                    style={{
+                      ...chip(on),
+                      minHeight: 46,
+                      padding: '0 16px 0 6px',
+                      background: on ? p.chip : 'transparent',
+                      color: p.text,
+                    }}
+                  >
+                    <PageAvatar
+                      name={pg.name}
+                      pictureUrl={pg.pictureUrl}
+                      size={34}
+                      round
+                    />
+                    {pg.name}
+                  </Choice>
+                )
+              })}
+            </ChoiceGroup>
+          )}
+        </Field>
 
-        {validationError && (
-          <div style={{ marginTop: 20, color: p.rose, fontSize: 13 }}>
-            {validationError}
-          </div>
-        )}
-        <div style={{ marginTop: 20 }}>
-          <Button
-            type="primary"
-            shape="round"
-            disabled={!draft || uploading}
-            loading={busy === 'preview'}
-            onClick={preview}
+        <Field label="Lịch">
+          <Segmented
+            label="Lịch"
+            value={scheduleMode}
+            onChange={(v) => edit(() => setScheduleMode(v))}
+            options={[
+              { label: 'Đăng ngay', value: 'now' },
+              { label: 'Giờ cụ thể', value: 'at' },
+              { label: 'Theo khung giờ trang', value: 'slots' },
+            ]}
+          />
+          {scheduleMode === 'at' && (
+            <div style={{ marginTop: 12 }}>
+              <DatePicker
+                size="large"
+                showTime={{ format: 'HH:mm' }}
+                format="DD/MM/YYYY HH:mm"
+                value={at ? isoToPicker(at) : null}
+                onChange={(v) => edit(() => setAt(v ? pickerToIso(v) : null))}
+              />
+            </div>
+          )}
+          <p
+            style={{
+              margin: '10px 0 0',
+              fontSize: 13,
+              color: p.muted,
+              lineHeight: 1.5,
+            }}
           >
-            Xem trước lịch
-          </Button>
-        </div>
+            {SCHEDULE_HINT[scheduleMode]}
+          </p>
+        </Field>
       </section>
 
-      <aside aria-label="Xem trước" style={panel}>
-        <SpintaxPreview content={content} />
-        <Label>Lịch dự kiến</Label>
-        {error && (
-          <Alert
-            style={{ marginBottom: 12 }}
-            type="error"
-            showIcon
-            message={error}
-          />
-        )}
-        {targets ? (
-          <>
+      <aside
+        aria-label="Xem trước"
+        style={{
+          flex: '2 1 340px',
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 20,
+        }}
+      >
+        <SpintaxPreview
+          content={content}
+          seed={seed}
+          pageName={selectedPages[0]?.name}
+        />
+
+        <section aria-label="Lịch dự kiến" style={panelStyle(p, '24px 26px')}>
+          <h2
+            style={{
+              margin: '0 0 8px',
+              fontSize: 20,
+              fontWeight: 700,
+              letterSpacing: '-0.02em',
+            }}
+          >
+            Lịch dự kiến
+          </h2>
+          {error && (
+            <Alert
+              style={{ margin: '8px 0 12px' }}
+              type="error"
+              showIcon
+              message={error}
+            />
+          )}
+          {targets ? (
             <SchedulePreviewTable targets={targets} pages={pages} />
-            <div style={{ marginTop: 16 }}>
-              <Button
-                type="primary"
-                shape="round"
-                loading={busy === 'confirm'}
-                disabled={busy === 'preview'}
-                onClick={confirm}
-              >
-                Xác nhận
-              </Button>
+          ) : (
+            <p style={{ margin: '8px 0 0', color: p.muted, fontSize: 14 }}>
+              Bấm "Xem trước lịch" để xem giờ đăng và nội dung từng trang.
+            </p>
+          )}
+          {validationError && !targets && (
+            <div style={{ marginTop: 14, color: p.rose, fontSize: 13 }}>
+              {validationError}
             </div>
-          </>
-        ) : (
-          <div style={{ color: p.muted }}>
-            Bấm "Xem trước lịch" để xem giờ đăng và nội dung từng trang.
-          </div>
-        )}
+          )}
+          {targets ? (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={confirm}
+              style={bigButton(busy !== null)}
+            >
+              {busy === 'confirm'
+                ? 'Đang tạo...'
+                : `Xác nhận ${targets.length} bài`}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!draft || uploading || busy !== null}
+              onClick={preview}
+              style={bigButton(!draft || uploading || busy !== null)}
+            >
+              {busy === 'preview' ? 'Đang tính lịch...' : 'Xem trước lịch'}
+            </button>
+          )}
+          <p
+            style={{
+              margin: '10px 0 0',
+              fontSize: 12,
+              color: p.dim,
+              textAlign: 'center',
+            }}
+          >
+            Các trang cách nhau ngẫu nhiên vài phút
+          </p>
+        </section>
       </aside>
     </div>
   )
+
+  function bigButton(disabled: boolean) {
+    return {
+      marginTop: 16,
+      width: '100%',
+      minHeight: 54,
+      borderRadius: 999,
+      border: 0,
+      background: p.accent,
+      color: p.onAccent,
+      fontFamily: 'inherit',
+      fontSize: 16,
+      fontWeight: 800,
+      cursor: disabled ? 'not-allowed' : 'pointer',
+      opacity: disabled ? 0.5 : 1,
+    }
+  }
 }

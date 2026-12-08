@@ -1,28 +1,75 @@
-import { ReloadOutlined } from '@ant-design/icons'
 import { renderSpintax } from '@tap/shared'
-import { Button } from 'antd'
-import { useMemo, useState } from 'react'
-import { PALETTE } from '../../../app/theme'
-import { useThemeMode } from '../../../app/theme-mode'
+import { useMemo } from 'react'
+import { panelStyle, usePalette } from '../../../shared/ui/atoms/design'
 
-export function SpintaxPreview({ content }: { content: string }) {
-  const { mode } = useThemeMode()
-  const p = PALETTE[mode]
-  const [seed, setSeed] = useState(0)
+export function SpintaxPreview({
+  content,
+  seed,
+  pageName,
+}: {
+  content: string
+  seed: number
+  pageName?: string
+}) {
+  const p = usePalette()
   // seed chỉ để buộc render lại một biến thể ngẫu nhiên mới.
   // biome-ignore lint/correctness/useExhaustiveDependencies: seed là trigger chủ đích
   const sample = useMemo(() => renderSpintax(content), [content, seed])
+  const text = sample || 'Nội dung sẽ hiện ở đây'
   return (
-    <div>
+    <section
+      aria-label="Biến thể mẫu"
+      style={{
+        ...panelStyle(p, 24),
+        display: 'flex',
+        gap: 18,
+        flexWrap: 'wrap',
+      }}
+    >
       <div
+        aria-hidden="true"
         style={{
+          width: 150,
+          height: 266,
+          flex: 'none',
+          borderRadius: 8,
+          background: p.chip,
+          boxSizing: 'border-box',
+          padding: 14,
           display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: 12,
+          flexDirection: 'column',
+          justifyContent: 'flex-end',
+          gap: 6,
+          overflow: 'hidden',
         }}
       >
-        <span
+        <div style={{ fontSize: 11, fontWeight: 700 }}>
+          {pageName ?? 'Tên trang'}
+        </div>
+        <div
+          style={{
+            fontSize: 11,
+            lineHeight: 1.45,
+            color: p.text2,
+            display: '-webkit-box',
+            WebkitLineClamp: 6,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          {text}
+        </div>
+      </div>
+      <div
+        style={{
+          flex: '1 1 140px',
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        <div
           style={{
             fontSize: 12,
             fontWeight: 700,
@@ -31,29 +78,24 @@ export function SpintaxPreview({ content }: { content: string }) {
             color: p.dim,
           }}
         >
-          Biến thể mẫu
-        </span>
-        <Button
-          shape="round"
-          size="small"
-          icon={<ReloadOutlined />}
-          onClick={() => setSeed((s) => s + 1)}
+          Xem trước
+        </div>
+        <div
+          style={{
+            fontSize: 18,
+            fontWeight: 700,
+            lineHeight: 1.35,
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+            color: sample ? p.text : p.dim,
+          }}
         >
-          Xem biến thể
-        </Button>
+          {text}
+        </div>
+        <div style={{ fontSize: 13, color: p.muted }}>
+          Một biến thể ngẫu nhiên · mỗi trang được bốc một biến thể khác nhau.
+        </div>
       </div>
-      <div
-        style={{
-          whiteSpace: 'pre-wrap',
-          padding: 16,
-          borderRadius: 8,
-          background: p.chip,
-          minHeight: 56,
-          color: sample ? p.text : p.dim,
-        }}
-      >
-        {sample || 'Nội dung sẽ hiện ở đây'}
-      </div>
-    </div>
+    </section>
   )
 }

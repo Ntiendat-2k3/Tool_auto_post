@@ -15,10 +15,12 @@ export function TargetStatusBadge({
     <span
       style={{
         display: 'inline-block',
-        padding: '2px 10px',
+        flex: 'none',
+        padding: '6px 12px',
         borderRadius: 999,
         fontSize: 12,
-        fontWeight: 600,
+        fontWeight: 700,
+        whiteSpace: 'nowrap',
         color,
         background: alpha(color),
       }}

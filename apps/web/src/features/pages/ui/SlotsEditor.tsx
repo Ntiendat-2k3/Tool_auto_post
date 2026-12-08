@@ -1,10 +1,9 @@
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined } from '@ant-design/icons'
 import type { SlotDto } from '@tap/shared'
 import { Button, TimePicker } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
-import { PALETTE } from '../../../app/theme'
-import { useThemeMode } from '../../../app/theme-mode'
+import { usePalette } from '../../../shared/ui/atoms/design'
 
 const TIME_FORMAT = 'HH:mm'
 
@@ -30,8 +29,7 @@ export function SlotsEditor({
   onSave: (slots: SlotDto[]) => void
   saving?: boolean
 }) {
-  const { mode } = useThemeMode()
-  const p = PALETTE[mode]
+  const p = usePalette()
   const [nextKey, setNextKey] = useState(value.length)
   const [rows, setRows] = useState<Row[]>(() =>
     value.map((s, i) => ({ key: i, ...s })),
@@ -67,7 +65,10 @@ export function SlotsEditor({
     )
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <span style={{ fontSize: 13, fontWeight: 700, color: p.muted }}>
+        Khung giờ mỗi ngày
+      </span>
       {rows.length === 0 && (
         <div style={{ color: p.muted, fontSize: 13 }}>
           Chưa có khung giờ nào.
@@ -81,9 +82,10 @@ export function SlotsEditor({
             flexWrap: 'wrap',
             alignItems: 'center',
             gap: 10,
-            padding: 12,
+            padding: '10px 12px',
             borderRadius: 8,
-            background: p.chip,
+            background: p.inputBg,
+            border: `1px solid ${p.inputBorder}`,
           }}
         >
           <TimePicker
@@ -130,20 +132,44 @@ export function SlotsEditor({
           />
         </div>
       ))}
-      <div style={{ display: 'flex', gap: 10 }}>
-        <Button shape="round" icon={<PlusOutlined />} onClick={add}>
-          Thêm khung giờ
-        </Button>
-        <Button
-          type="primary"
-          shape="round"
-          disabled={invalid}
-          loading={saving}
-          onClick={save}
-        >
-          Lưu
-        </Button>
-      </div>
+      <button
+        type="button"
+        onClick={add}
+        style={{
+          minHeight: 44,
+          padding: '0 16px',
+          borderRadius: 6,
+          border: `1.5px dashed ${p.lineStrong}`,
+          background: 'transparent',
+          color: p.text,
+          fontFamily: 'inherit',
+          fontSize: 14,
+          fontWeight: 600,
+          cursor: 'pointer',
+        }}
+      >
+        + Thêm khung giờ
+      </button>
+      <button
+        type="button"
+        disabled={invalid || saving}
+        onClick={save}
+        style={{
+          marginTop: 14,
+          minHeight: 54,
+          border: 0,
+          borderRadius: 999,
+          background: p.accent,
+          color: p.onAccent,
+          fontFamily: 'inherit',
+          fontSize: 16,
+          fontWeight: 800,
+          cursor: invalid || saving ? 'not-allowed' : 'pointer',
+          opacity: invalid || saving ? 0.5 : 1,
+        }}
+      >
+        {saving ? 'Đang lưu...' : 'Lưu khung giờ'}
+      </button>
     </div>
   )
 }
