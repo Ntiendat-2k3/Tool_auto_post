@@ -1,5 +1,6 @@
 import type { PageStatus, PublishMode } from '@tap/shared'
-import { pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { pageGroups } from './page-groups'
 
 export const pages = pgTable('pages', {
   id: text('id').primaryKey(),
@@ -11,6 +12,9 @@ export const pages = pgTable('pages', {
     .$type<PublishMode>()
     .notNull()
     .default('tool'),
+  groupId: uuid('group_id').references(() => pageGroups.id, {
+    onDelete: 'set null',
+  }),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
