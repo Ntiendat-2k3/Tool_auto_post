@@ -16,3 +16,12 @@ export const poolItemDto = z.object({
   text: z.string(),
 })
 export type PoolItemDto = z.infer<typeof poolItemDto>
+
+/** Một dòng gán kho: chủ sở hữu (trang/nhóm) dùng kho nào cho loại nào. */
+export const poolAssignmentDto = z.object({
+  ownerType: z.enum(['page', 'group']),
+  ownerId: z.string(),
+  kind: z.enum(POOL_KINDS),
+  poolId: z.string(),
+})
+export type PoolAssignmentDto = z.infer<typeof poolAssignmentDto>

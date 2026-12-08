@@ -13,6 +13,7 @@ export function PoolList({
   onRename,
   onDelete,
   busy = false,
+  deletingId = null,
 }: {
   pools: PoolDto[]
   kindLabel: string
@@ -22,6 +23,8 @@ export function PoolList({
   onRename: (id: string, name: string) => Promise<unknown>
   onDelete: (id: string) => void
   busy?: boolean
+  /** Kho đang xoá: nút Xoá bị khoá. */
+  deletingId?: string | null
 }) {
   const p = usePalette()
   const [newName, setNewName] = useState('')
@@ -156,8 +159,16 @@ export function PoolList({
               okButtonProps={{ danger: true }}
               onConfirm={() => onDelete(pool.id)}
             >
-              <button type="button" style={linkBtn(p.rose)}>
-                Xoá
+              <button
+                type="button"
+                disabled={deletingId === pool.id}
+                style={{
+                  ...linkBtn(p.rose),
+                  opacity: deletingId === pool.id ? 0.5 : 1,
+                  cursor: deletingId === pool.id ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {deletingId === pool.id ? 'Đang xoá...' : 'Xoá'}
               </button>
             </Popconfirm>
           </div>

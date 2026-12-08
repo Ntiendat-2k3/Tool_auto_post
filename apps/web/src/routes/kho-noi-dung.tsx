@@ -6,6 +6,7 @@ import { useGroups } from '../features/pages/groups.api'
 import { usePages } from '../features/pages/use-pages'
 import {
   POOL_KIND_LABEL,
+  usePoolAssignments,
   usePoolItems,
   usePoolMutations,
   usePools,
@@ -39,6 +40,7 @@ function PoolsPage() {
   const pages = usePages()
   const groups = useGroups()
   const m = usePoolMutations()
+  const assignments = usePoolAssignments()
   const [kind, setKind] = useState<PoolKind>('caption')
   const [picked, setPicked] = useState<Partial<Record<PoolKind, string>>>({})
 
@@ -48,13 +50,20 @@ function PoolsPage() {
   const items = usePoolItems(selected?.id ?? null)
   const select = (id: string) => setPicked((cur) => ({ ...cur, [kind]: id }))
 
-  const actionError =
-    m.create.error ??
-    m.rename.error ??
-    m.remove.error ??
-    m.addItems.error ??
-    m.removeItem.error ??
-    m.assign.error
+  // Chỉ báo lỗi của thao tác gần nhất: bắt đầu thao tác mới thì xoá trạng thái
+  // của các thao tác khác đã xong (không đụng thao tác đang chạy).
+  const mutations = [
+    m.create,
+    m.rename,
+    m.remove,
+    m.addItems,
+    m.removeItem,
+    m.assign,
+  ]
+  const fresh = () => {
+    for (const x of mutations) if (!x.isPending) x.reset()
+  }
+  const actionError = mutations.find((x) => x.error)?.error ?? null
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
@@ -117,12 +126,20 @@ function PoolsPage() {
             selectedId={selected?.id ?? null}
             onSelect={select}
             busy={m.create.isPending || m.rename.isPending}
+            deletingId={m.remove.isPending ? m.remove.variables : null}
             onCreate={async (name) => {
+              fresh()
               const pool = await m.create.mutateAsync({ kind, name })
               select(pool.id)
             }}
-            onRename={(id, name) => m.rename.mutateAsync({ id, name })}
-            onDelete={(id) => m.remove.mutate(id)}
+            onRename={(id, name) => {
+              fresh()
+              return m.rename.mutateAsync({ id, name })
+            }}
+            onDelete={(id) => {
+              fresh()
+              m.remove.mutate(id)
+            }}
           />
         </section>
 
@@ -149,12 +166,14 @@ function PoolsPage() {
                       ? m.removeItem.variables.itemId
                       : null
                   }
-                  onAdd={(texts) =>
-                    m.addItems.mutateAsync({ id: selected.id, texts })
-                  }
-                  onRemove={(itemId) =>
+                  onAdd={(texts) => {
+                    fresh()
+                    return m.addItems.mutateAsync({ id: selected.id, texts })
+                  }}
+                  onRemove={(itemId) => {
+                    fresh()
                     m.removeItem.mutate({ id: selected.id, itemId })
-                  }
+                  }}
                 />
               ) : (
                 <div style={{ color: p.muted }}>Đang tải...</div>
@@ -185,13 +204,20 @@ function PoolsPage() {
           <PoolAssign
             key={kind}
             kind={kind}
-            kindLabel={POOL_KIND_LABEL[kind]}
-            pools={ofKind}
+            allPools={all}
+            assignments={assignments.data ?? null}
+            assignmentsError={
+              assignments.isError
+                ? `Không tải được kho đang gán: ${assignments.error.message}`
+                : null
+            }
             pages={pages.data ?? []}
             groups={groups.data ?? []}
-            defaultPoolId={selected?.id ?? null}
             saving={m.assign.isPending}
-            onAssign={(input) => m.assign.mutateAsync(input)}
+            onAssign={(input) => {
+              fresh()
+              return m.assign.mutateAsync(input)
+            }}
           />
         </aside>
       </div>

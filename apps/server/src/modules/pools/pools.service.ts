@@ -35,6 +35,7 @@ export function createPoolsService(deps: {
 
   return {
     list: () => repo.list(),
+    listAssignments: () => repo.listAssignments(),
 
     async create(kind: PoolKind, name: string): Promise<PoolDto> {
       if (!POOL_KINDS.includes(kind))

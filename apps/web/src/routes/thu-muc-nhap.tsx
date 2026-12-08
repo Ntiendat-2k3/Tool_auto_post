@@ -12,7 +12,12 @@ function InboxPage() {
   const p = usePalette()
   const inbox = useInbox()
   const { sync, open, changeDir } = useInboxActions()
-  const actionError = open.error ?? sync.error ?? changeDir.error
+  // Chỉ báo kết quả của thao tác gần nhất.
+  const mutations = [open, sync, changeDir]
+  const fresh = () => {
+    for (const x of mutations) if (!x.isPending) x.reset()
+  }
+  const actionError = mutations.find((x) => x.error)?.error ?? null
   const pending = inbox.data?.folders.reduce((n, f) => n + f.pendingFiles, 0)
 
   return (
@@ -31,6 +36,14 @@ function InboxPage() {
       />
       {actionError && (
         <Alert type="error" showIcon message={actionError.message} />
+      )}
+      {changeDir.isSuccess && (
+        <Alert
+          type="success"
+          showIcon
+          message={`Đã đổi thư mục nhập sang ${changeDir.data.inboxDir} và tạo các thư mục con.`}
+          description="Bộ theo dõi file chuyển sang thư mục mới trong vòng 5 phút; file thả vào trước đó sẽ được nhập ở lần quét kế tiếp."
+        />
       )}
       {inbox.isError ? (
         <Alert
@@ -53,9 +66,18 @@ function InboxPage() {
           opening={open.isPending}
           syncing={sync.isPending}
           changingDir={changeDir.isPending}
-          onOpen={() => open.mutate()}
-          onSync={() => sync.mutate()}
-          onChangeDir={(dir) => changeDir.mutateAsync(dir)}
+          onOpen={() => {
+            fresh()
+            open.mutate()
+          }}
+          onSync={() => {
+            fresh()
+            sync.mutate()
+          }}
+          onChangeDir={(dir) => {
+            fresh()
+            return changeDir.mutateAsync(dir)
+          }}
         />
       ) : (
         <div style={{ color: p.muted }}>Đang tải...</div>

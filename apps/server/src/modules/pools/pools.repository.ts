@@ -1,4 +1,9 @@
-import type { PoolDto, PoolItemDto, PoolKind } from '@tap/shared'
+import type {
+  PoolAssignmentDto,
+  PoolDto,
+  PoolItemDto,
+  PoolKind,
+} from '@tap/shared'
 import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import {
@@ -27,6 +32,8 @@ export type PoolsRepository = {
     kind: PoolKind,
     poolId: string | null,
   ): Promise<void>
+  /** Mọi dòng gán kho (trang và nhóm). */
+  listAssignments(): Promise<PoolAssignmentDto[]>
   /** Các mục của kho hiệu lực (trang, rồi nhóm). Không có kho ⇒ mảng rỗng. */
   getEffectiveItems(pageId: string, kind: PoolKind): Promise<PoolItemRow[]>
   /** Kho hiệu lực của trang theo loại (trang, rồi nhóm). Không có ⇒ null. */
@@ -127,6 +134,21 @@ export function createPoolsRepository(
       await db
         .delete(poolItems)
         .where(and(eq(poolItems.poolId, poolId), eq(poolItems.id, itemId)))
+    },
+    listAssignments() {
+      return db
+        .select({
+          ownerType: poolAssignments.ownerType,
+          ownerId: poolAssignments.ownerId,
+          kind: poolAssignments.kind,
+          poolId: poolAssignments.poolId,
+        })
+        .from(poolAssignments)
+        .orderBy(
+          poolAssignments.ownerType,
+          poolAssignments.ownerId,
+          poolAssignments.kind,
+        )
     },
     async assign(ownerType, ownerId, kind, poolId) {
       if (poolId === null) {

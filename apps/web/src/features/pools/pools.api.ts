@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  type PoolAssignmentDto,
   type PoolDto,
   type PoolItemDto,
   type PoolKind,
+  poolAssignmentDto,
   poolDto,
   poolItemDto,
 } from '@tap/shared'
@@ -87,6 +89,12 @@ export function assignPool(input: PoolAssignment) {
   return http('/api/pools/assign', { method: 'PUT', json: input })
 }
 
+export function fetchPoolAssignments(): Promise<PoolAssignmentDto[]> {
+  return http('/api/pools/assignments', {
+    schema: z.array(poolAssignmentDto),
+  })
+}
+
 export function fetchPoolSummary(pageId: string): Promise<PoolSummary> {
   return http(`/api/pages/${enc(pageId)}/pool-summary`, {
     schema: poolSummarySchema,
@@ -108,15 +116,14 @@ export function usePoolItems(id: string | null) {
   })
 }
 
-export function usePoolSummary(pageId: string | null) {
+export function usePoolAssignments() {
   return useQuery({
-    queryKey: poolSummaryKey(pageId ?? ''),
-    queryFn: () => fetchPoolSummary(pageId as string),
-    enabled: pageId !== null,
+    queryKey: ['pools', 'assignments'],
+    queryFn: fetchPoolAssignments,
   })
 }
 
-// Mọi thay đổi kho đều làm đổi số mục, danh sách mục và kho hiệu lực của trang.
+// Mọi thay đổi kho đều làm đổi số mục, danh sách mục, dòng gán và kho hiệu lực của trang.
 function useInvalidatePools() {
   const qc = useQueryClient()
   return () => qc.invalidateQueries({ queryKey: ['pools'] })

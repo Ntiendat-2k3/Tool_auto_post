@@ -78,4 +78,24 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
         (await repo.getEffectiveItems('tp1', 'caption'))[0]?.usedRound,
       ).toBe(2)
     }))
+
+  it('listAssignments trả mọi dòng gán của trang và nhóm', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      const groups = createGroupsRepository(db)
+      await db.insert(pages).values({ id: 'tp2', name: 'tp2' })
+      const g = await groups.create('tạm G2')
+      const cap = await repo.create('caption', 'kho caption')
+      const link = await repo.create('link', 'kho link')
+      await repo.assign('page', 'tp2', 'caption', cap)
+      await repo.assign('group', g, 'link', link)
+
+      const mine = (await repo.listAssignments()).filter(
+        (a) => a.ownerId === 'tp2' || a.ownerId === g,
+      )
+      expect(mine).toEqual([
+        { ownerType: 'group', ownerId: g, kind: 'link', poolId: link },
+        { ownerType: 'page', ownerId: 'tp2', kind: 'caption', poolId: cap },
+      ])
+    }))
 })

@@ -40,7 +40,10 @@ export function openInbox() {
  */
 export async function changeInboxDir(inboxDir: string) {
   const { hasAppSecret, hasTelegramBot, ...current } = await fetchSettings()
-  return saveSettings({ ...current, inboxDir })
+  const saved = await saveSettings({ ...current, inboxDir })
+  // Tạo ngay các thư mục con ở thư mục mới (bộ theo dõi tự chuyển ở lần quét kế tiếp).
+  await syncInbox()
+  return saved
 }
 
 export function useInbox() {

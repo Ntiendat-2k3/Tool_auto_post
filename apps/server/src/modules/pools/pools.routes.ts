@@ -18,6 +18,8 @@ export function poolsRoutes(svc: PoolsService) {
   return (
     new Hono()
       .get('/', async (c) => c.json(await svc.list()))
+      // Khai báo trước '/:id' để 'assignments' không bị coi là id.
+      .get('/assignments', async (c) => c.json(await svc.listAssignments()))
       .post('/', async (c) => {
         const { kind, name } = parse(createBody, await readJson(c))
         return c.json(await svc.create(kind, name), 201)
