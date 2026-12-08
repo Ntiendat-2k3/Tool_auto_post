@@ -27,6 +27,7 @@ const {
   pages,
   groups,
   rules,
+  pools,
   rulesRepo,
   postsRepo,
   mediaDir,
@@ -51,6 +52,7 @@ const app = createApp({
   pages,
   groups,
   rules,
+  pools,
   media: createMediaService({
     repo: createMediaRepository(db),
     mediaDir,
@@ -59,6 +61,7 @@ const app = createApp({
     posts: postsRepo,
     pages,
     rules: rulesRepo,
+    pools,
     settings,
     enqueue,
   }),

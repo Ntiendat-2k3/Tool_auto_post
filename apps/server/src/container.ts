@@ -7,6 +7,8 @@ import { createGroupsRepository } from './modules/groups/groups.repository'
 import { createGroupsService } from './modules/groups/groups.service'
 import { createPagesRepository } from './modules/pages/pages.repository'
 import { createPagesService } from './modules/pages/pages.service'
+import { createPoolsRepository } from './modules/pools/pools.repository'
+import { createPoolsService } from './modules/pools/pools.service'
 import { createPostsRepository } from './modules/posts/posts.repository'
 import { createPublishRepository } from './modules/posts/publish.repository'
 import { createRulesRepository } from './modules/rules/rules.repository'
@@ -46,6 +48,15 @@ export function createContainer(env: Env) {
     rulesRepo,
     rules: createRulesService({
       repo: rulesRepo,
+      existingOwnerIds: async (type, ids) => {
+        if (type === 'page')
+          return (await pagesRepo.getMany(ids)).map((p) => p.id)
+        const all = await groupsRepo.list()
+        return all.map((g) => g.id).filter((i) => ids.includes(i))
+      },
+    }),
+    pools: createPoolsService({
+      repo: createPoolsRepository(db),
       existingOwnerIds: async (type, ids) => {
         if (type === 'page')
           return (await pagesRepo.getMany(ids)).map((p) => p.id)

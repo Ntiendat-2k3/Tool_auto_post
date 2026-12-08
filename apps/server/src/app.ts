@@ -10,6 +10,8 @@ import { mediaRoutes } from './modules/media/media.routes'
 import type { MediaService } from './modules/media/media.service'
 import { pagesRoutes } from './modules/pages/pages.routes'
 import type { PagesService } from './modules/pages/pages.service'
+import { poolsRoutes } from './modules/pools/pools.routes'
+import type { PoolsService } from './modules/pools/pools.service'
 import { postsRoutes } from './modules/posts/posts.routes'
 import type { PostsService } from './modules/posts/posts.service'
 import { dashboardRoutes, targetsRoutes } from './modules/posts/targets.routes'
@@ -25,6 +27,7 @@ export function createApp(deps: {
   pages: PagesService
   groups: GroupsService
   rules: RulesService
+  pools: PoolsService
   media: MediaService
   posts: PostsService
   targets: TargetsService
@@ -38,6 +41,7 @@ export function createApp(deps: {
   app.route('/api/pages', pagesRoutes(deps.pages))
   app.route('/api/groups', groupsRoutes(deps.groups))
   app.route('/api/rules', rulesRoutes(deps.rules))
+  app.route('/api/pools', poolsRoutes(deps.pools))
   app.route('/api/media', mediaRoutes(deps.media))
   app.route('/api/posts', postsRoutes(deps.posts))
   app.route('/api/targets', targetsRoutes(deps.targets))

@@ -5,6 +5,8 @@ import { createGroupsService } from './modules/groups/groups.service'
 import { createHealthService } from './modules/health/health.service'
 import { createMediaService } from './modules/media/media.service'
 import { createPagesService } from './modules/pages/pages.service'
+import type { PoolsRepository } from './modules/pools/pools.repository'
+import { createPoolsService } from './modules/pools/pools.service'
 import { createPostsService } from './modules/posts/posts.service'
 import { createTargetsService } from './modules/posts/targets.service'
 import { createRulesService } from './modules/rules/rules.service'
@@ -66,6 +68,10 @@ const app = createApp({
     repo: rulesRepoStub,
     existingOwnerIds: async () => [],
   }),
+  pools: createPoolsService({
+    repo: {} as PoolsRepository,
+    existingOwnerIds: async () => [],
+  }),
   media: createMediaService({
     repo: { insert: unused, get: async () => null },
     mediaDir: 'data/media',
@@ -74,6 +80,7 @@ const app = createApp({
     posts: { getMedia: unused, busyByPage: unused, createWithTargets: unused },
     pages: pagesService,
     rules: { getEffectiveRule: async () => null },
+    pools: { peek: async () => null, pick: async () => null },
     settings,
     enqueue: unused,
   }),

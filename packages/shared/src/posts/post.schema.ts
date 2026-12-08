@@ -20,7 +20,7 @@ export const postDraftSchema = z
   .superRefine((p, ctx) => {
     const fail = (path: string, message: string) =>
       ctx.addIssue({ code: 'custom', path: [path], message })
-    if (p.kind === 'link' && !p.linkUrl) fail('linkUrl', 'Bài link cần linkUrl')
+    // Bài text/link có thể để trống nội dung/linkUrl để lấy từ kho; service kiểm sau khi điền.
     if (
       p.kind === 'photos' &&
       (p.mediaIds.length < 1 || p.mediaIds.length > 10)
@@ -30,8 +30,6 @@ export const postDraftSchema = z
     if ((p.kind === 'video' || p.kind === 'reel') && p.mediaIds.length !== 1) {
       fail('mediaIds', 'Bài video/reel cần đúng 1 media')
     }
-    if (p.kind === 'text' && p.content.trim() === '')
-      fail('content', 'Bài văn bản cần nội dung')
   })
 export type PostDraft = z.infer<typeof postDraftSchema>
 
