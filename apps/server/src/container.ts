@@ -25,6 +25,7 @@ export function createContainer(env: Env) {
   })
   const rulesRepo = createRulesRepository(db)
   const pagesRepo = createPagesRepository(db)
+  const groupsRepo = createGroupsRepository(db)
   const pages = createPagesService({
     repo: pagesRepo,
     rules: rulesRepo,
@@ -43,9 +44,17 @@ export function createContainer(env: Env) {
     postsRepo: createPostsRepository(db),
     publishRepo: createPublishRepository(db),
     rulesRepo,
-    rules: createRulesService({ repo: rulesRepo }),
+    rules: createRulesService({
+      repo: rulesRepo,
+      existingOwnerIds: async (type, ids) => {
+        if (type === 'page')
+          return (await pagesRepo.getMany(ids)).map((p) => p.id)
+        const all = await groupsRepo.list()
+        return all.map((g) => g.id).filter((i) => ids.includes(i))
+      },
+    }),
     groups: createGroupsService({
-      repo: createGroupsRepository(db),
+      repo: groupsRepo,
       existingPageIds: async (ids) =>
         (await pagesRepo.getMany(ids)).map((p) => p.id),
     }),

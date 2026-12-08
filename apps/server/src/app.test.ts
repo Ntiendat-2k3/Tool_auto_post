@@ -62,7 +62,10 @@ const app = createApp({
     },
     existingPageIds: async () => [],
   }),
-  rules: createRulesService({ repo: rulesRepoStub }),
+  rules: createRulesService({
+    repo: rulesRepoStub,
+    existingOwnerIds: async () => [],
+  }),
   media: createMediaService({
     repo: { insert: unused, get: async () => null },
     mediaDir: 'data/media',

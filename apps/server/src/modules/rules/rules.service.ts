@@ -21,7 +21,11 @@ function validateRule(input: unknown): ScheduleRule {
   return r.data
 }
 
-export function createRulesService(deps: { repo: RulesRepository }) {
+export function createRulesService(deps: {
+  repo: RulesRepository
+  /** Trả về các id (trong danh sách) đang tồn tại, theo loại chủ sở hữu. */
+  existingOwnerIds(type: RuleOwnerType, ids: string[]): Promise<string[]>
+}) {
   const { repo } = deps
 
   return {
@@ -37,6 +41,24 @@ export function createRulesService(deps: { repo: RulesRepository }) {
       rule: unknown,
     ): Promise<{ applied: number }> {
       const valid = validateRule(rule)
+      const unknown: string[] = []
+      for (const type of ['page', 'group'] as const) {
+        const ids = [
+          ...new Set(targets.filter((t) => t.type === type).map((t) => t.id)),
+        ]
+        if (ids.length === 0) continue
+        const found = new Set(await deps.existingOwnerIds(type, ids))
+        unknown.push(
+          ...ids.filter((i) => !found.has(i)).map((i) => `${type}:${i}`),
+        )
+      }
+      if (unknown.length > 0) {
+        throw new HttpError(
+          400,
+          'not_found',
+          `Không tìm thấy: ${unknown.join(', ')}`,
+        )
+      }
       await repo.upsertMany(targets, valid)
       return { applied: targets.length }
     },

@@ -24,6 +24,7 @@ function setup() {
       setGlobal: async () => {},
       deleteGlobal: async () => {},
     },
+    existingOwnerIds: async (_t, ids) => ids.filter((i) => i !== 'zz'),
   })
   return { svc, rows }
 }
@@ -40,6 +41,20 @@ describe('rules service', () => {
       rule,
     )
     expect(rows.size).toBe(3)
+  })
+
+  it('id trang/nhóm không tồn tại thì 400 và không ghi dòng nào', async () => {
+    const { svc, rows } = setup()
+    await expect(
+      svc.applyToTargets(
+        [
+          { type: 'page', id: 'p1' },
+          { type: 'group', id: 'zz' },
+        ],
+        rule,
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'not_found' })
+    expect(rows.size).toBe(0)
   })
 
   it('quy tắc sai schema thì 400 và không ghi dòng nào', async () => {
