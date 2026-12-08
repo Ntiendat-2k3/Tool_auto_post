@@ -14,6 +14,7 @@ import {
 import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
+import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
@@ -38,6 +39,7 @@ const enqueue = (targetId: string, at: Date) =>
   enqueueTarget(boss, targetId, at)
 
 const {
+  db,
   pool,
   ping,
   settings,
@@ -79,6 +81,7 @@ const app = createApp({
       busyByPage: postsRepo.busyByPage,
     },
     mediaDir,
+    recent: createInboxRecentStore(db),
   }),
   health: createHealthService({ pingDb: ping }),
   settings,

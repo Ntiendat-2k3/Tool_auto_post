@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CreatePost, PageDto, ScheduleRule } from '@tap/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { InboxRecent, InboxRecentStore } from './inbox.repository'
 import { createInboxService } from './inbox.service'
 
 const NOW = new Date('2026-12-08T10:00:00Z')
@@ -22,8 +23,19 @@ afterEach(async () => {
 })
 
 function setup(
-  opts: { rule?: ScheduleRule | null; pool?: string | null } = {},
+  opts: {
+    rule?: ScheduleRule | null
+    pool?: string | null
+    store?: InboxRecentStore
+  } = {},
 ) {
+  const entries: InboxRecent[] = []
+  const store: InboxRecentStore = opts.store ?? {
+    add: async (e) => {
+      entries.unshift(e)
+    },
+    list: async () => entries,
+  }
   const page: PageDto = {
     id: '123',
     name: 'Trang A',
@@ -63,6 +75,7 @@ function setup(
     },
     posts: { create, busyByPage: async () => ({}) },
     mediaDir: join(tmp, 'media'),
+    recent: store,
     now: () => NOW,
     rng: () => 0,
   })
@@ -73,7 +86,7 @@ function setup(
     await writeFile(p, content)
     return p
   }
-  return { svc, rows, create, drop, inbox }
+  return { svc, rows, create, drop, inbox, store }
 }
 
 describe('inboxService.ingest', () => {
@@ -99,5 +112,23 @@ describe('inboxService.ingest', () => {
     const input = create.mock.calls[0]?.[0]
     expect(input?.content).toBe('canh chua ngay mua')
     expect(input?.targets[0]?.renderedContent).toBe('canh chua ngay mua')
+  })
+
+  it('create lỗi: file sang _loi, không trả về thư mục trang, có ghi kết quả', async () => {
+    const { svc, create, drop, inbox } = setup({ rule: RULE })
+    create.mockRejectedValueOnce(new Error('db down'))
+    await svc.ingest(await drop('a.jpg', 'x'))
+    expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
+    expect(await readdir(join(inbox, '_loi'))).toHaveLength(1)
+    expect((await svc.overview()).recent[0]?.result).toContain('db down')
+  })
+
+  it('kết quả ghi bởi một service đọc được từ service khác dùng chung kho', async () => {
+    const a = setup({ rule: RULE })
+    const b = setup({ store: a.store })
+    await a.svc.ingest(await a.drop('a.jpg', 'x'))
+    const seen = (await b.svc.overview()).recent
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.file).toContain('a.jpg')
   })
 })

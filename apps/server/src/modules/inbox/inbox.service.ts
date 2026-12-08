@@ -34,12 +34,13 @@ import {
   parseFolderName,
   sanitizeName,
 } from './folder-names'
+import type { InboxRecent, InboxRecentStore } from './inbox.repository'
 
 const TZ = 'Asia/Ho_Chi_Minh'
-const MAX_RECENT = 50
 const DUPLICATE_DIR = '_trung'
+const FAILED_DIR = '_loi'
+const SKIPPED_DIR = '_bo_qua'
 
-export type InboxRecent = { file: string; result: string; at: string }
 export type InboxOverview = {
   dir: string
   folders: {
@@ -118,19 +119,35 @@ export function createInboxService(deps: {
   openFolder?: (dir: string) => void | Promise<void>
   now?: () => Date
   rng?: () => number
+  /** Nơi lưu kết quả gần đây, dùng chung giữa worker và API. */
+  recent: InboxRecentStore
   log?: (msg: string) => void
 }) {
   const now = deps.now ?? (() => new Date())
   const rng = deps.rng ?? Math.random
   const log = deps.log ?? (() => {})
   const root = resolve(deps.mediaDir)
-  const recent: InboxRecent[] = []
-
-  function record(file: string, result: string) {
-    recent.unshift({ file, result, at: now().toISOString() })
-    recent.length = Math.min(recent.length, MAX_RECENT)
+  async function record(file: string, result: string) {
     log(`${file}: ${result}`)
+    await deps.recent
+      .add({ file, result, at: now().toISOString() })
+      .catch((e) => log(`không ghi được kết quả: ${describeError(e)}`))
     return result
+  }
+
+  /** Chuyển file ra khỏi cây thư mục trang/nhóm để lần quét sau không xử lý lại. */
+  async function park(
+    from: string,
+    inboxDir: string,
+    sub: string,
+    name: string,
+  ): Promise<string | null> {
+    try {
+      await moveFile(from, join(inboxDir, sub, `${now().getTime()}_${name}`))
+      return null
+    } catch (e) {
+      return describeError(e)
+    }
   }
 
   async function inboxRoot(): Promise<string> {
@@ -184,7 +201,10 @@ export function createInboxService(deps: {
     const parts = rel.split(sep)
     const folder = parseFolderName(parts[0] ?? '')
     if (parts.length < 2 || parts[0] === '..' || !folder)
-      return record(filePath, 'bỏ qua: không nằm trong thư mục trang/nhóm')
+      return await record(
+        filePath,
+        'bỏ qua: không nằm trong thư mục trang/nhóm',
+      )
 
     const pages = await deps.pages.list()
     let candidates: PageDto[]
@@ -198,7 +218,7 @@ export function createInboxService(deps: {
     }
     candidates = candidates.filter((p) => p.status === 'active')
     if (candidates.length === 0)
-      return record(
+      return await record(
         filePath,
         'bỏ qua: không có trang hoạt động cho thư mục này',
       )
@@ -209,27 +229,50 @@ export function createInboxService(deps: {
         ? await readMp4Info(filePath)
         : null
     const kind = classifyFile(filePath, mime, info)
-    if (!kind) return record(filePath, 'bỏ qua: định dạng không hỗ trợ')
+    if (!kind) {
+      const err = await park(
+        filePath,
+        resolve(settings.inboxDir),
+        SKIPPED_DIR,
+        basename(filePath),
+      )
+      return await record(
+        filePath,
+        `bỏ qua: định dạng không hỗ trợ${err ? ` (không chuyển được file: ${err})` : ''}`,
+      )
+    }
 
     const sha256 = await sha256Of(filePath)
     if (await deps.media.findBySha256(sha256)) {
-      await moveFile(
+      const err = await park(
         filePath,
-        join(
-          resolve(settings.inboxDir),
-          DUPLICATE_DIR,
-          `${Date.now()}_${basename(filePath)}`,
-        ),
+        resolve(settings.inboxDir),
+        DUPLICATE_DIR,
+        basename(filePath),
       )
-      return record(filePath, 'bỏ qua: trùng nội dung với file đã nhập')
+      return await record(
+        filePath,
+        `bỏ qua: trùng nội dung với file đã nhập${err ? ` (không chuyển được file: ${err})` : ''}`,
+      )
     }
 
     const size = (await stat(filePath)).size
     const check = checkMedia({ mime, size, info }, PURPOSE[kind])
-    if (!check.ok) return record(filePath, `lỗi: ${check.error}`)
+    if (!check.ok) {
+      const err = await park(
+        filePath,
+        resolve(settings.inboxDir),
+        SKIPPED_DIR,
+        basename(filePath),
+      )
+      return await record(
+        filePath,
+        `lỗi: ${check.error}${err ? ` (không chuyển được file: ${err})` : ''}`,
+      )
+    }
 
     const pageId = await pickPage(candidates, filePath)
-    if (!pageId) return record(filePath, 'bỏ qua: không chọn được trang')
+    if (!pageId) return await record(filePath, 'bỏ qua: không chọn được trang')
     const scheduledAt = await plan(pageId)
 
     const relPath = newRelPath(mime)
@@ -274,17 +317,25 @@ export function createInboxService(deps: {
         },
         draft ? { draft: true } : undefined,
       )
-      return record(
+      return await record(
         filePath,
         draft
           ? 'đã nhập: bản nháp (trang chưa có quy tắc)'
           : 'đã nhập: đã hẹn lịch',
       )
     } catch (e) {
-      // Trả file về thư mục nhập để lần quét sau thử lại.
+      // Không trả file về cây trang/nhóm (chokidar sẽ bắt lại, vòng lặp nóng): đưa vào _loi.
       await deps.media.remove(row.id).catch(() => {})
-      await moveFile(dest, filePath).catch(() => {})
-      throw e
+      const err = await park(
+        dest,
+        resolve(settings.inboxDir),
+        FAILED_DIR,
+        basename(filePath),
+      )
+      return await record(
+        filePath,
+        `lỗi: ${describeError(e)} (file chuyển sang ${FAILED_DIR})${err ? `; không chuyển được file: ${err}` : ''}`,
+      )
     }
   }
 
@@ -308,7 +359,7 @@ export function createInboxService(deps: {
       try {
         return await ingestFile(filePath)
       } catch (e) {
-        return record(filePath, `lỗi: ${describeError(e)}`)
+        return await record(filePath, `lỗi: ${describeError(e)}`)
       }
     },
 
@@ -339,7 +390,7 @@ export function createInboxService(deps: {
           pendingFiles: (await listFiles(join(dir, e.name))).length,
         })
       }
-      return { dir, folders, recent: [...recent] }
+      return { dir, folders, recent: await deps.recent.list() }
     },
 
     async open(): Promise<void> {

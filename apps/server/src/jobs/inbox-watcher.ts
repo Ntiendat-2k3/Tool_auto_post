@@ -3,6 +3,8 @@ import { type FSWatcher, watch } from 'chokidar'
 import { describeError } from '../lib/describe-error'
 import type { InboxService } from '../modules/inbox/inbox.service'
 
+const PARKED_DIR = /[/]_(trung|loi|bo_qua)([/]|$)/
+
 export const INBOX_SCAN_INTERVAL_MS = 5 * 60_000
 /** File phải không đổi trong ngần này thời gian mới được nhập (khớp awaitWriteFinish). */
 export const INBOX_STABLE_MS = 5_000
@@ -37,6 +39,8 @@ export function startInboxWatcher(deps: {
     await watcher?.close()
     watchedDir = dir
     watcher = watch(dir, {
+      // Thư mục chứa file đã chuyển đi không phải thư mục trang/nhóm.
+      ignored: (p) => PARKED_DIR.test(p),
       ignoreInitial: true,
       awaitWriteFinish: { stabilityThreshold: INBOX_STABLE_MS },
     })

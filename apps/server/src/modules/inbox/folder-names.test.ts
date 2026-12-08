@@ -12,7 +12,7 @@ describe('folder-names', () => {
   })
 
   it('bỏ các ký tự không hợp lệ trong tên', () => {
-    expect(pageFolderName('A/B:C*D?E', '9')).toBe('ABCDE_9')
+    expect(pageFolderName('A/B:C*D?EF', '9')).toBe('ABCDEF_9')
     expect(groupFolderName('Nhóm: bếp?')).toBe('group_Nhóm bếp')
   })
 

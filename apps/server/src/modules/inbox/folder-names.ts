@@ -2,7 +2,7 @@ const GROUP_PREFIX = 'group_'
 
 /** Bỏ các ký tự không dùng được trong tên thư mục Windows. */
 export function sanitizeName(name: string): string {
-  return name.replace(/[<>:"/|?*]/g, '').trim()
+  return name.replace(/[<>:"/\\|?*]/g, '').trim()
 }
 
 export function pageFolderName(name: string, id: string): string {

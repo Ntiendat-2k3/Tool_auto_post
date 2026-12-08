@@ -29,6 +29,7 @@ import {
   publish,
   scheduleOnFb,
 } from './modules/facebook/publishers'
+import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
 import { createPostsService } from './modules/posts/posts.service'
 
@@ -180,6 +181,7 @@ async function startWithBackoff(): Promise<{
             busyByPage: c.postsRepo.busyByPage,
           },
           mediaDir: c.mediaDir,
+          recent: createInboxRecentStore(c.db),
           log,
         }),
         log,

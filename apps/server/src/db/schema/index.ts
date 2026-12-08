@@ -1,5 +1,6 @@
 export * from './alerts'
 export * from './content-pools'
+export * from './inbox-recent'
 export * from './media'
 export * from './page-groups'
 export * from './page-slots'
