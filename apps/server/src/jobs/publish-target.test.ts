@@ -1,4 +1,4 @@
-import type { PostKind, TargetStatus } from '@tap/shared'
+import type { PostKind, ScheduleRule, TargetStatus } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { GraphError } from '../modules/facebook/graph-client'
 import { PublishError } from '../modules/facebook/publishers'
@@ -12,6 +12,13 @@ import { createPublishTargetHandler } from './publish-target'
 const NOW = new Date('2026-12-08T10:00:00Z')
 const min = (n: number) => new Date(NOW.getTime() + n * 60_000)
 
+const INTERVAL_6H: ScheduleRule = {
+  type: 'interval',
+  intervalMinutes: 360,
+  firstPostImmediately: false,
+  quietHours: false,
+}
+
 type Row = PublishTarget & PublishPatch
 
 function setup(
@@ -22,6 +29,9 @@ function setup(
     publish?: () => Promise<unknown>
     postComment?: () => Promise<void>
     check?: () => Promise<unknown>
+    rule?: ScheduleRule | null
+    missedPolicy?: 'shift_next_slot' | 'mark_missed'
+    busy?: Date[]
   } = {},
 ) {
   const row: Row = {
@@ -36,12 +46,14 @@ function setup(
     attempts: 0,
     renderedContent: 'xin chào',
     renderedComment: null,
+    note: null,
     ...over,
   }
   const targets: PublishRepository = {
     getTarget: async () => ({ ...row }),
     mediaOf: async () => [{ path: 'a/x.jpg', mime: 'image/jpeg' }],
     lastPublishedAt: async () => opts.last ?? null,
+    queuedScheduledTimes: async () => opts.busy ?? [],
     update: async (_id, statuses, patch, o) => {
       if (!statuses.includes(row.status)) return false
       if (o?.scheduledAtLte && row.scheduledAt > o.scheduledAtLte) return false
@@ -67,6 +79,7 @@ function setup(
   const inFlight = new Set<string>()
   const handler = createPublishTargetHandler({
     targets,
+    rules: { getEffectiveRule: async () => opts.rule ?? null },
     pages: {
       getStatus: async () => opts.pageStatus ?? 'active',
       getPageToken,
@@ -77,6 +90,7 @@ function setup(
         spacingMinMinutes: 3,
         spacingMaxMinutes: 8,
         missedGraceHours: 6,
+        missedPolicy: opts.missedPolicy ?? 'shift_next_slot',
       }),
     },
     graph,
@@ -204,6 +218,78 @@ describe('publish-target handler', () => {
     await s.handler('t1')
     expect(s.row.status).toBe('missed')
     expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('trễ 7 giờ, shift_next_slot, interval 6 giờ thì dời khung, giữ original', async () => {
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60), scheduledAt: min(-7 * 60) },
+      { rule: INTERVAL_6H },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('queued')
+    expect(s.row.scheduledAt).toEqual(NOW)
+    expect(s.row.originalScheduledAt).toEqual(min(-7 * 60))
+    expect(s.row.note).toBe('shifted:1')
+    expect(s.enqueue).toHaveBeenCalledWith('t1', NOW)
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('ba target cùng quá hạn chạy theo thứ tự cũ thì ra ba khung khác nhau', async () => {
+    const rows = [-9, -8, -7].map((h, i) => ({
+      id: `t${i}`,
+      at: min(h * 60),
+    }))
+    const times: Date[] = []
+    for (const r of rows) {
+      const others = rows.filter((o) => o.id !== r.id)
+      const busy = [...others.map((o) => o.at), ...times]
+      const s = setup(
+        { id: r.id, originalScheduledAt: r.at, scheduledAt: r.at },
+        { rule: INTERVAL_6H, busy },
+      )
+      await s.handler(r.id)
+      times.push(s.row.scheduledAt)
+      r.at = s.row.scheduledAt
+    }
+    expect(times.map((d) => d.getTime())).toEqual([
+      NOW.getTime(),
+      min(6 * 60).getTime(),
+      min(12 * 60).getTime(),
+    ])
+  })
+
+  it('khung kế tiếp rơi vào ban đêm và có quietHours thì dời sang 06:00', async () => {
+    // 10:00Z = 17:00 VN; bài khác lúc 20:00 VN + 6 giờ = 02:00 ⇒ 06:00 VN = 23:00Z
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60), scheduledAt: min(-7 * 60) },
+      { rule: { ...INTERVAL_6H, quietHours: true }, busy: [min(3 * 60)] },
+    )
+    await s.handler('t1')
+    expect(s.row.scheduledAt).toEqual(new Date('2026-12-08T23:00:00Z'))
+  })
+
+  it('mark_missed thì missed, không dời', async () => {
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60) },
+      { rule: INTERVAL_6H, missedPolicy: 'mark_missed' },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('missed')
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('đã dời 3 lần mà vẫn trễ thì missed', async () => {
+    const s = setup(
+      {
+        originalScheduledAt: min(-30 * 60),
+        scheduledAt: min(-7 * 60),
+        note: 'shifted:3',
+      },
+      { rule: INTERVAL_6H },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('missed')
+    expect(s.enqueue).not.toHaveBeenCalled()
   })
 
   it('trang disabled thì failed, không gọi graph', async () => {
@@ -341,6 +427,7 @@ describe('publish-target handler', () => {
         getTarget: async () => ({ ...orig }),
         mediaOf: async () => [],
         lastPublishedAt: async () => null,
+        queuedScheduledTimes: async () => [],
         update: async (_i, _s, patch) => {
           if (patch.status === 'published') throw new Error('db')
           return true
@@ -348,6 +435,7 @@ describe('publish-target handler', () => {
         failStuck: async () => 0,
         dueQueued: async () => [],
       },
+      rules: { getEffectiveRule: async () => null },
       pages: {
         getStatus: async () => 'active',
         getPageToken: async () => 't',
@@ -358,6 +446,7 @@ describe('publish-target handler', () => {
           spacingMinMinutes: 3,
           spacingMaxMinutes: 8,
           missedGraceHours: 6,
+          missedPolicy: 'shift_next_slot' as const,
         }),
       },
       graph: {} as never,

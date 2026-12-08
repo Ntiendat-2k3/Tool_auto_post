@@ -39,6 +39,7 @@ async function startWithBackoff(): Promise<{
       const inFlight = new Set<string>()
       const handle = createPublishTargetHandler({
         targets: c.publishRepo,
+        rules: c.rulesRepo,
         pages: c.pages,
         settings: c.settings,
         graph: c.graph,

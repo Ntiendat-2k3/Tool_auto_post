@@ -53,6 +53,7 @@ function setup(
         spacingMinMinutes: 10,
         spacingMaxMinutes: 10,
         missedGraceHours: 6,
+        missedPolicy: 'shift_next_slot' as const,
       }),
     },
     enqueue,

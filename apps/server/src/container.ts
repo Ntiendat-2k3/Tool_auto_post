@@ -8,6 +8,7 @@ import { createPagesRepository } from './modules/pages/pages.repository'
 import { createPagesService } from './modules/pages/pages.service'
 import { createPostsRepository } from './modules/posts/posts.repository'
 import { createPublishRepository } from './modules/posts/publish.repository'
+import { createRulesRepository } from './modules/rules/rules.repository'
 import { createSettingsRepository } from './modules/settings/settings.repository'
 import { createSettingsService } from './modules/settings/settings.service'
 
@@ -37,6 +38,7 @@ export function createContainer(env: Env) {
     pages,
     postsRepo: createPostsRepository(db),
     publishRepo: createPublishRepository(db),
+    rulesRepo: createRulesRepository(db),
     mediaDir: resolve(env.MEDIA_DIR),
   }
 }

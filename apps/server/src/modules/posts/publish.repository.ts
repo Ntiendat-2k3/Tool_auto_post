@@ -8,6 +8,7 @@ import {
   lt,
   lte,
   max,
+  ne,
   notInArray,
 } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
@@ -25,6 +26,7 @@ export type PublishTarget = {
   attempts: number
   renderedContent: string | null
   renderedComment: string | null
+  note: string | null
 }
 
 export type PublishPatch = Partial<{
@@ -38,6 +40,7 @@ export type PublishPatch = Partial<{
   errorCode: string | null
   errorMessage: string | null
   commentWarning: string | null
+  note: string | null
 }>
 
 /** Truy vấn dành cho worker đăng bài. */
@@ -46,6 +49,8 @@ export type PublishRepository = {
   /** Media của bài, theo `order`; path tương đối so với MEDIA_DIR. */
   mediaOf(postId: string): Promise<{ path: string; mime: string }[]>
   lastPublishedAt(pageId: string): Promise<Date | null>
+  /** scheduled_at của các target queued khác của trang (trừ `excludeId`). */
+  queuedScheduledTimes(pageId: string, excludeId: string): Promise<Date[]>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
   update(
     id: string,
@@ -88,6 +93,7 @@ export function createPublishRepository(
           attempts: postTargets.attempts,
           renderedContent: postTargets.renderedContent,
           renderedComment: postTargets.renderedComment,
+          note: postTargets.note,
         })
         .from(postTargets)
         .innerJoin(posts, eq(posts.id, postTargets.postId))
@@ -113,6 +119,19 @@ export function createPublishRepository(
           ),
         )
       return rows[0]?.at ?? null
+    },
+    async queuedScheduledTimes(pageId, excludeId) {
+      const rows = await db
+        .select({ at: postTargets.scheduledAt })
+        .from(postTargets)
+        .where(
+          and(
+            eq(postTargets.pageId, pageId),
+            eq(postTargets.status, 'queued'),
+            ne(postTargets.id, excludeId),
+          ),
+        )
+      return rows.map((r) => r.at)
     },
     async update(id, statuses, patch, opts) {
       if (!UUID.test(id)) return false

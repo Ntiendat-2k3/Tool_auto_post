@@ -9,6 +9,7 @@ export type SchedulingParams = {
   spacingMinMinutes: number
   spacingMaxMinutes: number
   missedGraceHours: number
+  missedPolicy: 'shift_next_slot' | 'mark_missed'
 }
 
 const DEFAULTS = {
@@ -41,8 +42,6 @@ export function createSettingsService(deps: {
       hasAppSecret: Boolean(kv.fbAppSecret),
       defaultPublishMode:
         kv.defaultPublishMode === 'facebook' ? 'facebook' : 'tool',
-      missedPolicy:
-        kv.missedPolicy === 'mark_missed' ? 'mark_missed' : 'shift_next_slot',
       inboxDir: kv.inboxDir ?? DEFAULTS.inboxDir,
       inboxCaptionSource:
         kv.inboxCaptionSource === 'filename' ||
@@ -63,6 +62,8 @@ export function createSettingsService(deps: {
       spacingMinMinutes: num(kv.spacingMinMinutes, DEFAULTS.spacingMinMinutes),
       spacingMaxMinutes: num(kv.spacingMaxMinutes, DEFAULTS.spacingMaxMinutes),
       missedGraceHours: num(kv.missedGraceHours, DEFAULTS.missedGraceHours),
+      missedPolicy:
+        kv.missedPolicy === 'mark_missed' ? 'mark_missed' : 'shift_next_slot',
     }
   }
 

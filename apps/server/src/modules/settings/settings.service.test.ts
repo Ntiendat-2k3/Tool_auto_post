@@ -60,6 +60,7 @@ describe('settings service', () => {
       spacingMinMinutes: 2,
       spacingMaxMinutes: 5,
       missedGraceHours: 4,
+      missedPolicy: 'shift_next_slot',
     })
   })
 

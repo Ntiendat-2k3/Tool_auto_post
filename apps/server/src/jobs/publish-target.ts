@@ -10,7 +10,9 @@ import {
   type PublishRepository,
   UNKNOWN_OUTCOME_CODE,
 } from '../modules/posts/publish.repository'
+import type { RulesRepository } from '../modules/rules/rules.repository'
 import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
+import { MAX_SHIFTS, rescheduleMissed, shiftCount } from './reschedule-missed'
 
 const SKEW_MS = 30_000
 const MIN = 60_000
@@ -20,6 +22,7 @@ type PageStatus = 'active' | 'disabled' | 'token_invalid'
 
 export type PublishTargetDeps = {
   targets: PublishRepository
+  rules: RulesRepository
   pages: {
     getStatus(id: string): Promise<PageStatus | null>
     getPageToken(id: string): Promise<string>
@@ -30,6 +33,7 @@ export type PublishTargetDeps = {
       spacingMinMinutes: number
       spacingMaxMinutes: number
       missedGraceHours: number
+      missedPolicy: 'shift_next_slot' | 'mark_missed'
     }>
   }
   graph: GraphClient
@@ -85,11 +89,26 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
 
     const params = await settings.getSchedulingParams()
 
-    // 2. Trễ quá hạn ⇒ missed.
+    // 2. Trễ quá hạn ⇒ dời sang khung kế tiếp (shift_next_slot) hoặc missed.
+    // Từ lần dời thứ hai, hạn trễ tính từ scheduled_at mới để không dời mãi.
+    const shifts = shiftCount(target.note)
+    const lateFrom =
+      shifts === 0 ? target.originalScheduledAt : target.scheduledAt
     if (
-      t0.getTime() - target.originalScheduledAt.getTime() >
+      t0.getTime() - lateFrom.getTime() >
       params.missedGraceHours * 3_600_000
     ) {
+      if (
+        params.missedPolicy === 'shift_next_slot' &&
+        shifts < MAX_SHIFTS &&
+        (await rescheduleMissed(
+          { targets, rules: deps.rules, now, enqueue },
+          target,
+        ))
+      ) {
+        log(`target ${target.id} (trang ${target.pageId}) quá hạn, dời khung`)
+        return
+      }
       await targets.update(target.id, ['queued'], { status: 'missed' })
       log(`target ${target.id} (trang ${target.pageId}) missed`)
       return
