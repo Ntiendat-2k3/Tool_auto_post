@@ -21,6 +21,8 @@ export type NewTarget = {
   scheduledAt: Date
   renderedContent: string
   renderedComment: string | null
+  /** Mặc định `queued`; thư mục nhập dùng `draft` khi trang chưa có quy tắc. */
+  status?: 'queued' | 'draft'
 }
 
 export type PostsRepository = {
@@ -65,7 +67,11 @@ export function createPostsRepository(
         .where(
           and(
             inArray(postTargets.pageId, pageIds),
-            inArray(postTargets.status, ['queued', 'publishing']),
+            inArray(postTargets.status, [
+              'queued',
+              'publishing',
+              'scheduled_on_fb',
+            ]),
           ),
         )
       for (const r of rows) {
@@ -107,7 +113,7 @@ export function createPostsRepository(
               originalScheduledAt: t.scheduledAt,
               renderedContent: t.renderedContent,
               renderedComment: t.renderedComment,
-              status: 'queued' as const,
+              status: t.status ?? ('queued' as const),
             })),
           )
           .returning({

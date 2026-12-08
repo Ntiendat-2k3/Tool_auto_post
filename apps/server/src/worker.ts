@@ -3,13 +3,49 @@ import { resolve } from 'node:path'
 import type { PgBoss } from 'pg-boss'
 import { parseEnv } from './config/env'
 import { createContainer } from './container'
+import { ALERTS_CHECK_CRON, alertsCheck } from './jobs/alerts-check'
 import { createBoss } from './jobs/boss'
+import {
+  createConfirmFbPublishedHandler,
+  MAX_CONFIRM_RECHECKS,
+} from './jobs/confirm-fb-published'
+import {
+  createDailyStats,
+  DAILY_SUMMARY_CRON,
+  dailySummary,
+} from './jobs/daily-summary'
+import { startInboxWatcher } from './jobs/inbox-watcher'
+import { MEDIA_CLEANUP_CRON, mediaCleanup } from './jobs/media-cleanup'
+import { createPostDueCommentHandler } from './jobs/post-due-comment'
 import { createPublishTargetHandler } from './jobs/publish-target'
-import { enqueueTarget, ensureQueues, PUBLISH_TARGET } from './jobs/queues'
+import { PUSH_FB_SCHEDULE_CRON, pushFbSchedule } from './jobs/push-fb-schedule'
+import {
+  ALERTS_CHECK,
+  CONFIRM_FB_PUBLISHED,
+  type ConfirmJob,
+  DAILY_SUMMARY,
+  type DueCommentJob,
+  enqueueConfirm,
+  enqueueDueComment,
+  enqueueTarget,
+  ensureQueues,
+  MEDIA_CLEANUP,
+  POST_DUE_COMMENT,
+  PUBLISH_TARGET,
+  PUSH_FB_SCHEDULE,
+} from './jobs/queues'
 import { SWEEP_INTERVAL_MS, sweep } from './jobs/sweep'
 import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
-import { postComment, publish } from './modules/facebook/publishers'
+import {
+  postComment,
+  publish,
+  scheduleOnFb,
+} from './modules/facebook/publishers'
+import { createInboxRecentStore } from './modules/inbox/inbox.repository'
+import { createInboxService } from './modules/inbox/inbox.service'
+import { createCleanupRepo, createMediaCleanup } from './modules/media/cleanup'
+import { createPostsService } from './modules/posts/posts.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
@@ -24,6 +60,7 @@ const c = createContainer(env)
 async function startWithBackoff(): Promise<{
   boss: PgBoss
   timer: NodeJS.Timeout
+  inbox: { stop(): Promise<void> }
 }> {
   let delay = 1_000
   for (;;) {
@@ -37,14 +74,22 @@ async function startWithBackoff(): Promise<{
       const enqueue = (id: string, at: Date) => enqueueTarget(started, id, at)
       const now = () => new Date()
       const inFlight = new Set<string>()
+      const confirmSent = new Map<string, number>()
       const handle = createPublishTargetHandler({
         targets: c.publishRepo,
+        rules: c.rulesRepo,
         pages: c.pages,
         settings: c.settings,
         graph: c.graph,
         publish,
+        scheduleOnFb,
+        fbJobs: {
+          dueComment: (id, at) => enqueueDueComment(started, id, at),
+          confirm: (id, at) => enqueueConfirm(started, id, at),
+        },
         postComment,
         enqueue,
+        notifyFailed: c.notifier.notifyFailed,
         now,
         rng: Math.random,
         log,
@@ -58,6 +103,14 @@ async function startWithBackoff(): Promise<{
           now,
           log,
           inFlight: () => [...inFlight],
+          notifyFailed: c.notifier.notifyFailed,
+          // Kiểm tra một lần (lượt cuối): chưa lên thì cảnh báo, không mở chuỗi kiểm tra mới.
+          fbConfirm: {
+            targets: c.publishRepo,
+            confirm: (id, at) =>
+              enqueueConfirm(started, id, at, MAX_CONFIRM_RECHECKS + 1),
+            sent: confirmSent,
+          },
         }).catch((err) =>
           console.error('[worker] sweep lỗi:', describeError(err)),
         )
@@ -76,9 +129,132 @@ async function startWithBackoff(): Promise<{
           }
         },
       )
+      const handleComment = createPostDueCommentHandler({
+        targets: c.publishRepo,
+        pages: c.pages,
+        settings: c.settings,
+        graph: c.graph,
+        postComment,
+        now,
+        log,
+      })
+      await started.work<DueCommentJob>(
+        POST_DUE_COMMENT,
+        { batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            try {
+              await handleComment(job.data.targetId)
+            } catch (err) {
+              console.error('[worker] comment lỗi:', describeError(err))
+            }
+          }
+        },
+      )
+      const handleConfirm = createConfirmFbPublishedHandler({
+        targets: c.publishRepo,
+        pages: c.pages,
+        graph: c.graph,
+        confirmAgain: (id, at, attempt) =>
+          enqueueConfirm(started, id, at, attempt),
+        raiseAlert: c.raiseAlert,
+        now,
+        log,
+      })
+      await started.work<ConfirmJob>(
+        CONFIRM_FB_PUBLISHED,
+        { batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            try {
+              await handleConfirm(job.data)
+            } catch (err) {
+              console.error('[worker] xác nhận lỗi:', describeError(err))
+            }
+          }
+        },
+      )
+      await started.schedule(PUSH_FB_SCHEDULE, PUSH_FB_SCHEDULE_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      await started.work(PUSH_FB_SCHEDULE, async () => {
+        try {
+          await pushFbSchedule({ targets: c.publishRepo, enqueue, now, log })
+        } catch (err) {
+          console.error('[worker] push-fb-schedule lỗi:', describeError(err))
+        }
+      })
+      await started.schedule(ALERTS_CHECK, ALERTS_CHECK_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      await started.work(ALERTS_CHECK, async () => {
+        try {
+          // Gửi Telegram đã nằm trong c.alerts.run (một lần cho mỗi lượt chạy).
+          await alertsCheck({ run: c.alerts.run, log })
+        } catch (err) {
+          console.error('[worker] alerts-check lỗi:', describeError(err))
+        }
+      })
+      await started.schedule(DAILY_SUMMARY, DAILY_SUMMARY_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      const stats = createDailyStats(c.db)
+      await started.work(DAILY_SUMMARY, async () => {
+        try {
+          await dailySummary({
+            stats,
+            notifyDaily: c.notifier.notifyDaily,
+            now,
+          })
+        } catch (err) {
+          console.error('[worker] daily-summary lỗi:', describeError(err))
+        }
+      })
+      await started.schedule(MEDIA_CLEANUP, MEDIA_CLEANUP_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      const cleanup = createMediaCleanup({
+        repo: createCleanupRepo(c.db),
+        mediaDir: c.mediaDir,
+        settings: c.settings,
+        log,
+      })
+      await started.work(MEDIA_CLEANUP, async () => {
+        try {
+          await mediaCleanup({ cleanup, log })
+        } catch (err) {
+          console.error('[worker] media-cleanup lỗi:', describeError(err))
+        }
+      })
+      const postsService = createPostsService({
+        posts: c.postsRepo,
+        pages: c.pages,
+        rules: c.rulesRepo,
+        pools: c.pools,
+        settings: c.settings,
+        enqueue,
+      })
+      const inbox = startInboxWatcher({
+        service: createInboxService({
+          settings: c.settings,
+          pages: c.pages,
+          groups: c.groups,
+          rules: c.rulesRepo,
+          pools: c.pools,
+          media: c.mediaRepo,
+          posts: {
+            create: postsService.create,
+            busyByPage: c.postsRepo.busyByPage,
+          },
+          mediaDir: c.mediaDir,
+          recent: createInboxRecentStore(c.db),
+          log,
+        }),
+        log,
+      })
       const timer = setInterval(() => void runSweep(), SWEEP_INTERVAL_MS)
       log('đã sẵn sàng')
-      return { boss: started, timer }
+      return { boss: started, timer, inbox }
     } catch (err) {
       console.error(
         `[worker] khởi động lỗi, thử lại sau ${delay}ms:`,
@@ -91,10 +267,13 @@ async function startWithBackoff(): Promise<{
   }
 }
 
-let current: { boss: PgBoss; timer: NodeJS.Timeout } | undefined
+let current:
+  | { boss: PgBoss; timer: NodeJS.Timeout; inbox: { stop(): Promise<void> } }
+  | undefined
 const shutdown = createShutdown({
   closeServer: async () => {
     if (current) clearInterval(current.timer)
+    await current?.inbox.stop()
   },
   stopBoss: async () => {
     await current?.boss.stop({ graceful: true, timeout: 10_000 })

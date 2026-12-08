@@ -30,6 +30,7 @@ export type Palette = {
   warnBg: string
   warnBorder: string
   warnText: string
+  badgeBg: string
 }
 
 export const PALETTE: Record<ThemeMode, Palette> = {
@@ -61,6 +62,7 @@ export const PALETTE: Record<ThemeMode, Palette> = {
     warnBg: '#221F1A',
     warnBorder: '#3A3124',
     warnText: '#B9B2A6',
+    badgeBg: '#3A2F22',
   },
   light: {
     bg: '#F3F0E9',
@@ -90,6 +92,7 @@ export const PALETTE: Record<ThemeMode, Palette> = {
     warnBg: '#F7EEDA',
     warnBorder: '#E8D5A8',
     warnText: '#6B5A3A',
+    badgeBg: '#F1E2BE',
   },
 }
 

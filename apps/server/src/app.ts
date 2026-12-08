@@ -2,26 +2,45 @@ import { Hono } from 'hono'
 import { hostGuard } from './lib/host-guard'
 import { errorHandler } from './lib/http-error'
 import { serveWeb } from './lib/serve-web'
+import { alertsRoutes } from './modules/alerts/alerts.routes'
+import type { AlertsService } from './modules/alerts/alerts.service'
+import { groupsRoutes } from './modules/groups/groups.routes'
+import type { GroupsService } from './modules/groups/groups.service'
 import { healthRoutes } from './modules/health/health.routes'
 import type { HealthService } from './modules/health/health.service'
+import { inboxRoutes } from './modules/inbox/inbox.routes'
+import type { InboxService } from './modules/inbox/inbox.service'
+import type { MediaCleanup } from './modules/media/cleanup'
 import { mediaRoutes } from './modules/media/media.routes'
 import type { MediaService } from './modules/media/media.service'
 import { pagesRoutes } from './modules/pages/pages.routes'
 import type { PagesService } from './modules/pages/pages.service'
+import { poolsRoutes } from './modules/pools/pools.routes'
+import type { PoolsService } from './modules/pools/pools.service'
 import { postsRoutes } from './modules/posts/posts.routes'
 import type { PostsService } from './modules/posts/posts.service'
 import { dashboardRoutes, targetsRoutes } from './modules/posts/targets.routes'
 import type { TargetsService } from './modules/posts/targets.service'
+import { rulesRoutes } from './modules/rules/rules.routes'
+import type { RulesService } from './modules/rules/rules.service'
 import { settingsRoutes } from './modules/settings/settings.routes'
 import type { SettingsService } from './modules/settings/settings.service'
+import { telegramRoutes } from './modules/telegram/telegram.routes'
 
 export function createApp(deps: {
   health: HealthService
   settings: SettingsService
   pages: PagesService
+  groups: GroupsService
+  rules: RulesService
+  pools: PoolsService
   media: MediaService
+  mediaCleanup: MediaCleanup
   posts: PostsService
+  inbox: InboxService
   targets: TargetsService
+  alerts: AlertsService
+  telegram: Parameters<typeof telegramRoutes>[0]
   allowedHosts: string[]
   webDistDir?: string
 }) {
@@ -29,10 +48,16 @@ export function createApp(deps: {
   app.use('*', hostGuard({ allowedHosts: deps.allowedHosts }))
   app.route('/api/health', healthRoutes(deps.health))
   app.route('/api/settings', settingsRoutes(deps.settings))
-  app.route('/api/pages', pagesRoutes(deps.pages))
-  app.route('/api/media', mediaRoutes(deps.media))
+  app.route('/api/pages', pagesRoutes(deps.pages, deps.pools))
+  app.route('/api/groups', groupsRoutes(deps.groups))
+  app.route('/api/rules', rulesRoutes(deps.rules))
+  app.route('/api/pools', poolsRoutes(deps.pools))
+  app.route('/api/inbox', inboxRoutes(deps.inbox))
+  app.route('/api/media', mediaRoutes(deps.media, deps.mediaCleanup))
   app.route('/api/posts', postsRoutes(deps.posts))
   app.route('/api/targets', targetsRoutes(deps.targets))
+  app.route('/api/alerts', alertsRoutes(deps.alerts))
+  app.route('/api/telegram', telegramRoutes(deps.telegram))
   app.route('/api/dashboard', dashboardRoutes(deps.targets))
   if (deps.webDistDir) serveWeb(app, deps.webDistDir)
   app.notFound((c) =>

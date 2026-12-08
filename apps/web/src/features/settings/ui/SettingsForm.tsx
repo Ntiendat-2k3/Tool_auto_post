@@ -1,15 +1,13 @@
-import { Alert, Button, Form, Input, InputNumber } from 'antd'
+import { Alert, Button, Form, Input } from 'antd'
 import { useEffect } from 'react'
 import { useSaveSettings, useSettings } from '../use-settings'
 
 type Values = {
   fbAppId: string
   fbAppSecret: string
-  spacingMinMinutes: number
-  spacingMaxMinutes: number
-  missedGraceHours: number
 }
 
+/** Meta App (App ID, App Secret). Lưu theo kiểu vá: các cài đặt khác giữ nguyên. */
 export function SettingsForm() {
   const query = useSettings()
   const save = useSaveSettings()
@@ -20,9 +18,6 @@ export function SettingsForm() {
       form.setFieldsValue({
         fbAppId: query.data.fbAppId,
         fbAppSecret: '',
-        spacingMinMinutes: query.data.spacingMinMinutes,
-        spacingMaxMinutes: query.data.spacingMaxMinutes,
-        missedGraceHours: query.data.missedGraceHours,
       })
     }
   }, [query.data, form])
@@ -36,7 +31,13 @@ export function SettingsForm() {
       form={form}
       layout="vertical"
       disabled={query.isPending}
-      onFinish={(v) => save.mutate(v)}
+      onFinish={(v) =>
+        save.mutate({
+          fbAppId: v.fbAppId,
+          // Bỏ trống ⇒ không gửi, máy chủ giữ App Secret cũ.
+          ...(v.fbAppSecret ? { fbAppSecret: v.fbAppSecret } : {}),
+        })
+      }
     >
       <Form.Item
         name="fbAppId"
@@ -50,38 +51,6 @@ export function SettingsForm() {
           autoComplete="new-password"
           placeholder={query.data?.hasAppSecret ? 'Đã lưu' : ''}
         />
-      </Form.Item>
-      <Form.Item
-        name="spacingMinMinutes"
-        label="Giãn cách tối thiểu (phút)"
-        rules={[{ required: true, message: 'Nhập số phút' }]}
-      >
-        <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-      </Form.Item>
-      <Form.Item
-        name="spacingMaxMinutes"
-        label="Giãn cách tối đa (phút)"
-        dependencies={['spacingMinMinutes']}
-        rules={[
-          { required: true, message: 'Nhập số phút' },
-          ({ getFieldValue }) => ({
-            validator: (_, v: number | null) =>
-              v == null || v >= getFieldValue('spacingMinMinutes')
-                ? Promise.resolve()
-                : Promise.reject(
-                    new Error('Tối đa phải lớn hơn hoặc bằng tối thiểu'),
-                  ),
-          }),
-        ]}
-      >
-        <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-      </Form.Item>
-      <Form.Item
-        name="missedGraceHours"
-        label="Số giờ chờ trước khi coi là lỡ lịch"
-        rules={[{ required: true, message: 'Nhập số giờ' }]}
-      >
-        <InputNumber min={1} precision={0} style={{ width: '100%' }} />
       </Form.Item>
       {save.isError && (
         <Alert

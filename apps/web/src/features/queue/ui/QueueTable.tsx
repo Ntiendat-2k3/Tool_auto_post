@@ -7,9 +7,12 @@ import { KIND_LABEL } from '../../../shared/lib/labels'
 import { formatVn, TZ } from '../../../shared/lib/time'
 import { panelStyle, usePalette } from '../../../shared/ui/atoms/design'
 import { TargetStatusBadge } from '../../../shared/ui/molecules/TargetStatusBadge'
+import { useGroups } from '../../pages/groups.api'
 import { usePages } from '../../pages/use-pages'
+import type { TargetFilter } from '../queue.api'
 import {
   allowedActions,
+  FB_UNSUPPORTED_NOTE,
   STATUS_LABEL,
   type TargetAction,
 } from '../target-actions'
@@ -19,6 +22,7 @@ import { RescheduleModal } from './RescheduleModal'
 
 // Trạng thái luôn có nút lọc; các trạng thái còn lại chỉ hiện khi có bài.
 const MAIN_FILTERS: TargetStatus[] = [
+  'draft',
   'queued',
   'scheduled_on_fb',
   'published',
@@ -51,16 +55,25 @@ type Dialog =
   | { kind: 'reschedule'; target: TargetDto }
   | { kind: 'retryAt'; target: TargetDto }
 
-export function QueueTable() {
+/** Bộ lọc do trang Hàng đợi giữ (để Xuất CSV dùng cùng bộ lọc). */
+export function QueueTable({
+  filter,
+  onFilterChange,
+}: {
+  filter: TargetFilter
+  onFilterChange: (f: TargetFilter) => void
+}) {
   const p = usePalette()
   const [search, setSearch] = useState('')
-  const [pageId, setPageId] = useState<string | undefined>()
-  const [status, setStatus] = useState<TargetStatus | undefined>()
+  const { pageId, groupId, status } = filter
+  const setStatus = (s: TargetStatus | undefined) =>
+    onFilterChange({ ...filter, status: s })
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const pages = usePages()
-  // Đếm theo danh sách đã tải (lọc trang), lọc trạng thái ở client.
-  const query = useTargets({ pageId })
-  const { cancel, retry, update } = useTargetMutations()
+  const groups = useGroups()
+  // Đếm theo danh sách đã tải (lọc trang/nhóm), lọc trạng thái ở client.
+  const query = useTargets({ pageId, groupId })
+  const { cancel, retry, update, schedule } = useTargetMutations()
 
   const all = query.data ?? []
   const counts = new Map<TargetStatus, number>()
@@ -96,6 +109,17 @@ export function QueueTable() {
       cancelButtonProps: { shape: 'round' },
       onOk: go,
     })
+  }
+
+  const scheduleDraft = async (t: TargetDto) => {
+    try {
+      const out = await schedule.mutateAsync(t.id)
+      message.success(
+        `Đã xếp lịch lúc ${formatVn(out.scheduledAt, 'HH:mm DD/MM')}`,
+      )
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Có lỗi xảy ra')
+    }
   }
 
   const act = (t: TargetDto, a: TargetAction) => {
@@ -223,10 +247,23 @@ export function QueueTable() {
             size="large"
             style={{ width: 200 }}
             value={pageId}
-            onChange={(v) => setPageId(v)}
+            onChange={(v) => onFilterChange({ ...filter, pageId: v })}
             options={(pages.data ?? []).map((x) => ({
               value: x.id,
               label: x.name,
+            }))}
+          />
+          <Select
+            allowClear
+            placeholder="Mọi nhóm"
+            aria-label="Lọc theo nhóm"
+            size="large"
+            style={{ width: 180 }}
+            value={groupId}
+            onChange={(v) => onFilterChange({ ...filter, groupId: v })}
+            options={(groups.data ?? []).map((g) => ({
+              value: g.id,
+              label: g.name,
             }))}
           />
         </div>
@@ -329,6 +366,11 @@ export function QueueTable() {
                       {t.errorMessage}
                     </div>
                   )}
+                  {t.note?.includes(FB_UNSUPPORTED_NOTE) && (
+                    <div style={{ fontSize: 13, color: p.lilac, marginTop: 6 }}>
+                      Loại bài này Facebook không cho hẹn, tool sẽ tự đăng
+                    </div>
+                  )}
                   {t.commentWarning && (
                     <div style={{ fontSize: 13, color: p.amber, marginTop: 6 }}>
                       {t.commentWarning}
@@ -377,6 +419,16 @@ export function QueueTable() {
                       </button>
                     )
                   })}
+                  {t.status === 'draft' && (
+                    <button
+                      type="button"
+                      disabled={schedule.isPending}
+                      onClick={() => void scheduleDraft(t)}
+                      style={actionBtn(p.accentText)}
+                    >
+                      Xếp lịch
+                    </button>
+                  )}
                   {actions.includes('retry') && (
                     <button
                       type="button"

@@ -1,7 +1,7 @@
 import type { GraphClient } from '../graph-client'
 
 export type Call = {
-  method: 'get' | 'post' | 'postRaw'
+  method: 'get' | 'post' | 'postRaw' | 'delete'
   path: string
   body?: unknown
   token?: string
@@ -26,6 +26,8 @@ export function fakeGraph(
       run({ method: 'post', path, body, token, opts }),
     postRaw: (url: string, body: unknown, headers: unknown, opts?: unknown) =>
       run({ method: 'postRaw', path: url, body: headers, opts, blob: body }),
+    delete: (path: string, token: string) =>
+      run({ method: 'delete', path, token }),
   } as unknown as GraphClient
   return { graph, calls }
 }

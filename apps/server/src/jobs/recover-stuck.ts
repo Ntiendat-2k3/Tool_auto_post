@@ -10,7 +10,7 @@ export function recoverStuckTargets(deps: {
   now: () => Date
   /** Target đang được handler trong tiến trình này xử lý: không được coi là kẹt. */
   inFlight?: () => readonly string[]
-}): Promise<number> {
+}): Promise<{ id: string; pageId: string }[]> {
   const before = new Date(deps.now().getTime() - STUCK_MS)
   return deps.targets.failStuck(
     before,

@@ -1,3 +1,4 @@
+import { useQueries } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Alert, message } from 'antd'
 import {
@@ -7,6 +8,7 @@ import {
 } from '../features/composer/composer.api'
 import { ComposerForm } from '../features/composer/ui/ComposerForm'
 import { usePages } from '../features/pages/use-pages'
+import { fetchPoolSummary, poolSummaryKey } from '../features/pools/pools.api'
 import { Accent, PageHeader } from '../shared/ui/atoms/design'
 
 export const Route = createFileRoute('/soan-bai')({
@@ -16,6 +18,17 @@ export const Route = createFileRoute('/soan-bai')({
 function ComposePage() {
   const pages = usePages()
   const navigate = useNavigate()
+  // Kho hiệu lực của từng trang đang hoạt động, cho ghi chú "Để trống sẽ bốc từ kho".
+  const active = (pages.data ?? []).filter((x) => x.status === 'active')
+  const summaries = useQueries({
+    queries: active.map((x) => ({
+      queryKey: poolSummaryKey(x.id),
+      queryFn: () => fetchPoolSummary(x.id),
+    })),
+  })
+  const poolSummaries = Object.fromEntries(
+    active.map((x, i) => [x.id, summaries[i]?.data]),
+  )
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
@@ -33,6 +46,7 @@ function ComposePage() {
       )}
       <ComposerForm
         pages={pages.data ?? []}
+        poolSummaries={poolSummaries}
         onUpload={uploadMedia}
         onPreview={previewPost}
         onConfirm={async (body) => {

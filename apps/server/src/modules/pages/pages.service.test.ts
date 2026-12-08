@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import type { ScheduleRule } from '@tap/shared'
 import { describe, expect, it } from 'vitest'
 import { createCipher } from '../../lib/crypto'
 import { GraphError } from '../facebook/graph-error'
@@ -8,14 +9,16 @@ import { createPagesService } from './pages.service'
 type Call = { path: string; params: Record<string, string>; token: string }
 
 function setup(
-  opts: { creds?: boolean; responses?: Record<string, unknown[]> } = {},
+  opts: {
+    creds?: boolean
+    responses?: Record<string, unknown[]>
+    defaultMode?: 'tool' | 'facebook'
+  } = {},
 ) {
   const rows = new Map<string, PageRow>()
   const calls: Call[] = []
-  const slots = new Map<
-    string,
-    { id: string; timeOfDay: string; weekdays: number[] }[]
-  >()
+  const pageRules = new Map<string, ScheduleRule>()
+  const modeChanges: { pageId: string; from: string; to: string }[] = []
   const queues = { ...(opts.responses ?? {}) }
   const cipher = createCipher(randomBytes(32).toString('base64'))
   const repo = {
@@ -34,31 +37,40 @@ function setup(
         name: string
         pictureUrl: string | null
         accessToken: string
+        publishMode: PageRow['publishMode']
       }[],
     ) {
       for (const r of list)
         rows.set(r.id, {
           ...r,
           status: rows.get(r.id)?.status === 'disabled' ? 'disabled' : 'active',
-          publishMode: 'tool',
+          groupId: null,
         })
+    },
+    async setPublishMode(id: string, mode: PageRow['publishMode']) {
+      const r = rows.get(id)
+      if (r) rows.set(id, { ...r, publishMode: mode })
     },
     async setStatus(id: string, status: PageRow['status']) {
       const r = rows.get(id)
       if (r) rows.set(id, { ...r, status })
     },
   }
-  const slotsRepo = {
-    async list(pageId: string) {
-      return slots.get(pageId) ?? []
+  const rules = {
+    async getOwnerRule(_t: 'page' | 'group', id: string) {
+      return pageRules.get(id) ?? null
     },
-    async replace(
-      pageId: string,
-      list: { timeOfDay: string; weekdays: number[] }[],
+    async listPageRules() {
+      return Object.fromEntries(pageRules)
+    },
+    async upsertMany(
+      targets: { type: 'page' | 'group'; id: string }[],
+      rule: ScheduleRule,
     ) {
-      const out = list.map((s, i) => ({ id: `s${i}`, ...s }))
-      slots.set(pageId, out)
-      return out
+      for (const t of targets) pageRules.set(t.id, rule)
+    },
+    async deleteOwner(_t: 'page' | 'group', id: string) {
+      pageRules.delete(id)
     },
   }
   const graph = {
@@ -78,12 +90,24 @@ function setup(
     },
   } as never
   const settings = {
+    async get() {
+      return { defaultPublishMode: opts.defaultMode ?? 'tool' } as never
+    },
     async getAppCredentials() {
       return opts.creds === false ? null : { appId: 'app', appSecret: 'sec' }
     },
   }
-  const svc = createPagesService({ repo, slotsRepo, graph, cipher, settings })
-  return { svc, rows, calls, slots }
+  const svc = createPagesService({
+    repo,
+    rules,
+    graph,
+    cipher,
+    settings,
+    onPublishModeChange: async (c) => {
+      modeChanges.push(c)
+    },
+  })
+  return { svc, rows, calls, pageRules, modeChanges }
 }
 
 const acct = (id: string) => ({
@@ -119,6 +143,8 @@ describe('pages service', () => {
         pictureUrl: 'http://img/p1',
         status: 'active',
         publishMode: 'tool',
+        groupId: null,
+        rule: null,
       },
     ])
     expect([...rows.keys()]).toEqual(['p1'])
@@ -356,12 +382,18 @@ describe('pages service', () => {
     })
 
     it('thay thế khung giờ, loại trùng weekdays', async () => {
-      const { svc } = await withPage()
+      const { svc, pageRules } = await withPage()
       const out = await svc.replaceSlots('p1', [
         { timeOfDay: '09:30', weekdays: [3, 1, 1] },
       ])
       expect(out).toMatchObject([{ timeOfDay: '09:30', weekdays: [1, 3] }])
       expect(await svc.getSlots('p1')).toHaveLength(1)
+      // Lưu thành quy tắc fixed_slots riêng của trang.
+      expect(pageRules.get('p1')).toMatchObject({
+        type: 'fixed_slots',
+        slots: [{ timeOfDay: '09:30', weekdays: [1, 3] }],
+      })
+      expect((await svc.list())[0]?.rule?.type).toBe('fixed_slots')
     })
 
     it('trang không tồn tại thì 404', async () => {
@@ -369,6 +401,36 @@ describe('pages service', () => {
       await expect(
         svc.replaceSlots('zz', [{ timeOfDay: '09:30', weekdays: [1] }]),
       ).rejects.toMatchObject({ status: 404 })
+    })
+  })
+
+  describe('publishMode', () => {
+    it('trang mới nhập lấy chế độ mặc định chung', async () => {
+      const { svc } = setup({
+        defaultMode: 'facebook',
+        responses: {
+          '/oauth/access_token': [exchange],
+          '/me/accounts': [{ data: [acct('p1')] }],
+        },
+      })
+      const out = await svc.importPages('U', ['p1'])
+      expect(out[0]?.publishMode).toBe('facebook')
+    })
+
+    it('setPublishMode lưu chế độ và gọi hook khi có đổi', async () => {
+      const { svc, modeChanges } = setup({
+        responses: {
+          '/oauth/access_token': [exchange],
+          '/me/accounts': [{ data: [acct('p1')] }],
+        },
+      })
+      await svc.importPages('U', ['p1'])
+      const out = await svc.setPublishMode('p1', 'facebook')
+      expect(out.page.publishMode).toBe('facebook')
+      expect(out.failed).toEqual([])
+      expect(modeChanges).toEqual([
+        { pageId: 'p1', from: 'tool', to: 'facebook' },
+      ])
     })
   })
 

@@ -5,22 +5,26 @@ import { createApp } from './app'
 import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
-import { enqueueTarget, ensureQueues } from './jobs/queues'
+import {
+  enqueueConfirm,
+  enqueueDueComment,
+  enqueueTarget,
+  ensureQueues,
+} from './jobs/queues'
 import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
-import { createMediaRepository } from './modules/media/media.repository'
+import { createInboxRecentStore } from './modules/inbox/inbox.repository'
+import { createInboxService } from './modules/inbox/inbox.service'
+import { createCleanupRepo, createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
-import { createTargetsRepository } from './modules/posts/targets.repository'
 import { createTargetsService } from './modules/posts/targets.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
 const env = parseEnv(process.env)
 
-const { db, pool, ping, settings, pages, postsRepo, mediaDir } =
-  createContainer(env)
 const allowedHosts = [
   `127.0.0.1:${env.PORT}`,
   `localhost:${env.PORT}`,
@@ -35,20 +39,80 @@ await ensureQueues(boss)
 const enqueue = (targetId: string, at: Date) =>
   enqueueTarget(boss, targetId, at)
 
+const {
+  db,
+  pool,
+  ping,
+  settings,
+  pages,
+  groups,
+  rules,
+  pools,
+  alerts,
+  makeTelegramClient,
+  rulesRepo,
+  postsRepo,
+  targetsRepo,
+  fbSync,
+  mediaRepo,
+  mediaDir,
+} = createContainer(env, {
+  enqueue,
+  dueComment: (id, at) => enqueueDueComment(boss, id, at),
+  confirm: (id, at) => enqueueConfirm(boss, id, at),
+})
+
+const postsService = createPostsService({
+  posts: postsRepo,
+  pages,
+  rules: rulesRepo,
+  pools,
+  settings,
+  enqueue,
+})
+
 const app = createApp({
+  inbox: createInboxService({
+    settings,
+    pages,
+    groups,
+    rules: rulesRepo,
+    pools,
+    media: mediaRepo,
+    posts: {
+      create: postsService.create,
+      busyByPage: postsRepo.busyByPage,
+    },
+    mediaDir,
+    recent: createInboxRecentStore(db),
+  }),
+  alerts,
+  telegram: { settings, client: makeTelegramClient },
   health: createHealthService({ pingDb: ping }),
   settings,
   pages,
+  groups,
+  rules,
+  pools,
   media: createMediaService({
-    repo: createMediaRepository(db),
+    repo: mediaRepo,
     mediaDir,
   }),
-  posts: createPostsService({ posts: postsRepo, pages, settings, enqueue }),
+  mediaCleanup: createMediaCleanup({
+    repo: createCleanupRepo(db),
+    mediaDir,
+    settings,
+    log: (m) => console.log(`[media] ${m}`),
+  }),
+  posts: postsService,
   targets: createTargetsService({
-    targets: createTargetsRepository(db),
+    targets: targetsRepo,
     posts: postsRepo,
     pages,
     enqueue,
+    rules: rulesRepo,
+    busyByPage: postsRepo.busyByPage,
+    fbSync,
   }),
   allowedHosts,
   webDistDir: resolve(import.meta.dirname, '../../web/dist'),

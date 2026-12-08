@@ -10,6 +10,7 @@ export type PageRow = {
   accessToken: string | null
   status: PageStatus
   publishMode: PublishMode
+  groupId: string | null
 }
 
 export type PageUpsert = {
@@ -17,6 +18,8 @@ export type PageUpsert = {
   name: string
   pictureUrl: string | null
   accessToken: string
+  /** Chỉ áp cho trang mới; trang đã có giữ nguyên chế độ. */
+  publishMode: PublishMode
 }
 
 export type PagesRepository = {
@@ -25,6 +28,7 @@ export type PagesRepository = {
   getMany(ids: string[]): Promise<PageRow[]>
   upsertMany(rows: PageUpsert[]): Promise<void>
   setStatus(id: string, status: PageStatus): Promise<void>
+  setPublishMode(id: string, mode: PublishMode): Promise<void>
 }
 
 const columns = {
@@ -34,6 +38,7 @@ const columns = {
   accessToken: pages.accessToken,
   status: pages.status,
   publishMode: pages.publishMode,
+  groupId: pages.groupId,
 }
 
 export function createPagesRepository(
@@ -71,6 +76,12 @@ export function createPagesRepository(
             })
         }
       })
+    },
+    async setPublishMode(id, mode) {
+      await db
+        .update(pages)
+        .set({ publishMode: mode, updatedAt: new Date() })
+        .where(eq(pages.id, id))
     },
     async setStatus(id, status) {
       await db

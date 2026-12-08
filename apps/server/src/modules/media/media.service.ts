@@ -222,6 +222,8 @@ export function createMediaService(deps: {
     async openFile(id: string) {
       const row = await deps.repo.get(id)
       if (!row) throw new HttpError(404, 'not_found', 'Không tìm thấy media')
+      if (!row.path)
+        throw new HttpError(404, 'not_found', 'File media đã được dọn')
       const abs = resolve(root, row.path)
       let size: number
       try {

@@ -21,6 +21,8 @@ export type TargetRow = {
   errorMessage: string | null
   commentWarning: string | null
   publishedAt: Date | null
+  /** Ghi chú hệ thống, vd `fb_schedule_unsupported`. */
+  note: string | null
 }
 
 export type TargetPatch = Partial<{
@@ -32,10 +34,21 @@ export type TargetPatch = Partial<{
   renderedComment: string | null
   errorCode: string | null
   errorMessage: string | null
+  fbPostId: string | null
+  permalink: string | null
+  fbScheduledAt: Date | null
+  commentDueAt: Date | null
+  note: string | null
 }>
 
 export type TargetsRepository = {
-  list(filter: { pageId?: string; status?: TargetStatus }): Promise<TargetRow[]>
+  list(filter: {
+    pageId?: string
+    status?: TargetStatus
+    groupId?: string
+    /** Mặc định 500 (danh sách); xuất CSV truyền mức trần lớn hơn. */
+    limit?: number
+  }): Promise<TargetRow[]>
   get(id: string): Promise<TargetRow | null>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
   updateIf(
@@ -68,6 +81,7 @@ const columns = {
   errorMessage: postTargets.errorMessage,
   commentWarning: postTargets.commentWarning,
   publishedAt: postTargets.publishedAt,
+  note: postTargets.note,
 }
 
 export function createTargetsRepository(
@@ -81,15 +95,16 @@ export function createTargetsRepository(
       .innerJoin(posts, eq(posts.id, postTargets.postId))
 
   return {
-    list({ pageId, status }) {
+    list({ pageId, status, groupId, limit = 500 }) {
       const conds = [
         pageId ? eq(postTargets.pageId, pageId) : undefined,
         status ? eq(postTargets.status, status) : undefined,
+        groupId ? eq(pages.groupId, groupId) : undefined,
       ]
       return base()
         .where(and(...conds))
         .orderBy(desc(postTargets.scheduledAt))
-        .limit(500)
+        .limit(limit)
     },
     async get(id) {
       if (!UUID.test(id)) return null
@@ -111,7 +126,8 @@ export function createTargetsRepository(
       return base()
         .where(
           and(
-            eq(postTargets.status, 'queued'),
+            // Cả bài Tool sẽ đăng lẫn bài đã hẹn trên Facebook.
+            inArray(postTargets.status, ['queued', 'scheduled_on_fb']),
             gte(postTargets.scheduledAt, from),
             lte(postTargets.scheduledAt, to),
           ),

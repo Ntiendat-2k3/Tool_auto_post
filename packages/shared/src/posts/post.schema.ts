@@ -20,7 +20,7 @@ export const postDraftSchema = z
   .superRefine((p, ctx) => {
     const fail = (path: string, message: string) =>
       ctx.addIssue({ code: 'custom', path: [path], message })
-    if (p.kind === 'link' && !p.linkUrl) fail('linkUrl', 'Bài link cần linkUrl')
+    // Bài text/link có thể để trống nội dung/linkUrl để lấy từ kho; service kiểm sau khi điền.
     if (
       p.kind === 'photos' &&
       (p.mediaIds.length < 1 || p.mediaIds.length > 10)
@@ -30,8 +30,6 @@ export const postDraftSchema = z
     if ((p.kind === 'video' || p.kind === 'reel') && p.mediaIds.length !== 1) {
       fail('mediaIds', 'Bài video/reel cần đúng 1 media')
     }
-    if (p.kind === 'text' && p.content.trim() === '')
-      fail('content', 'Bài văn bản cần nội dung')
   })
 export type PostDraft = z.infer<typeof postDraftSchema>
 
@@ -40,6 +38,10 @@ export const plannedTargetSchema = z.object({
   scheduledAt: z.iso.datetime(),
   renderedContent: z.string().max(MAX_CONTENT_LENGTH),
   renderedComment: z.string().nullable(),
+  /** Id các mục kho đã dùng điền target này; create tăng used_round cho chúng. */
+  poolItemIds: z.array(z.string()).optional(),
+  /** Link lấy từ kho (bài link không nhập linkUrl); cùng giá trị ở mọi target. */
+  linkUrl: z.string().optional(),
 })
 export type PlannedTarget = z.infer<typeof plannedTargetSchema>
 
@@ -67,6 +69,8 @@ export const targetDto = z.object({
   errorMessage: z.string().nullable(),
   commentWarning: z.string().nullable(),
   publishedAt: z.iso.datetime().nullable(),
+  /** Ghi chú hệ thống, vd `fb_schedule_unsupported` (Facebook không cho hẹn loại bài này). */
+  note: z.string().nullable(),
 })
 export type TargetDto = z.infer<typeof targetDto>
 

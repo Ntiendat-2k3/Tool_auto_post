@@ -7,6 +7,17 @@ import type { PublishInput, PublishOpts, PublishResult } from './types'
 
 export { postComment } from './post-comment'
 export { PublishError } from './publish-error'
+export {
+  deleteScheduled,
+  FB_COMMENT_DELAY_MS,
+  FB_CONFIRM_DELAY_MS,
+  FB_SCHEDULE_MAX_DAYS,
+  FB_SCHEDULE_MIN_LEAD_MS,
+  ScheduleWindowError,
+  scheduleOnFb,
+  UnsupportedScheduleError,
+  updateScheduled,
+} from './schedule-on-fb'
 export type { PublishInput, PublishOpts, PublishResult } from './types'
 
 export function publish(

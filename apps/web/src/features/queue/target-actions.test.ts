@@ -7,9 +7,10 @@ describe('allowedActions', () => {
     expect(allowedActions('failed')).toEqual(['edit', 'retry', 'cancel'])
     expect(allowedActions('missed')).toEqual(['edit', 'retry', 'cancel'])
     expect(allowedActions('published')).toEqual(['open'])
-    expect(allowedActions('draft')).toEqual(['edit', 'reschedule', 'cancel'])
+    expect(allowedActions('draft')).toEqual(['edit', 'cancel'])
     expect(allowedActions('scheduled_on_fb')).toEqual([
       'edit',
+      'reschedule',
       'cancel',
       'open',
     ])

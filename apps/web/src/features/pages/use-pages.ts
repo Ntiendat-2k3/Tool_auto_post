@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { SlotDto } from '@tap/shared'
+import type { PublishMode } from '@tap/shared'
+import { fetchTargets } from '../queue/queue.api'
 import {
   checkPage,
   fetchCandidates,
   fetchPages,
-  fetchSlots,
   importPages,
-  saveSlots,
   setPageStatus,
+  setPublishMode,
 } from './pages.api'
 
 export function usePages() {
@@ -44,17 +44,39 @@ export function useCheckPage() {
   })
 }
 
-export function useSlots(pageId: string) {
-  return useQuery({
-    queryKey: ['pages', pageId, 'slots'],
-    queryFn: () => fetchSlots(pageId),
+/** Đổi chế độ đăng cho nhiều trang, gom các bài xoá lỗi trên Facebook. */
+export function useSetPublishMode() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (v: { ids: string[]; mode: PublishMode }) => {
+      const failed: { id: string; error: string }[] = []
+      for (const id of v.ids) {
+        failed.push(...(await setPublishMode(id, v.mode)).failed)
+      }
+      return { failed }
+    },
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['pages'] }),
+        qc.invalidateQueries({ queryKey: ['targets'] }),
+      ]),
   })
 }
 
-export function useSaveSlots(pageId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (slots: SlotDto[]) => saveSlots(pageId, slots),
-    onSuccess: (data) => qc.setQueryData(['pages', pageId, 'slots'], data),
+/** Số bài đang chờ đăng (queued + đã hẹn trên Facebook) theo trang. */
+export function usePendingCounts() {
+  return useQuery({
+    queryKey: ['targets', 'pending-counts'],
+    queryFn: async () => {
+      const lists = await Promise.all([
+        fetchTargets({ status: 'queued' }),
+        fetchTargets({ status: 'scheduled_on_fb' }),
+      ])
+      const counts: Record<string, number> = {}
+      for (const t of lists.flat()) {
+        counts[t.pageId] = (counts[t.pageId] ?? 0) + 1
+      }
+      return counts
+    },
   })
 }

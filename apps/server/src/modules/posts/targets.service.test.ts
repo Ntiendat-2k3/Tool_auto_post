@@ -24,6 +24,7 @@ function row(id: string, status: TargetStatus, over: Partial<TargetRow> = {}) {
     errorCode: status === 'failed' ? 'x' : null,
     errorMessage: status === 'failed' ? 'lỗi' : null,
     commentWarning: null,
+    note: null,
     publishedAt: null,
     ...over,
   } satisfies TargetRow
@@ -57,10 +58,21 @@ function setup(rows: TargetRow[], invalid: PageDto[] = []) {
           pictureUrl: null,
           status: 'active',
           publishMode: 'tool',
+          groupId: null,
+          rule: null,
         },
       ],
     },
     enqueue,
+    rules: {
+      getEffectiveRule: async () => ({
+        type: 'interval',
+        intervalMinutes: 60,
+        firstPostImmediately: false,
+        quietHours: false,
+      }),
+    },
+    busyByPage: async () => ({ p1: [new Date('2026-12-08T11:00:00Z')] }),
     now: () => NOW,
     rng: () => 0.99,
   })
@@ -132,6 +144,21 @@ describe('targets.update', () => {
   })
 })
 
+describe('targets.schedule', () => {
+  it('xếp lịch bài nháp theo quy tắc: sau bài queued cuối 1 giờ, queued, enqueue', async () => {
+    const { svc, store, enqueue } = setup([row('d', 'draft')])
+    const out = await svc.schedule('d')
+    const at = new Date('2026-12-08T12:00:00Z')
+    expect(out.status).toBe('queued')
+    expect(store.get('d')).toMatchObject({
+      status: 'queued',
+      scheduledAt: at,
+      originalScheduledAt: at,
+    })
+    expect(enqueue).toHaveBeenCalledWith('d', at)
+  })
+})
+
 describe('targets.retry / cancel', () => {
   it('retry target failed: queued, attempts 0, errorMessage null, enqueue', async () => {
     const { svc, store, enqueue } = setup([row('a', 'failed')])
@@ -160,6 +187,12 @@ describe('targets.retry / cancel', () => {
     await svc.cancel('b')
     expect(store.get('b')?.status).toBe('cancelled')
   })
+
+  it('huỷ bài nháp thì cancelled', async () => {
+    const { svc, store } = setup([row('d', 'draft')])
+    await svc.cancel('d')
+    expect(store.get('d')?.status).toBe('cancelled')
+  })
 })
 
 describe('targets khác', () => {
@@ -179,6 +212,8 @@ describe('targets khác', () => {
       pictureUrl: null,
       status: 'token_invalid',
       publishMode: 'tool',
+      groupId: null,
+      rule: null,
     }
     const { svc } = setup([], [bad])
     const d = await svc.dashboard()

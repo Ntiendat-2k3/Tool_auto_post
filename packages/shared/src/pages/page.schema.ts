@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { scheduleRuleSchema } from '../rules/schedule-rule.schema'
 
 export const PAGE_STATUSES = ['active', 'token_invalid', 'disabled'] as const
 export type PageStatus = (typeof PAGE_STATUSES)[number]
@@ -12,6 +13,9 @@ export const pageDto = z.object({
   pictureUrl: z.string().nullable(),
   status: z.enum(PAGE_STATUSES),
   publishMode: z.enum(PUBLISH_MODES),
+  groupId: z.string().nullable(),
+  /** Quy tắc hẹn lịch riêng của trang (null = lấy theo nhóm/mặc định). */
+  rule: scheduleRuleSchema.nullable(),
 })
 export type PageDto = z.infer<typeof pageDto>
 

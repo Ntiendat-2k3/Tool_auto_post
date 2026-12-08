@@ -3,9 +3,10 @@ import {
   MAX_CONTENT_LENGTH,
   type PageDto,
   type PlannedTarget,
+  type PoolKind,
   type PostDraft,
   renderSpintax,
-  type SlotDto,
+  type ScheduleRule,
 } from '@tap/shared'
 import { describeError } from '../../lib/describe-error'
 import { HttpError } from '../../lib/http-error'
@@ -19,16 +20,22 @@ const bad = (message: string) => new HttpError(400, 'invalid_input', message)
 
 export function createPostsService(deps: {
   posts: PostsRepository
-  pages: {
-    list(): Promise<PageDto[]>
-    getSlots(id: string): Promise<SlotDto[]>
+  pages: { list(): Promise<PageDto[]> }
+  rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
+  /** peekMany: xem mục sẽ bốc cho các trang (không ghi DB); consume: tăng used_round. */
+  pools: {
+    peekMany(
+      pageIds: string[],
+      kind: PoolKind,
+    ): Promise<Record<string, { id: string; text: string } | null>>
+    consume(itemIds: string[]): Promise<void>
   }
   settings: Pick<SettingsService, 'getSchedulingParams'>
   enqueue: (targetId: string, at: Date) => Promise<void>
   now?: () => Date
   rng?: () => number
 }) {
-  const { posts, pages, settings, enqueue } = deps
+  const { posts, pages, rules, pools, settings, enqueue } = deps
   const now = deps.now ?? (() => new Date())
   const rng = deps.rng ?? Math.random
 
@@ -71,19 +78,43 @@ export function createPostsService(deps: {
     }
   }
 
+  /** Bài text/link phải có nội dung/link sau khi đã điền từ kho. */
+  function requireFilled(
+    kind: PostDraft['kind'],
+    content: string,
+    link: string,
+  ) {
+    if (kind === 'text' && content.trim() === '')
+      throw bad('Bài văn bản cần nội dung (hoặc gán kho caption cho trang)')
+    if (kind === 'link' && link.trim() === '')
+      throw bad('Bài link cần linkUrl (hoặc gán kho link cho trang)')
+  }
+
   return {
     async preview(draft: PostDraft): Promise<PlannedTarget[]> {
       const all = await requireActivePages(draft.pageIds)
       const params = await settings.getSchedulingParams()
-      const slotsByPage: Record<string, SlotDto[]> = {}
+      // Chế độ 'slots' của web = theo quy tắc hiệu lực của từng trang.
+      const rulesByPage: Record<string, ScheduleRule> = {}
       if (draft.schedule.mode === 'slots') {
-        for (const id of draft.pageIds)
-          slotsByPage[id] = await pages.getSlots(id)
+        for (const id of draft.pageIds) {
+          const rule = await rules.getEffectiveRule(id)
+          if (rule) rulesByPage[id] = rule
+        }
+      }
+      const busyByPage = await posts.busyByPage(draft.pageIds)
+      // Mốc 'bài trước' = target queued/publishing/scheduled_on_fb muộn nhất của trang.
+      const lastByPage: Record<string, Date | null> = {}
+      for (const id of draft.pageIds) {
+        const times = busyByPage[id] ?? []
+        lastByPage[id] = times.length
+          ? new Date(Math.max(...times.map((t) => t.getTime())))
+          : null
       }
       let planned: ReturnType<typeof planSchedule>
       try {
         planned = planSchedule({
-          mode: draft.schedule.mode,
+          mode: draft.schedule.mode === 'slots' ? 'rule' : draft.schedule.mode,
           pageIds: draft.pageIds,
           at:
             draft.schedule.mode === 'at'
@@ -94,12 +125,20 @@ export function createPostsService(deps: {
             minMinutes: params.spacingMinMinutes,
             maxMinutes: params.spacingMaxMinutes,
           },
-          slotsByPage,
-          busyByPage: await posts.busyByPage(draft.pageIds),
+          slotsByPage: {},
+          rulesByPage,
+          lastByPage,
+          busyByPage,
           rng,
         })
       } catch (e) {
         if (e instanceof ScheduleError) {
+          if (e.code === 'no_rule') {
+            const name = all.get(e.pageId ?? '')?.name ?? e.pageId
+            throw bad(
+              `Trang "${name}" chưa có quy tắc hẹn lịch (của trang, nhóm hoặc mặc định chung)`,
+            )
+          }
           if (e.code === 'no_slots') {
             const name = all.get(e.pageId ?? '')?.name ?? e.pageId
             throw bad(
@@ -114,24 +153,65 @@ export function createPostsService(deps: {
         }
         throw e
       }
-      return planned.map((p) => {
-        const renderedContent = renderSpintax(draft.content, rng)
+      // Preview chỉ xem mục kho sẽ bốc (mô phỏng xoay vòng trong bộ nhớ, không ghi DB);
+      // create dùng đúng chữ đã xem và tăng used_round theo poolItemIds.
+      const pageIds = planned.map((p) => p.pageId)
+      const captions =
+        draft.content.trim() === ''
+          ? await pools.peekMany(pageIds, 'caption')
+          : {}
+      const comments = draft.firstComment
+        ? {}
+        : await pools.peekMany(pageIds, 'comment')
+      let link = draft.linkUrl ?? ''
+      let linkItemId: string | null = null
+      if (draft.kind === 'link' && !link) {
+        // Trang đầu tiên (theo pageIds) có kho link hiệu lực.
+        const links = await pools.peekMany(draft.pageIds, 'link')
+        const first = draft.pageIds.map((id) => links[id]).find((x) => x)
+        if (first) {
+          link = first.text
+          linkItemId = first.id
+        }
+      }
+      const out: PlannedTarget[] = []
+      for (const [idx, p] of planned.entries()) {
+        const cap = captions[p.pageId]
+        const com = comments[p.pageId]
+        const renderedContent = cap
+          ? cap.text
+          : renderSpintax(draft.content, rng)
+        requireFilled(draft.kind, renderedContent, link)
         checkLength(renderedContent, all.get(p.pageId)?.name)
-        const renderedComment = draft.firstComment
-          ? renderSpintax(draft.firstComment, rng)
-          : null
+        const renderedComment = com
+          ? com.text
+          : draft.firstComment
+            ? renderSpintax(draft.firstComment, rng)
+            : null
         if (renderedComment) checkLength(renderedComment)
-        return {
+        const poolItemIds = [
+          cap?.id,
+          com?.id,
+          idx === 0 ? linkItemId : null,
+        ].filter((x): x is string => !!x)
+        out.push({
           pageId: p.pageId,
           scheduledAt: p.scheduledAt.toISOString(),
           renderedContent,
           renderedComment,
-        }
-      })
+          ...(poolItemIds.length > 0 ? { poolItemIds } : {}),
+          ...(draft.kind === 'link' && link && !draft.linkUrl
+            ? { linkUrl: link }
+            : {}),
+        })
+      }
+      return out
     },
 
+    /** `opts.draft`: lưu target ở trạng thái `draft`, không enqueue (thư mục nhập, trang chưa có quy tắc). */
     async create(
       input: CreatePost,
+      opts: { draft?: boolean } = {},
     ): Promise<{ postId: string; targetIds: string[] }> {
       const all = await requireActivePages(input.pageIds)
       const wanted = new Set(input.pageIds)
@@ -148,7 +228,12 @@ export function createPostsService(deps: {
       await checkMedia(input)
 
       const current = now()
-      const targets = input.targets.map((t) => {
+      // Dùng đúng chữ client gửi (đã xem ở preview); chỉ kiểm tra, không bốc lại.
+      const linkUrl = input.linkUrl || input.targets[0]?.linkUrl || ''
+      for (const t of input.targets)
+        requireFilled(input.kind, t.renderedContent, linkUrl)
+      const filled = input.targets
+      const targets = filled.map((t) => {
         checkLength(t.renderedContent, all.get(t.pageId)?.name)
         if (t.renderedComment) checkLength(t.renderedComment)
         let at = new Date(t.scheduledAt)
@@ -160,6 +245,7 @@ export function createPostsService(deps: {
           scheduledAt: at,
           renderedContent: t.renderedContent,
           renderedComment: t.renderedComment,
+          ...(opts.draft ? { status: 'draft' as const } : {}),
         }
       })
 
@@ -167,17 +253,26 @@ export function createPostsService(deps: {
         post: {
           kind: input.kind,
           content: input.content,
-          linkUrl: input.linkUrl ?? null,
+          linkUrl: linkUrl || null,
           firstComment: input.firstComment ?? null,
         },
         mediaIds: input.mediaIds,
         targets,
       })
+      // Tiêu thụ kho sau commit; lỗi ở đây không được làm create thất bại.
+      try {
+        await pools.consume(input.targets.flatMap((t) => t.poolItemIds ?? []))
+      } catch (err) {
+        console.error('[posts] tiêu thụ kho lỗi:', describeError(err))
+      }
       // Enqueue sau commit; lỗi enqueue không được làm create thất bại (client
       // sẽ tạo lại ⇒ đăng đôi). Sweep của worker enqueue lại target queued đến hạn.
-      for (const t of result.targets) {
+      for (const t of opts.draft ? [] : result.targets) {
         try {
           await enqueue(t.id, t.scheduledAt)
+          // Trang chế độ `facebook`: gửi thêm job ngay để kịp đẩy lịch lên Facebook.
+          if (all.get(t.pageId)?.publishMode === 'facebook')
+            await enqueue(t.id, current)
         } catch (err) {
           console.error(
             `[posts] enqueue target ${t.id} lỗi, sweep sẽ xử lý:`,

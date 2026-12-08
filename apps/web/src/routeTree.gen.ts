@@ -11,9 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CaiDatRouteImport } from './routes/cai-dat'
+import { Route as CanhBaoRouteImport } from './routes/canh-bao'
 import { Route as FanpageRouteImport } from './routes/fanpage'
 import { Route as HangDoiRouteImport } from './routes/hang-doi'
+import { Route as KhoNoiDungRouteImport } from './routes/kho-noi-dung'
 import { Route as SoanBaiRouteImport } from './routes/soan-bai'
+import { Route as ThuMucNhapRouteImport } from './routes/thu-muc-nhap'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -23,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const CaiDatRoute = CaiDatRouteImport.update({
   id: '/cai-dat',
   path: '/cai-dat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CanhBaoRoute = CanhBaoRouteImport.update({
+  id: '/canh-bao',
+  path: '/canh-bao',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FanpageRoute = FanpageRouteImport.update({
@@ -35,48 +43,95 @@ const HangDoiRoute = HangDoiRouteImport.update({
   path: '/hang-doi',
   getParentRoute: () => rootRouteImport,
 } as any)
+const KhoNoiDungRoute = KhoNoiDungRouteImport.update({
+  id: '/kho-noi-dung',
+  path: '/kho-noi-dung',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SoanBaiRoute = SoanBaiRouteImport.update({
   id: '/soan-bai',
   path: '/soan-bai',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ThuMucNhapRoute = ThuMucNhapRouteImport.update({
+  id: '/thu-muc-nhap',
+  path: '/thu-muc-nhap',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cai-dat': typeof CaiDatRoute
+  '/canh-bao': typeof CanhBaoRoute
   '/fanpage': typeof FanpageRoute
   '/hang-doi': typeof HangDoiRoute
+  '/kho-noi-dung': typeof KhoNoiDungRoute
   '/soan-bai': typeof SoanBaiRoute
+  '/thu-muc-nhap': typeof ThuMucNhapRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cai-dat': typeof CaiDatRoute
+  '/canh-bao': typeof CanhBaoRoute
   '/fanpage': typeof FanpageRoute
   '/hang-doi': typeof HangDoiRoute
+  '/kho-noi-dung': typeof KhoNoiDungRoute
   '/soan-bai': typeof SoanBaiRoute
+  '/thu-muc-nhap': typeof ThuMucNhapRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/cai-dat': typeof CaiDatRoute
+  '/canh-bao': typeof CanhBaoRoute
   '/fanpage': typeof FanpageRoute
   '/hang-doi': typeof HangDoiRoute
+  '/kho-noi-dung': typeof KhoNoiDungRoute
   '/soan-bai': typeof SoanBaiRoute
+  '/thu-muc-nhap': typeof ThuMucNhapRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/cai-dat' | '/fanpage' | '/hang-doi' | '/soan-bai'
+  fullPaths:
+    | '/'
+    | '/cai-dat'
+    | '/canh-bao'
+    | '/fanpage'
+    | '/hang-doi'
+    | '/kho-noi-dung'
+    | '/soan-bai'
+    | '/thu-muc-nhap'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/cai-dat' | '/fanpage' | '/hang-doi' | '/soan-bai'
-  id: '__root__' | '/' | '/cai-dat' | '/fanpage' | '/hang-doi' | '/soan-bai'
+  to:
+    | '/'
+    | '/cai-dat'
+    | '/canh-bao'
+    | '/fanpage'
+    | '/hang-doi'
+    | '/kho-noi-dung'
+    | '/soan-bai'
+    | '/thu-muc-nhap'
+  id:
+    | '__root__'
+    | '/'
+    | '/cai-dat'
+    | '/canh-bao'
+    | '/fanpage'
+    | '/hang-doi'
+    | '/kho-noi-dung'
+    | '/soan-bai'
+    | '/thu-muc-nhap'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CaiDatRoute: typeof CaiDatRoute
+  CanhBaoRoute: typeof CanhBaoRoute
   FanpageRoute: typeof FanpageRoute
   HangDoiRoute: typeof HangDoiRoute
+  KhoNoiDungRoute: typeof KhoNoiDungRoute
   SoanBaiRoute: typeof SoanBaiRoute
+  ThuMucNhapRoute: typeof ThuMucNhapRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -95,6 +150,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CaiDatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/canh-bao': {
+      id: '/canh-bao'
+      path: '/canh-bao'
+      fullPath: '/canh-bao'
+      preLoaderRoute: typeof CanhBaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/fanpage': {
       id: '/fanpage'
       path: '/fanpage'
@@ -109,11 +171,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HangDoiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/kho-noi-dung': {
+      id: '/kho-noi-dung'
+      path: '/kho-noi-dung'
+      fullPath: '/kho-noi-dung'
+      preLoaderRoute: typeof KhoNoiDungRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/soan-bai': {
       id: '/soan-bai'
       path: '/soan-bai'
       fullPath: '/soan-bai'
       preLoaderRoute: typeof SoanBaiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/thu-muc-nhap': {
+      id: '/thu-muc-nhap'
+      path: '/thu-muc-nhap'
+      fullPath: '/thu-muc-nhap'
+      preLoaderRoute: typeof ThuMucNhapRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -122,9 +198,12 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CaiDatRoute: CaiDatRoute,
+  CanhBaoRoute: CanhBaoRoute,
   FanpageRoute: FanpageRoute,
   HangDoiRoute: HangDoiRoute,
+  KhoNoiDungRoute: KhoNoiDungRoute,
   SoanBaiRoute: SoanBaiRoute,
+  ThuMucNhapRoute: ThuMucNhapRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -13,9 +13,9 @@ const base = {
 }
 
 describe('postDraftSchema', () => {
-  it('link thiếu linkUrl thì fail', () => {
+  it('link thiếu linkUrl vẫn hợp lệ (lấy từ kho, service kiểm sau)', () => {
     expect(postDraftSchema.safeParse({ ...base, kind: 'link' }).success).toBe(
-      false,
+      true,
     )
   })
   it('photos 11 media thì fail', () => {
@@ -30,10 +30,10 @@ describe('postDraftSchema', () => {
         .success,
     ).toBe(true)
   })
-  it('text rỗng thì fail', () => {
+  it('text rỗng vẫn hợp lệ (lấy từ kho, service kiểm sau)', () => {
     expect(
       postDraftSchema.safeParse({ ...base, kind: 'text', content: '' }).success,
-    ).toBe(false)
+    ).toBe(true)
   })
 })
 

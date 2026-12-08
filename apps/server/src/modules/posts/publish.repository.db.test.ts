@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../db/client'
 import { pages, posts, postTargets } from '../../db/schema'
+import { planSchedule } from '../scheduling/plan-schedule'
+import { createPostsRepository } from './posts.repository'
 import { createPublishRepository } from './publish.repository'
 
 const envFile = resolve(import.meta.dirname, '../../../../../.env')
@@ -37,6 +39,7 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
   async function inTx(
     fn: (h: {
       repo: ReturnType<typeof createPublishRepository>
+      postsRepo: ReturnType<typeof createPostsRepository>
       add: (v: Partial<typeof postTargets.$inferInsert>) => Promise<string>
       pageId: string
     }) => Promise<void>,
@@ -63,7 +66,12 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
             .returning({ id: postTargets.id })
           return r?.id ?? ''
         }
-        await fn({ repo: createPublishRepository(db), add, pageId })
+        await fn({
+          repo: createPublishRepository(db),
+          postsRepo: createPostsRepository(db),
+          add,
+          pageId,
+        })
         throw new Rollback()
       })
     } catch (e) {
@@ -109,11 +117,49 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
         publishingStartedAt: T(-5),
       })
       expect(
-        await repo.failStuck(T(-15), 'kẹt', [keep]),
-      ).toBeGreaterThanOrEqual(1)
+        (await repo.failStuck(T(-15), 'kẹt', [keep])).map((r) => r.id),
+      ).toContain(old)
       expect((await repo.getTarget(old))?.status).toBe('failed')
       expect((await repo.getTarget(keep))?.status).toBe('publishing')
       expect((await repo.getTarget(fresh))?.status).toBe('publishing')
+    }))
+
+  it('bài đã hẹn trên Facebook chiếm khung: lập lịch theo quy tắc chọn khung kế tiếp', () =>
+    inTx(async ({ repo, postsRepo, add, pageId }) => {
+      // Khung 09:30 và 20:00 VN; bài scheduled_on_fb đã ở 09:30 ngày 01/01/2030.
+      const s = new Date('2030-01-01T02:30:00Z')
+      const fbId = await add({
+        status: 'scheduled_on_fb',
+        scheduledAt: s,
+        originalScheduledAt: s,
+      })
+      const busy = await postsRepo.busyByPage([pageId])
+      expect(busy[pageId]).toEqual([s])
+      expect((await repo.scheduleRowsOfPage(pageId)).map((r) => r.id)).toEqual([
+        fbId,
+      ])
+      const [planned] = planSchedule({
+        mode: 'rule',
+        pageIds: [pageId],
+        now: new Date('2030-01-01T00:00:00Z'),
+        spacing: { minMinutes: 0, maxMinutes: 0 },
+        slotsByPage: {},
+        rulesByPage: {
+          [pageId]: {
+            type: 'fixed_slots',
+            slots: [
+              { timeOfDay: '09:30', weekdays: [0, 1, 2, 3, 4, 5, 6] },
+              { timeOfDay: '20:00', weekdays: [0, 1, 2, 3, 4, 5, 6] },
+            ],
+            firstPostImmediately: false,
+            quietHours: false,
+          },
+        },
+        lastByPage: { [pageId]: s },
+        busyByPage: busy,
+        rng: () => 0,
+      })
+      expect(planned?.scheduledAt).toEqual(new Date('2030-01-01T13:00:00Z'))
     }))
 
   it('dueQueued lấy queued đến hạn', () =>

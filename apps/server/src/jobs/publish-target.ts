@@ -1,27 +1,45 @@
-import type { PostKind } from '@tap/shared'
+import type { PostKind, PublishMode } from '@tap/shared'
 import { describeError } from '../lib/describe-error'
 import { type GraphClient, GraphError } from '../modules/facebook/graph-client'
 import type {
   PublishInput,
   PublishResult,
 } from '../modules/facebook/publishers'
-import { PublishError } from '../modules/facebook/publishers'
+import {
+  FB_COMMENT_DELAY_MS,
+  FB_CONFIRM_DELAY_MS,
+  FB_SCHEDULE_MAX_DAYS,
+  FB_SCHEDULE_MIN_LEAD_MS,
+  PublishError,
+  ScheduleWindowError,
+  UnsupportedScheduleError,
+} from '../modules/facebook/publishers'
 import {
   type PublishRepository,
+  type PublishTarget,
   UNKNOWN_OUTCOME_CODE,
 } from '../modules/posts/publish.repository'
+import type { RulesRepository } from '../modules/rules/rules.repository'
 import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
+import { isOverdue, rescheduleOverdueOfPage } from './reschedule-missed'
 
 const SKEW_MS = 30_000
 const MIN = 60_000
+const DAY = 24 * 60 * MIN
 const RETRY_MINUTES = [1, 5, 15]
+/** Ghi chú target có loại bài Facebook không hẹn giờ được (đăng theo kiểu tool). */
+export const FB_UNSUPPORTED_NOTE = 'fb_schedule_unsupported'
+/** Ghi chú target đẩy lịch lên Facebook bị lỗi: sẽ đăng theo kiểu tool lúc đến giờ. */
+export const FB_PUSH_FAILED_NOTE = 'fb_push_failed'
 
 type PageStatus = 'active' | 'disabled' | 'token_invalid'
 
 export type PublishTargetDeps = {
   targets: PublishRepository
+  rules: Pick<RulesRepository, 'getEffectiveRule'>
   pages: {
     getStatus(id: string): Promise<PageStatus | null>
+    getPublishMode(id: string): Promise<PublishMode | null>
     getPageToken(id: string): Promise<string>
     check(id: string): Promise<unknown>
   }
@@ -30,10 +48,20 @@ export type PublishTargetDeps = {
       spacingMinMinutes: number
       spacingMaxMinutes: number
       missedGraceHours: number
+      missedPolicy: 'shift_next_slot' | 'mark_missed'
     }>
   }
   graph: GraphClient
   publish: (graph: GraphClient, input: PublishInput) => Promise<PublishResult>
+  scheduleOnFb: (
+    graph: GraphClient,
+    input: PublishInput & { at: Date },
+  ) => Promise<{ fbPostId: string; permalink: string | null }>
+  /** Job theo sau khi đã hẹn trên Facebook. */
+  fbJobs: {
+    dueComment(targetId: string, at: Date): Promise<void>
+    confirm(targetId: string, at: Date): Promise<void>
+  }
   postComment: (
     graph: GraphClient,
     objectId: string,
@@ -41,6 +69,12 @@ export type PublishTargetDeps = {
     message: string,
   ) => Promise<void>
   enqueue: (targetId: string, at: Date) => Promise<void>
+  /** Báo Telegram khi target failed; không bao giờ ném lỗi. */
+  notifyFailed?: (target: {
+    id: string
+    pageId: string
+    message: string
+  }) => Promise<void>
   now: () => Date
   rng: () => number
   log: (msg: string) => void
@@ -54,6 +88,20 @@ export const MSG_TOKEN_INVALID = 'Token trang hỏng, hãy nhập lại'
 export const MSG_PAGE_DISABLED = 'Trang đang tắt'
 
 const WRITE_CAUSE_KINDS = ['network', 'server', 'transient'] as const
+
+function withNote(note: string | null, tag: string): string {
+  if (note?.split(' ').includes(tag)) return note
+  return note ? `${note} ${tag}` : tag
+}
+
+function withoutNote(note: string | null, tag: string): string | null {
+  if (!note) return note
+  const rest = note
+    .split(' ')
+    .filter((w) => w !== '' && w !== tag)
+    .join(' ')
+  return rest === '' ? null : rest
+}
 
 function isOneOf(kind: string, list: readonly string[]) {
   return list.includes(kind)
@@ -74,22 +122,256 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       errorMessage: patch.message,
     })
     log(`target ${id} (trang ${pageId}) failed: ${patch.code}`)
+    try {
+      await deps.notifyFailed?.({ id, pageId, message: patch.message })
+    } catch (err) {
+      log(`báo Telegram lỗi: ${describeError(err)}`)
+    }
+  }
+
+  async function buildInput(
+    target: PublishTarget,
+    content: string,
+  ): Promise<PublishInput> {
+    const token = await pages.getPageToken(target.pageId)
+    const mediaRows = await targets.mediaOf(target.postId)
+    return {
+      pageId: target.pageId,
+      pageToken: token,
+      kind: target.kind as PostKind,
+      content,
+      linkUrl: target.linkUrl ?? undefined,
+      media: mediaRows.map((m) => ({
+        path: deps.resolveMediaPath(m.path),
+        mime: m.mime,
+      })),
+    }
+  }
+
+  /**
+   * Phân loại lỗi đăng/đẩy lịch. Lỗi mơ hồ ở bước cuối ⇒ failed, không thử lại.
+   * `requeue(at)` đưa target về queued để thử lại lúc `at`.
+   */
+  async function onPublishError(
+    err: unknown,
+    target: PublishTarget,
+    attempts: number,
+    requeue: (at: Date) => Promise<void>,
+  ): Promise<void> {
+    const pe =
+      err instanceof PublishError
+        ? err
+        : new PublishError(
+            'prepare',
+            err instanceof GraphError
+              ? err
+              : new GraphError(
+                  'other',
+                  err instanceof Error ? err.message : String(err),
+                ),
+          )
+    const cause = pe.cause
+    const code = String(cause.code ?? cause.kind)
+
+    if (pe.phase === 'final' && isOneOf(cause.kind, WRITE_CAUSE_KINDS)) {
+      await fail(target.id, target.pageId, {
+        attempts,
+        code: UNKNOWN_OUTCOME_CODE,
+        message: UNKNOWN_OUTCOME_MESSAGE,
+      })
+      return
+    }
+    if (cause.kind === 'token') {
+      try {
+        await pages.check(target.pageId)
+      } catch (checkErr) {
+        log(
+          `kiểm tra token trang ${target.pageId} lỗi: ${describeError(checkErr)}`,
+        )
+      }
+      await fail(target.id, target.pageId, {
+        attempts,
+        code,
+        message: MSG_TOKEN_INVALID,
+      })
+      return
+    }
+    if (cause.kind === 'permission') {
+      await fail(target.id, target.pageId, {
+        attempts,
+        code,
+        message: `Thiếu quyền: ${cause.fbMessage ?? cause.message}`,
+      })
+      return
+    }
+    const retryable =
+      cause.kind === 'rate_limit' ||
+      (pe.phase === 'prepare' && isOneOf(cause.kind, WRITE_CAUSE_KINDS))
+    if (retryable && attempts <= RETRY_MINUTES.length) {
+      const at = new Date(
+        now().getTime() + (RETRY_MINUTES[attempts - 1] ?? 15) * MIN,
+      )
+      await requeue(at)
+      log(
+        `target ${target.id} (trang ${target.pageId}) retry ${attempts}: ${cause.kind}`,
+      )
+      return
+    }
+    await fail(target.id, target.pageId, {
+      attempts,
+      code,
+      message: cause.fbMessage ?? cause.message,
+    })
+  }
+
+  /**
+   * Trang chế độ `facebook`, target chưa đến hạn: đẩy lịch lên Facebook nếu giờ đăng
+   * cách hiện tại hơn 10 phút và nằm trong khoảng Facebook cho phép. Ngoài khoảng đó
+   * thì để nguyên `queued`: gần quá thì job đúng giờ đăng kiểu `tool`, xa quá thì
+   * job hằng ngày `push-fb-schedule` đẩy sau.
+   */
+  async function pushToFacebook(target: PublishTarget, t0: Date) {
+    const lead = target.scheduledAt.getTime() - t0.getTime()
+    if (lead <= FB_SCHEDULE_MIN_LEAD_MS) return
+    if (target.note?.includes(FB_UNSUPPORTED_NOTE)) return
+    if ((await pages.getPublishMode(target.pageId)) !== 'facebook') return
+    const maxDays = FB_SCHEDULE_MAX_DAYS[target.kind]
+    if (maxDays === undefined) {
+      // Loại bài không hẹn được: ghi chú rồi để job đúng giờ đăng kiểu tool.
+      await targets.update(target.id, ['queued'], {
+        note: withNote(target.note, FB_UNSUPPORTED_NOTE),
+      })
+      log(
+        `target ${target.id} (trang ${target.pageId}) không hẹn được trên Facebook, đăng kiểu tool`,
+      )
+      return
+    }
+    if (lead > maxDays * DAY) return
+    // Trang không active: để job đúng giờ xử lý như kiểu tool.
+    if ((await pages.getStatus(target.pageId)) !== 'active') return
+
+    const claimed = await targets.update(target.id, ['queued'], {
+      status: 'publishing',
+      publishingStartedAt: t0,
+    })
+    if (!claimed) return
+    const current = (await targets.getTarget(target.id)) ?? target
+    const attempts = target.attempts + 1
+    let result: { fbPostId: string; permalink: string | null }
+    try {
+      const input = await buildInput(target, current.renderedContent ?? '')
+      result = await deps.scheduleOnFb(graph, {
+        ...input,
+        at: current.scheduledAt,
+      })
+    } catch (err) {
+      if (err instanceof UnsupportedScheduleError) {
+        await targets.update(target.id, ['publishing'], {
+          status: 'queued',
+          publishingStartedAt: null,
+          note: withNote(current.note, FB_UNSUPPORTED_NOTE),
+        })
+        log(
+          `target ${target.id} (trang ${target.pageId}) không hẹn được trên Facebook, đăng kiểu tool`,
+        )
+        return
+      }
+      if (err instanceof ScheduleWindowError) {
+        // Chưa có bài hẹn trên Facebook: trả về queued, job đúng giờ đăng kiểu tool.
+        await targets.update(target.id, ['publishing'], {
+          status: 'queued',
+          publishingStartedAt: null,
+        })
+        log(
+          `target ${target.id} (trang ${target.pageId}) không hẹn được (${err.message}), đăng kiểu tool`,
+        )
+        return
+      }
+      const pe = err instanceof PublishError ? err : null
+      if (
+        pe &&
+        pe.phase === 'final' &&
+        isOneOf(pe.cause.kind, WRITE_CAUSE_KINDS)
+      ) {
+        // Không rõ Facebook đã nhận bài hẹn chưa: failed để tránh đăng trùng.
+        await onPublishError(err, target, attempts, async () => {})
+        return
+      }
+      // Đẩy lịch sớm bị lỗi: chưa đến giờ đăng nên không failed, không tính lượt.
+      // Trả về queued kèm ghi chú; job đúng giờ sẽ đăng theo kiểu tool.
+      if (pe?.cause.kind === 'token') {
+        try {
+          await pages.check(target.pageId)
+        } catch (checkErr) {
+          log(
+            `kiểm tra token trang ${target.pageId} lỗi: ${describeError(checkErr)}`,
+          )
+        }
+      }
+      await targets.update(target.id, ['publishing'], {
+        status: 'queued',
+        publishingStartedAt: null,
+        note: withNote(current.note, FB_PUSH_FAILED_NOTE),
+      })
+      log(
+        `target ${target.id} (trang ${target.pageId}) đẩy lịch lỗi (${describeError(err)}), đăng kiểu tool lúc đến giờ`,
+      )
+      return
+    }
+
+    // Đã hẹn trên Facebook: lỗi từ đây không được dẫn tới đẩy lại.
+    const scheduledAt = current.scheduledAt
+    const commentDueAt = current.renderedComment
+      ? new Date(scheduledAt.getTime() + FB_COMMENT_DELAY_MS)
+      : null
+    await targets.update(target.id, ['publishing'], {
+      status: 'scheduled_on_fb',
+      fbPostId: result.fbPostId,
+      permalink: result.permalink,
+      fbScheduledAt: now(),
+      commentDueAt,
+      attempts,
+      note: withoutNote(current.note, FB_PUSH_FAILED_NOTE),
+      errorCode: null,
+      errorMessage: null,
+    })
+    log(`target ${target.id} (trang ${target.pageId}) đã hẹn trên Facebook`)
+    try {
+      if (commentDueAt) await deps.fbJobs.dueComment(target.id, commentDueAt)
+      await deps.fbJobs.confirm(
+        target.id,
+        new Date(scheduledAt.getTime() + FB_CONFIRM_DELAY_MS),
+      )
+    } catch (err) {
+      log(`target ${target.id} gửi job theo sau lỗi: ${describeError(err)}`)
+    }
   }
 
   async function handle(targetId: string): Promise<void> {
     const t0 = now()
     // 1. Chỉ xử lý target queued đã đến hạn (job cũ/trùng rơi vào đây).
+    // Chưa đến hạn: trang chế độ `facebook` thì thử đẩy lịch lên Facebook.
     const target = await targets.getTarget(targetId)
     if (target?.status !== 'queued') return
-    if (target.scheduledAt.getTime() > t0.getTime() + SKEW_MS) return
+    if (target.scheduledAt.getTime() > t0.getTime() + SKEW_MS) {
+      await pushToFacebook(target, t0)
+      return
+    }
 
     const params = await settings.getSchedulingParams()
 
-    // 2. Trễ quá hạn ⇒ missed.
-    if (
-      t0.getTime() - target.originalScheduledAt.getTime() >
-      params.missedGraceHours * 3_600_000
-    ) {
+    // 2. Trễ quá hạn ⇒ dời sang khung kế tiếp (shift_next_slot) hoặc missed.
+    // shift_next_slot dời cùng lúc mọi bài quá hạn của trang theo thứ tự giờ gốc.
+    const graceMs = params.missedGraceHours * 3_600_000
+    if (isOverdue(target, t0, graceMs)) {
+      if (params.missedPolicy === 'shift_next_slot') {
+        await rescheduleOverdueOfPage(
+          { targets, rules: deps.rules, now, enqueue, log },
+          target,
+          graceMs,
+        )
+        return
+      }
       await targets.update(target.id, ['queued'], { status: 'missed' })
       log(`target ${target.id} (trang ${target.pageId}) missed`)
       return
@@ -136,94 +418,21 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     const current = (await targets.getTarget(target.id)) ?? target
 
     const attempts = target.attempts + 1
-    let token: string
+    let input: PublishInput
     let result: PublishResult
     try {
-      token = await pages.getPageToken(target.pageId)
-      const mediaRows = await targets.mediaOf(target.postId)
-      const input: PublishInput = {
-        pageId: target.pageId,
-        pageToken: token,
-        kind: target.kind as PostKind,
-        content: current.renderedContent ?? '',
-        linkUrl: target.linkUrl ?? undefined,
-        media: mediaRows.map((m) => ({
-          path: deps.resolveMediaPath(m.path),
-          mime: m.mime,
-        })),
-      }
+      input = await buildInput(target, current.renderedContent ?? '')
       // 6. Đăng.
       result = await deps.publish(graph, input)
     } catch (err) {
       // 7. Phân loại lỗi.
-      const pe =
-        err instanceof PublishError
-          ? err
-          : new PublishError(
-              'prepare',
-              err instanceof GraphError
-                ? err
-                : new GraphError(
-                    'other',
-                    err instanceof Error ? err.message : String(err),
-                  ),
-            )
-      const cause = pe.cause
-      const code = String(cause.code ?? cause.kind)
-
-      if (pe.phase === 'final' && isOneOf(cause.kind, WRITE_CAUSE_KINDS)) {
-        await fail(target.id, target.pageId, {
-          attempts,
-          code: UNKNOWN_OUTCOME_CODE,
-          message: UNKNOWN_OUTCOME_MESSAGE,
-        })
-        return
-      }
-      if (cause.kind === 'token') {
-        try {
-          await pages.check(target.pageId)
-        } catch (checkErr) {
-          log(
-            `kiểm tra token trang ${target.pageId} lỗi: ${describeError(checkErr)}`,
-          )
-        }
-        await fail(target.id, target.pageId, {
-          attempts,
-          code,
-          message: MSG_TOKEN_INVALID,
-        })
-        return
-      }
-      if (cause.kind === 'permission') {
-        await fail(target.id, target.pageId, {
-          attempts,
-          code,
-          message: `Thiếu quyền: ${cause.fbMessage ?? cause.message}`,
-        })
-        return
-      }
-      const retryable =
-        cause.kind === 'rate_limit' ||
-        (pe.phase === 'prepare' && isOneOf(cause.kind, WRITE_CAUSE_KINDS))
-      if (retryable && attempts <= RETRY_MINUTES.length) {
-        const at = new Date(
-          now().getTime() + (RETRY_MINUTES[attempts - 1] ?? 15) * MIN,
-        )
+      await onPublishError(err, target, attempts, async (at) => {
         await targets.update(target.id, ['publishing'], {
           status: 'queued',
           attempts,
           scheduledAt: at,
         })
         await enqueue(target.id, at)
-        log(
-          `target ${target.id} (trang ${target.pageId}) retry ${attempts}: ${cause.kind}`,
-        )
-        return
-      }
-      await fail(target.id, target.pageId, {
-        attempts,
-        code,
-        message: cause.fbMessage ?? cause.message,
       })
       return
     }
@@ -244,7 +453,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         await deps.postComment(
           graph,
           result.commentObjectId,
-          token,
+          input.pageToken,
           current.renderedComment,
         )
       } catch (err) {

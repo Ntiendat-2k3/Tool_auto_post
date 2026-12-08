@@ -1,11 +1,18 @@
 import { healthResponseSchema } from '@tap/shared'
 import { describe, expect, it } from 'vitest'
 import { createApp } from './app'
+import type { AlertsService } from './modules/alerts/alerts.service'
+import { createGroupsService } from './modules/groups/groups.service'
 import { createHealthService } from './modules/health/health.service'
+import type { InboxService } from './modules/inbox/inbox.service'
+import type { MediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createPagesService } from './modules/pages/pages.service'
+import type { PoolsRepository } from './modules/pools/pools.repository'
+import { createPoolsService } from './modules/pools/pools.service'
 import { createPostsService } from './modules/posts/posts.service'
 import { createTargetsService } from './modules/posts/targets.service'
+import { createRulesService } from './modules/rules/rules.service'
 import { createSettingsService } from './modules/settings/settings.service'
 
 const settings = createSettingsService({
@@ -22,16 +29,59 @@ const pagesService = createPagesService({
     getMany: async () => [],
     upsertMany: async () => {},
     setStatus: async () => {},
+    setPublishMode: async () => {},
   },
-  slotsRepo: { list: async () => [], replace: async () => [] },
-  graph: { get: unused, post: unused, postRaw: unused },
+  rules: {
+    getOwnerRule: async () => null,
+    listPageRules: async () => ({}),
+    upsertMany: async () => {},
+    deleteOwner: async () => {},
+  },
+  graph: { get: unused, post: unused, postRaw: unused, delete: unused },
   cipher: { encrypt: (s) => s, decrypt: (s) => s },
   settings,
 })
+const rulesRepoStub = {
+  getEffectiveRule: async () => null,
+  getEffectiveWithSource: async () => null,
+  getOwnerRule: async () => null,
+  listPageRules: async () => ({}),
+  upsertMany: async () => {},
+  deleteOwner: async () => {},
+  setGlobal: async () => {},
+  deleteGlobal: async () => {},
+  getGlobal: async () => null,
+}
 const app = createApp({
+  inbox: {} as InboxService,
+  telegram: {
+    settings,
+    client: () => ({ getUpdates: async () => [], send: async () => {} }),
+  },
   health: createHealthService({ pingDb: async () => {} }),
   settings,
   pages: pagesService,
+  groups: createGroupsService({
+    repo: {
+      list: async () => [],
+      get: async () => null,
+      findByName: async () => null,
+      create: unused,
+      rename: unused,
+      remove: unused,
+      assignPages: unused,
+    },
+    existingPageIds: async () => [],
+  }),
+  rules: createRulesService({
+    repo: rulesRepoStub,
+    existingOwnerIds: async () => [],
+  }),
+  pools: createPoolsService({
+    repo: {} as PoolsRepository,
+    existingOwnerIds: async () => [],
+  }),
+  mediaCleanup: {} as MediaCleanup,
   media: createMediaService({
     repo: { insert: unused, get: async () => null },
     mediaDir: 'data/media',
@@ -39,6 +89,8 @@ const app = createApp({
   posts: createPostsService({
     posts: { getMedia: unused, busyByPage: unused, createWithTargets: unused },
     pages: pagesService,
+    rules: { getEffectiveRule: async () => null },
+    pools: { peekMany: async () => ({}), consume: async () => {} },
     settings,
     enqueue: unused,
   }),
@@ -54,7 +106,10 @@ const app = createApp({
     posts: { get: async () => null },
     pages: pagesService,
     enqueue: unused,
+    rules: { getEffectiveRule: async () => null },
+    busyByPage: unused,
   }),
+  alerts: {} as AlertsService,
   allowedHosts: ['127.0.0.1:3000'],
 })
 

@@ -1,15 +1,43 @@
 import type { PgBoss } from 'pg-boss'
 
 export const PUBLISH_TARGET = 'publish-target'
+/** Cron hằng ngày: đẩy lịch lên Facebook cho target vừa lọt vào khoảng 30 ngày. */
+export const PUSH_FB_SCHEDULE = 'push-fb-schedule'
+/** Đăng comment đầu bài sau giờ Facebook tự đăng. */
+export const POST_DUE_COMMENT = 'post-due-comment'
+/** Kiểm tra bài hẹn trên Facebook đã lên chưa. */
+export const CONFIRM_FB_PUBLISHED = 'confirm-fb-published'
+
+/** Tự kiểm tra cảnh báo (cron mỗi 10 phút). */
+export const ALERTS_CHECK = 'alerts-check'
+
+/** Tóm tắt hằng ngày gửi Telegram (cron 21:00). */
+export const DAILY_SUMMARY = 'daily-summary'
+
+/** Dọn file media của bài đã đăng (cron 04:30). */
+export const MEDIA_CLEANUP = 'media-cleanup'
+
 /** Cao hơn nhiều so với thời gian upload video/reel dài nhất (mặc định pg-boss chỉ 15 phút). */
 export const PUBLISH_EXPIRE_SECONDS = 2 * 60 * 60
 
+const QUEUES = [
+  PUBLISH_TARGET,
+  PUSH_FB_SCHEDULE,
+  POST_DUE_COMMENT,
+  CONFIRM_FB_PUBLISHED,
+  ALERTS_CHECK,
+  DAILY_SUMMARY,
+  MEDIA_CLEANUP,
+] as const
+
 export async function ensureQueues(boss: PgBoss): Promise<void> {
   const opts = { expireInSeconds: PUBLISH_EXPIRE_SECONDS }
-  if (!(await boss.getQueue(PUBLISH_TARGET))) {
-    await boss.createQueue(PUBLISH_TARGET, opts)
-  } else {
-    await boss.updateQueue(PUBLISH_TARGET, opts)
+  for (const name of QUEUES) {
+    if (!(await boss.getQueue(name))) {
+      await boss.createQueue(name, opts)
+    } else {
+      await boss.updateQueue(name, opts)
+    }
   }
 }
 
@@ -26,5 +54,32 @@ export async function enqueueTarget(
       retryLimit: 0,
       expireInSeconds: PUBLISH_EXPIRE_SECONDS,
     },
+  )
+}
+
+export type DueCommentJob = { targetId: string }
+export type ConfirmJob = { targetId: string; attempt: number }
+
+export async function enqueueDueComment(
+  boss: PgBoss,
+  targetId: string,
+  at: Date,
+): Promise<void> {
+  await boss.send(POST_DUE_COMMENT, { targetId } satisfies DueCommentJob, {
+    startAfter: at,
+    retryLimit: 0,
+  })
+}
+
+export async function enqueueConfirm(
+  boss: PgBoss,
+  targetId: string,
+  at: Date,
+  attempt = 1,
+): Promise<void> {
+  await boss.send(
+    CONFIRM_FB_PUBLISHED,
+    { targetId, attempt } satisfies ConfirmJob,
+    { startAfter: at, retryLimit: 0 },
   )
 }

@@ -37,6 +37,9 @@ export const postTargets = pgTable(
     errorCode: text('error_code'),
     errorMessage: text('error_message'),
     commentWarning: text('comment_warning'),
+    fbScheduledAt: timestamp('fb_scheduled_at', { withTimezone: true }),
+    note: text('note'),
+    commentDueAt: timestamp('comment_due_at', { withTimezone: true }),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()

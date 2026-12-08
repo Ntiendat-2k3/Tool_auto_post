@@ -34,6 +34,14 @@ describe('settings service', () => {
       spacingMinMinutes: 3,
       spacingMaxMinutes: 8,
       missedGraceHours: 6,
+      defaultPublishMode: 'tool',
+      missedPolicy: 'shift_next_slot',
+      inboxDir: 'data/inbox',
+      inboxCaptionSource: 'pool_then_filename',
+      autoCleanup: false,
+      cleanupAfterDays: 3,
+      telegramDailySummary: true,
+      hasTelegramBot: false,
     })
     expect(await svc.getAppCredentials()).toBeNull()
   })
@@ -52,6 +60,7 @@ describe('settings service', () => {
       spacingMinMinutes: 2,
       spacingMaxMinutes: 5,
       missedGraceHours: 4,
+      missedPolicy: 'shift_next_slot',
     })
   })
 

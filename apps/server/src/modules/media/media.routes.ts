@@ -1,13 +1,17 @@
 import { Readable } from 'node:stream'
 import { Hono } from 'hono'
 import { HttpError } from '../../lib/http-error'
+import type { MediaCleanup } from './cleanup'
 import type { MediaService } from './media.service'
 import { isPurpose } from './media-rules'
 
 type NodeEnv = { incoming?: Readable }
 
-export function mediaRoutes(svc: MediaService) {
+export function mediaRoutes(svc: MediaService, cleanup: MediaCleanup) {
   return new Hono()
+    .post('/cleanup-now', async (c) => {
+      return c.json(await cleanup.runNow())
+    })
     .post('/', async (c) => {
       const purpose = c.req.query('purpose')
       if (!isPurpose(purpose)) {

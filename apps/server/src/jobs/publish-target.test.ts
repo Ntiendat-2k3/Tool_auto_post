@@ -1,16 +1,35 @@
-import type { PostKind, TargetStatus } from '@tap/shared'
+import type { PostKind, ScheduleRule, TargetStatus } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { GraphError } from '../modules/facebook/graph-client'
-import { PublishError } from '../modules/facebook/publishers'
+import {
+  PublishError,
+  type PublishInput,
+  scheduleOnFb,
+  UnsupportedScheduleError,
+} from '../modules/facebook/publishers'
+import { fakeGraph } from '../modules/facebook/publishers/fake-graph'
 import type {
+  PageScheduleRow,
   PublishPatch,
   PublishRepository,
   PublishTarget,
 } from '../modules/posts/publish.repository'
-import { createPublishTargetHandler } from './publish-target'
+import {
+  createPublishTargetHandler,
+  FB_PUSH_FAILED_NOTE,
+  FB_UNSUPPORTED_NOTE,
+} from './publish-target'
+import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
 
 const NOW = new Date('2026-12-08T10:00:00Z')
 const min = (n: number) => new Date(NOW.getTime() + n * 60_000)
+
+const INTERVAL_6H: ScheduleRule = {
+  type: 'interval',
+  intervalMinutes: 360,
+  firstPostImmediately: false,
+  quietHours: false,
+}
 
 type Row = PublishTarget & PublishPatch
 
@@ -22,6 +41,18 @@ function setup(
     publish?: () => Promise<unknown>
     postComment?: () => Promise<void>
     check?: () => Promise<unknown>
+    rule?: ScheduleRule | null
+    missedPolicy?: 'shift_next_slot' | 'mark_missed'
+    /** Target khác của trang (queued/scheduled_on_fb); update theo id. */
+    busy?: (Partial<PageScheduleRow> & {
+      scheduledAt: Date
+      originalScheduledAt: Date
+    })[]
+    publishMode?: 'tool' | 'facebook'
+    scheduleOnFb?: (
+      graph: unknown,
+      input: PublishInput & { at: Date },
+    ) => Promise<unknown>
   } = {},
 ) {
   const row: Row = {
@@ -36,20 +67,36 @@ function setup(
     attempts: 0,
     renderedContent: 'xin chào',
     renderedComment: null,
+    note: null,
+    fbPostId: null,
+    commentDueAt: null,
     ...over,
   }
+  const others: PageScheduleRow[] = (opts.busy ?? []).map((b, i) => ({
+    id: `o${i}`,
+    status: 'queued' as TargetStatus,
+    note: null,
+    ...b,
+  }))
   const targets: PublishRepository = {
     getTarget: async () => ({ ...row }),
     mediaOf: async () => [{ path: 'a/x.jpg', mime: 'image/jpeg' }],
     lastPublishedAt: async () => opts.last ?? null,
-    update: async (_id, statuses, patch, o) => {
-      if (!statuses.includes(row.status)) return false
-      if (o?.scheduledAtLte && row.scheduledAt > o.scheduledAtLte) return false
-      Object.assign(row, patch)
+    scheduleRowsOfPage: async () => [
+      { ...row },
+      ...others.map((o) => ({ ...o })),
+    ],
+    update: async (id, statuses, patch, o) => {
+      const r = id === row.id ? row : others.find((x) => x.id === id)
+      if (!r || !statuses.includes(r.status)) return false
+      if (o?.scheduledAtLte && r.scheduledAt > o.scheduledAtLte) return false
+      Object.assign(r, patch)
       return true
     },
-    failStuck: async () => 0,
+    failStuck: async () => [],
     dueQueued: async () => [],
+    queuedForFbPush: async () => [],
+    staleScheduledOnFb: async () => [],
   }
   const graph = { get: vi.fn(), post: vi.fn() } as never
   const publish = vi.fn(
@@ -63,12 +110,23 @@ function setup(
   const postComment = vi.fn(opts.postComment ?? (async () => {}))
   const check = vi.fn(opts.check ?? (async () => ({})))
   const enqueue = vi.fn(async () => {})
+  const scheduleOnFb = vi.fn(
+    opts.scheduleOnFb ??
+      (async () => ({ fbPostId: 'P_9', permalink: 'https://fb/P_9' })),
+  )
+  const fbJobs = {
+    dueComment: vi.fn(async () => {}),
+    confirm: vi.fn(async () => {}),
+  }
   const getPageToken = vi.fn(async () => 'tok')
   const inFlight = new Set<string>()
+  const clock = { t: new Date(NOW) }
   const handler = createPublishTargetHandler({
     targets,
+    rules: { getEffectiveRule: async () => opts.rule ?? null },
     pages: {
       getStatus: async () => opts.pageStatus ?? 'active',
+      getPublishMode: async () => opts.publishMode ?? 'tool',
       getPageToken,
       check,
     },
@@ -77,13 +135,16 @@ function setup(
         spacingMinMinutes: 3,
         spacingMaxMinutes: 8,
         missedGraceHours: 6,
+        missedPolicy: opts.missedPolicy ?? 'shift_next_slot',
       }),
     },
     graph,
     publish: publish as never,
+    scheduleOnFb: scheduleOnFb as never,
+    fbJobs,
     postComment,
     enqueue,
-    now: () => new Date(NOW),
+    now: () => new Date(clock.t),
     rng: () => 0.5,
     log: () => {},
     inFlight,
@@ -91,6 +152,7 @@ function setup(
   })
   return {
     row,
+    others,
     inFlight,
     targets,
     handler,
@@ -99,6 +161,10 @@ function setup(
     check,
     enqueue,
     getPageToken,
+    scheduleOnFb,
+    fbJobs,
+    clock,
+    graph,
   }
 }
 
@@ -204,6 +270,121 @@ describe('publish-target handler', () => {
     await s.handler('t1')
     expect(s.row.status).toBe('missed')
     expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('trễ 7 giờ, shift_next_slot, interval 6 giờ thì dời khung, giữ original', async () => {
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60), scheduledAt: min(-7 * 60) },
+      { rule: INTERVAL_6H },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('queued')
+    expect(s.row.scheduledAt).toEqual(NOW)
+    expect(s.row.originalScheduledAt).toEqual(min(-7 * 60))
+    expect(s.row.note).toBe('shifted:1')
+    expect(s.enqueue).toHaveBeenCalledWith('t1', NOW)
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('ba target cùng quá hạn chạy theo thứ tự cũ thì ra ba khung khác nhau', async () => {
+    const rows = [-9, -8, -7].map((h, i) => ({
+      id: `t${i}`,
+      original: min(h * 60),
+      at: min(h * 60),
+    }))
+    for (const r of rows) {
+      const busy = rows
+        .filter((o) => o.id !== r.id)
+        .map((o) => ({ scheduledAt: o.at, originalScheduledAt: o.original }))
+      const s = setup(
+        { id: r.id, originalScheduledAt: r.original, scheduledAt: r.at },
+        { rule: INTERVAL_6H, busy },
+      )
+      await s.handler(r.id)
+      r.at = s.row.scheduledAt
+    }
+    const times = rows.map((r) => r.at)
+    expect(times.map((d) => d.getTime())).toEqual([
+      NOW.getTime(),
+      min(6 * 60).getTime(),
+      min(12 * 60).getTime(),
+    ])
+  })
+
+  it('hai bài quá hạn, job bài sau chạy trước: dời cả hai theo thứ tự giờ gốc', async () => {
+    // A gốc 20:00 VN, B gốc 22:00 VN hôm trước; job của B chạy trước.
+    const a = new Date('2026-12-07T13:00:00Z')
+    const b = new Date('2026-12-07T15:00:00Z')
+    const s = setup(
+      { id: 'B', originalScheduledAt: b, scheduledAt: b },
+      {
+        rule: INTERVAL_6H,
+        busy: [{ id: 'A', originalScheduledAt: a, scheduledAt: a }],
+      },
+    )
+    await s.handler('B')
+    expect(s.others[0]?.scheduledAt).toEqual(NOW)
+    expect(s.others[0]?.note).toBe('shifted:1')
+    expect(s.row.scheduledAt).toEqual(min(6 * 60))
+    expect(s.row.note).toBe('shifted:1')
+    expect(s.enqueue.mock.calls).toEqual([
+      ['A', NOW],
+      ['B', min(6 * 60)],
+    ])
+  })
+
+  it('khung kế tiếp rơi vào ban đêm và có quietHours thì dời sang 06:00', async () => {
+    // 10:00Z = 17:00 VN; bài khác lúc 20:00 VN + 6 giờ = 02:00 ⇒ 06:00 VN = 23:00Z
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60), scheduledAt: min(-7 * 60) },
+      {
+        rule: { ...INTERVAL_6H, quietHours: true },
+        busy: [{ scheduledAt: min(3 * 60), originalScheduledAt: min(-8 * 60) }],
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.scheduledAt).toEqual(new Date('2026-12-08T23:00:00Z'))
+  })
+
+  it('có bài khác hẹn 3 ngày sau thì bài quá hạn vẫn dời về khung trống gần, không xếp sau bài đó', async () => {
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60), scheduledAt: min(-7 * 60) },
+      {
+        rule: INTERVAL_6H,
+        busy: [
+          {
+            scheduledAt: min(3 * 24 * 60),
+            originalScheduledAt: min(3 * 24 * 60),
+          },
+        ],
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.scheduledAt).toEqual(NOW)
+  })
+
+  it('mark_missed thì missed, không dời', async () => {
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60) },
+      { rule: INTERVAL_6H, missedPolicy: 'mark_missed' },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('missed')
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('đã dời 3 lần mà vẫn trễ thì missed', async () => {
+    const s = setup(
+      {
+        originalScheduledAt: min(-30 * 60),
+        scheduledAt: min(-7 * 60),
+        note: 'shifted:3',
+      },
+      { rule: INTERVAL_6H },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('missed')
+    expect(s.enqueue).not.toHaveBeenCalled()
   })
 
   it('trang disabled thì failed, không gọi graph', async () => {
@@ -341,15 +522,20 @@ describe('publish-target handler', () => {
         getTarget: async () => ({ ...orig }),
         mediaOf: async () => [],
         lastPublishedAt: async () => null,
+        scheduleRowsOfPage: async () => [],
         update: async (_i, _s, patch) => {
           if (patch.status === 'published') throw new Error('db')
           return true
         },
-        failStuck: async () => 0,
+        failStuck: async () => [],
         dueQueued: async () => [],
+        queuedForFbPush: async () => [],
+        staleScheduledOnFb: async () => [],
       },
+      rules: { getEffectiveRule: async () => null },
       pages: {
         getStatus: async () => 'active',
+        getPublishMode: async () => 'tool',
         getPageToken: async () => 't',
         check: async () => ({}),
       },
@@ -358,10 +544,13 @@ describe('publish-target handler', () => {
           spacingMinMinutes: 3,
           spacingMaxMinutes: 8,
           missedGraceHours: 6,
+          missedPolicy: 'shift_next_slot' as const,
         }),
       },
       graph: {} as never,
       publish: s.publish as never,
+      scheduleOnFb: s.scheduleOnFb as never,
+      fbJobs: s.fbJobs,
       postComment: s.postComment,
       enqueue: s.enqueue,
       now: () => new Date(NOW),
@@ -372,5 +561,121 @@ describe('publish-target handler', () => {
     await expect(failing('t1')).rejects.toThrow('db')
     expect(s.publish).toHaveBeenCalledTimes(1)
     expect(s.enqueue).not.toHaveBeenCalled()
+  })
+})
+
+describe('publish-target handler — trang chế độ facebook', () => {
+  it('target cách 2 giờ: đẩy lịch lên feed, scheduled_on_fb, job comment +2 phút và xác nhận +5 phút', async () => {
+    const fake = fakeGraph((c) => (c.method === 'post' ? { id: 'P_9' } : {}))
+    const s = setup(
+      { scheduledAt: min(120), renderedComment: 'bình luận' },
+      {
+        publishMode: 'facebook',
+        scheduleOnFb: (_g, input) =>
+          scheduleOnFb(fake.graph, input, { now: () => NOW.getTime() }),
+      },
+    )
+    await s.handler('t1')
+    const feed = fake.calls.filter((c) => c.method === 'post')
+    expect(feed).toHaveLength(1)
+    expect(feed[0]).toMatchObject({
+      path: '/p1/feed',
+      body: {
+        message: 'xin chào',
+        published: 'false',
+        scheduled_publish_time: String(min(120).getTime() / 1000),
+      },
+    })
+    expect(s.row.status).toBe('scheduled_on_fb')
+    expect(s.row.fbPostId).toBe('P_9')
+    expect(s.row.fbScheduledAt).toEqual(NOW)
+    expect(s.row.commentDueAt).toEqual(min(122))
+    expect(s.fbJobs.dueComment).toHaveBeenCalledWith('t1', min(122))
+    expect(s.fbJobs.confirm).toHaveBeenCalledWith('t1', min(125))
+    expect(s.publish).not.toHaveBeenCalled()
+  })
+
+  it('target cách 5 phút: không đẩy lịch, đăng theo kiểu tool lúc đến giờ', async () => {
+    const s = setup({ scheduledAt: min(5) }, { publishMode: 'facebook' })
+    await s.handler('t1')
+    expect(s.scheduleOnFb).not.toHaveBeenCalled()
+    expect(s.row.status).toBe('queued')
+    s.clock.t = min(5)
+    await s.handler('t1')
+    expect(s.publish).toHaveBeenCalledTimes(1)
+    expect(s.row.status).toBe('published')
+  })
+
+  it('target cách 40 ngày: giữ queued, không gọi graph', async () => {
+    const s = setup(
+      { scheduledAt: min(40 * 24 * 60) },
+      { publishMode: 'facebook' },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('queued')
+    expect(s.scheduleOnFb).not.toHaveBeenCalled()
+    expect(s.getPageToken).not.toHaveBeenCalled()
+  })
+
+  it('loại bài không hẹn được: note fb_schedule_unsupported, về queued, không gọi graph', async () => {
+    const s = setup(
+      { scheduledAt: min(120), kind: 'reel' },
+      {
+        publishMode: 'facebook',
+        scheduleOnFb: () =>
+          Promise.reject(new UnsupportedScheduleError('reel')),
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.note).toBe(FB_UNSUPPORTED_NOTE)
+    expect(s.row.status).toBe('queued')
+    expect(s.publish).not.toHaveBeenCalled()
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('Facebook từ chối giờ hẹn: về queued (đăng kiểu tool), không failed', async () => {
+    const fake = fakeGraph(() => {
+      throw new GraphError('other', 'bad', {
+        code: 100,
+        fbMessage: 'The specified scheduled publish time is invalid.',
+      })
+    })
+    const s = setup(
+      { scheduledAt: min(120) },
+      {
+        publishMode: 'facebook',
+        scheduleOnFb: (_g, input) =>
+          scheduleOnFb(fake.graph, input, { now: () => NOW.getTime() }),
+      },
+    )
+    await s.handler('t1')
+    expect(fake.calls).toHaveLength(1)
+    expect(s.row.status).toBe('queued')
+    expect(s.row.errorCode).toBeUndefined()
+    expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('đẩy lịch sớm bị lỗi thường: về queued có ghi chú, không tính lượt, không failed', async () => {
+    const s = setup(
+      { scheduledAt: min(120) },
+      { publishMode: 'facebook', scheduleOnFb: pubErr('final', 'other') },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('queued')
+    expect(s.row.attempts).toBe(0)
+    expect(s.row.note).toBe(FB_PUSH_FAILED_NOTE)
+    expect(s.row.errorCode).toBeUndefined()
+  })
+
+  it('lỗi mạng khi đẩy lịch: failed với message mơ hồ chuẩn, không enqueue', async () => {
+    const s = setup(
+      { scheduledAt: min(120) },
+      { publishMode: 'facebook', scheduleOnFb: pubErr('final', 'network') },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorMessage).toBe(UNKNOWN_OUTCOME_MESSAGE)
+    expect(s.enqueue).not.toHaveBeenCalled()
+    expect(s.fbJobs.confirm).not.toHaveBeenCalled()
   })
 })

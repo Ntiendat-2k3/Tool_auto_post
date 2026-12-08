@@ -1,4 +1,4 @@
-import type { PageDto } from '@tap/shared'
+import type { PageDto, ScheduleRule } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '../../lib/http-error'
 import type { PostsRepository } from './posts.repository'
@@ -12,13 +12,17 @@ const page = (id: string, status: PageDto['status'] = 'active'): PageDto => ({
   pictureUrl: null,
   status,
   publishMode: 'tool',
+  groupId: null,
+  rule: null,
 })
 
 function setup(
   opts: {
     pages?: PageDto[]
-    slots?: Record<string, { timeOfDay: string; weekdays: number[] }[]>
+    rule?: ScheduleRule
     media?: { id: string; kind: 'image' | 'video'; postId: string | null }[]
+    /** Kho giả: key `${pageId}:${kind}` ⇒ chuỗi bốc được. */
+    pool?: Record<string, string>
   } = {},
 ) {
   const pages = opts.pages ?? [page('p1'), page('p2')]
@@ -39,25 +43,36 @@ function setup(
       }
     },
   }
+  const consume = vi.fn(async (_ids: string[]) => {})
+  const peekMany = vi.fn(async (pageIds: string[], kind: string) =>
+    Object.fromEntries(
+      pageIds.map((id) => {
+        const text = opts.pool?.[`${id}:${kind}`]
+        return [id, text ? { id: `${id}-${kind}`, text } : null]
+      }),
+    ),
+  )
   const enqueue = vi.fn(async (_id: string, _at: Date) => {})
   const svc = createPostsService({
     posts,
     pages: {
       list: async () => pages,
-      getSlots: async (id: string) => opts.slots?.[id] ?? [],
     },
+    rules: { getEffectiveRule: async () => opts.rule ?? null },
+    pools: { peekMany, consume },
     settings: {
       getSchedulingParams: async () => ({
         spacingMinMinutes: 10,
         spacingMaxMinutes: 10,
         missedGraceHours: 6,
+        missedPolicy: 'shift_next_slot' as const,
       }),
     },
     enqueue,
     now: () => NOW,
     rng: () => 0,
   })
-  return { svc, enqueue, created }
+  return { svc, enqueue, created, peekMany, consume }
 }
 
 const draft = {
@@ -112,6 +127,20 @@ describe('posts.preview', () => {
     expect(r?.message).toContain('Trang p1')
   })
 
+  it('slots dùng quy tắc hiệu lực của trang', async () => {
+    const { svc } = setup({
+      rule: {
+        type: 'interval',
+        intervalMinutes: 60,
+        firstPostImmediately: true,
+        quietHours: false,
+      },
+    })
+    const out = await svc.preview({ ...draft, schedule: { mode: 'slots' } })
+    expect(out.map((t) => t.pageId)).toEqual(['p1', 'p2'])
+    expect(out[0]?.scheduledAt).toBe(NOW.toISOString())
+  })
+
   it('nội dung sau render quá dài thì 400', async () => {
     const { svc } = setup()
     const r = await status(
@@ -156,6 +185,13 @@ describe('posts.create', () => {
     expect(created[0]?.targets[0]?.scheduledAt).toEqual(
       new Date(t1.scheduledAt),
     )
+  })
+
+  it('draft: target lưu trạng thái draft và không enqueue', async () => {
+    const { svc, enqueue, created } = setup()
+    await svc.create({ ...draft, targets }, { draft: true })
+    expect(created[0]?.targets.map((t) => t.status)).toEqual(['draft', 'draft'])
+    expect(enqueue).not.toHaveBeenCalled()
   })
 
   it('enqueue lỗi sau commit vẫn trả thành công', async () => {
@@ -233,5 +269,110 @@ describe('posts.create', () => {
     const ok = setup({ media: [{ id: 'm1', kind: 'image', postId: null }] })
     await ok.svc.create({ ...photos, mediaIds: ['m1'], targets: one })
     expect(ok.created[0]?.mediaIds).toEqual(['m1'])
+  })
+})
+
+describe('kho nội dung trong preview/create', () => {
+  const poolOpts = {
+    pool: {
+      'p1:caption': 'caption kho 1',
+      'p2:caption': 'caption kho 2',
+      'p1:comment': 'comment kho 1',
+    },
+  }
+
+  it('preview: content/comment rỗng thì lấy từ kho kèm poolItemIds, không tiêu thụ', async () => {
+    const { svc, consume } = setup(poolOpts)
+    const out = await svc.preview({ ...draft, content: '' })
+    expect(out.map((t) => t.renderedContent)).toEqual([
+      'caption kho 1',
+      'caption kho 2',
+    ])
+    expect(out[0]?.renderedComment).toBe('comment kho 1')
+    expect(out[1]?.renderedComment).toBeNull()
+    expect(out[0]?.poolItemIds).toEqual(['p1-caption', 'p1-comment'])
+    expect(out[1]?.poolItemIds).toEqual(['p2-caption'])
+    expect(consume).not.toHaveBeenCalled()
+  })
+
+  it('preview: kho rỗng thì caption để trống, không lỗi (bài ảnh)', async () => {
+    const { svc } = setup({
+      media: [{ id: 'm1', kind: 'image', postId: null }],
+    })
+    const out = await svc.preview({
+      ...draft,
+      kind: 'photos',
+      mediaIds: ['m1'],
+      content: '',
+    })
+    expect(out[0]?.renderedContent).toBe('')
+  })
+
+  it('preview: bài link không có linkUrl và không có kho link thì 400', async () => {
+    const { svc } = setup()
+    const r = await status(
+      svc.preview({ ...draft, kind: 'link', content: 'x' }),
+    )
+    expect(r?.status).toBe(400)
+  })
+
+  it('preview: link lấy từ trang đầu có kho link, id chỉ ở target đầu', async () => {
+    const { svc } = setup({ pool: { 'p2:link': 'https://b.vn' } })
+    const out = await svc.preview({ ...draft, kind: 'link', content: 'x' })
+    expect(out.map((t) => t.linkUrl)).toEqual(['https://b.vn', 'https://b.vn'])
+    expect(out[0]?.poolItemIds).toEqual(['p2-link'])
+    expect(out[1]?.poolItemIds).toBeUndefined()
+  })
+
+  it('create: dùng đúng chữ client gửi và tiêu thụ theo poolItemIds', async () => {
+    const { svc, consume, created } = setup()
+    await svc.create({
+      ...draft,
+      kind: 'link',
+      content: '',
+      targets: [
+        {
+          pageId: 'p1',
+          scheduledAt: NOW.toISOString(),
+          renderedContent: 'đã xem 1',
+          renderedComment: 'cmt',
+          poolItemIds: ['a', 'b'],
+          linkUrl: 'https://a.vn',
+        },
+        {
+          pageId: 'p2',
+          scheduledAt: NOW.toISOString(),
+          renderedContent: 'đã xem 2',
+          renderedComment: null,
+          poolItemIds: ['c'],
+          linkUrl: 'https://a.vn',
+        },
+      ],
+    })
+    expect(created[0]?.post.linkUrl).toBe('https://a.vn')
+    expect(created[0]?.targets.map((t) => t.renderedContent)).toEqual([
+      'đã xem 1',
+      'đã xem 2',
+    ])
+    expect(consume).toHaveBeenCalledWith(['a', 'b', 'c'])
+  })
+
+  it('create: bài text rỗng thì 400 và không tiêu thụ', async () => {
+    const { svc, consume } = setup()
+    const r = await status(
+      svc.create({
+        ...draft,
+        content: '',
+        targets: ['p1', 'p2'].map((pageId) => ({
+          pageId,
+          scheduledAt: NOW.toISOString(),
+          renderedContent: '',
+          renderedComment: null,
+          poolItemIds: ['x'],
+        })),
+      }),
+    )
+    expect(r?.status).toBe(400)
+    expect(consume).not.toHaveBeenCalled()
   })
 })
