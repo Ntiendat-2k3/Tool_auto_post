@@ -3,7 +3,8 @@ import { type FSWatcher, watch } from 'chokidar'
 import { describeError } from '../lib/describe-error'
 import type { InboxService } from '../modules/inbox/inbox.service'
 
-const PARKED_DIR = /[/]_(trung|loi|bo_qua)([/]|$)/
+// chokidar trả đường dẫn kiểu `\` trên Windows: khớp cả hai loại dấu phân cách.
+const PARKED_DIR = /[\\/]_(trung|loi|bo_qua)([\\/]|$)/
 
 export const INBOX_SCAN_INTERVAL_MS = 5 * 60_000
 /** File phải không đổi trong ngần này thời gian mới được nhập (khớp awaitWriteFinish). */

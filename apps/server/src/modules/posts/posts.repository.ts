@@ -67,7 +67,11 @@ export function createPostsRepository(
         .where(
           and(
             inArray(postTargets.pageId, pageIds),
-            inArray(postTargets.status, ['queued', 'publishing']),
+            inArray(postTargets.status, [
+              'queued',
+              'publishing',
+              'scheduled_on_fb',
+            ]),
           ),
         )
       for (const r of rows) {

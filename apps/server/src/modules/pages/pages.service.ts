@@ -206,8 +206,23 @@ export function createPagesService(deps: {
       if (status !== 'active' && status !== 'disabled') {
         throw new HttpError(400, 'invalid_input', 'Trạng thái không hợp lệ')
       }
-      await requirePage(id)
+      const page = await requirePage(id)
       await repo.setStatus(id, status)
+      if (page.publishMode === 'facebook' && page.status !== status) {
+        // Tắt trang: gỡ bài đã hẹn trên Facebook về `queued` như khi đổi về `tool`
+        // (đến giờ sẽ failed "Trang đang tắt" thay vì Facebook tự đăng).
+        // Bật lại: gửi job để đẩy lịch lại các bài `queued`.
+        const r = await deps.onPublishModeChange?.({
+          pageId: id,
+          from: status === 'disabled' ? 'facebook' : 'tool',
+          to: status === 'disabled' ? 'tool' : 'facebook',
+        })
+        for (const f of r?.failed ?? []) {
+          console.error(
+            `[pages] tắt trang ${id}: không gỡ được bài hẹn ${f.id} trên Facebook: ${f.error}`,
+          )
+        }
+      }
       return withRule(await requirePage(id))
     },
 

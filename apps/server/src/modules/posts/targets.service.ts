@@ -9,6 +9,7 @@ import {
 } from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
 import { planSchedule, ScheduleError } from '../scheduling/plan-schedule'
+import { clearShiftNote } from '../scheduling/shift-note'
 import type { FbScheduleSync } from './fb-schedule-sync'
 import type { PostLookup } from './posts.repository'
 import type {
@@ -106,6 +107,7 @@ export function createTargetsService(deps: {
       if (at && at.getTime() < current.getTime())
         throw bad('Giờ đăng đã ở quá khứ')
       const when = at ?? current
+      const prev = await load(id)
       const row = await write(id, RETRYABLE, {
         status: 'queued',
         attempts: 0,
@@ -113,6 +115,8 @@ export function createTargetsService(deps: {
         originalScheduledAt: when,
         errorCode: null,
         errorMessage: null,
+        // Giờ mới do người dùng đặt: đếm lại số lần dời từ đầu.
+        note: clearShiftNote(prev.note),
       })
       await enqueueAt(row, when)
       return toDto(row)
@@ -162,6 +166,7 @@ export function createTargetsService(deps: {
         if (at.getTime() < now().getTime()) throw bad('Giờ đăng đã ở quá khứ')
         set.scheduledAt = at
         set.originalScheduledAt = at
+        set.note = clearShiftNote(row.note)
         if (row.status !== 'queued') {
           set.status = 'queued'
           set.attempts = 0

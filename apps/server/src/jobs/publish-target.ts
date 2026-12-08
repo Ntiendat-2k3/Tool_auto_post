@@ -21,7 +21,7 @@ import {
 } from '../modules/posts/publish.repository'
 import type { RulesRepository } from '../modules/rules/rules.repository'
 import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
-import { MAX_SHIFTS, rescheduleMissed, shiftCount } from './reschedule-missed'
+import { isOverdue, rescheduleOverdueOfPage } from './reschedule-missed'
 
 const SKEW_MS = 30_000
 const MIN = 60_000
@@ -29,6 +29,8 @@ const DAY = 24 * 60 * MIN
 const RETRY_MINUTES = [1, 5, 15]
 /** Ghi chú target có loại bài Facebook không hẹn giờ được (đăng theo kiểu tool). */
 export const FB_UNSUPPORTED_NOTE = 'fb_schedule_unsupported'
+/** Ghi chú target đẩy lịch lên Facebook bị lỗi: sẽ đăng theo kiểu tool lúc đến giờ. */
+export const FB_PUSH_FAILED_NOTE = 'fb_push_failed'
 
 type PageStatus = 'active' | 'disabled' | 'token_invalid'
 
@@ -88,7 +90,17 @@ export const MSG_PAGE_DISABLED = 'Trang đang tắt'
 const WRITE_CAUSE_KINDS = ['network', 'server', 'transient'] as const
 
 function withNote(note: string | null, tag: string): string {
+  if (note?.split(' ').includes(tag)) return note
   return note ? `${note} ${tag}` : tag
+}
+
+function withoutNote(note: string | null, tag: string): string | null {
+  if (!note) return note
+  const rest = note
+    .split(' ')
+    .filter((w) => w !== '' && w !== tag)
+    .join(' ')
+  return rest === '' ? null : rest
 }
 
 function isOneOf(kind: string, list: readonly string[]) {
@@ -275,14 +287,35 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         )
         return
       }
-      await onPublishError(err, target, attempts, async (at) => {
-        // Giữ nguyên giờ đăng; chỉ thử đẩy lại lúc `at`.
-        await targets.update(target.id, ['publishing'], {
-          status: 'queued',
-          attempts,
-        })
-        await enqueue(target.id, at)
+      const pe = err instanceof PublishError ? err : null
+      if (
+        pe &&
+        pe.phase === 'final' &&
+        isOneOf(pe.cause.kind, WRITE_CAUSE_KINDS)
+      ) {
+        // Không rõ Facebook đã nhận bài hẹn chưa: failed để tránh đăng trùng.
+        await onPublishError(err, target, attempts, async () => {})
+        return
+      }
+      // Đẩy lịch sớm bị lỗi: chưa đến giờ đăng nên không failed, không tính lượt.
+      // Trả về queued kèm ghi chú; job đúng giờ sẽ đăng theo kiểu tool.
+      if (pe?.cause.kind === 'token') {
+        try {
+          await pages.check(target.pageId)
+        } catch (checkErr) {
+          log(
+            `kiểm tra token trang ${target.pageId} lỗi: ${describeError(checkErr)}`,
+          )
+        }
+      }
+      await targets.update(target.id, ['publishing'], {
+        status: 'queued',
+        publishingStartedAt: null,
+        note: withNote(current.note, FB_PUSH_FAILED_NOTE),
       })
+      log(
+        `target ${target.id} (trang ${target.pageId}) đẩy lịch lỗi (${describeError(err)}), đăng kiểu tool lúc đến giờ`,
+      )
       return
     }
 
@@ -298,6 +331,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       fbScheduledAt: now(),
       commentDueAt,
       attempts,
+      note: withoutNote(current.note, FB_PUSH_FAILED_NOTE),
       errorCode: null,
       errorMessage: null,
     })
@@ -327,23 +361,15 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     const params = await settings.getSchedulingParams()
 
     // 2. Trễ quá hạn ⇒ dời sang khung kế tiếp (shift_next_slot) hoặc missed.
-    // Từ lần dời thứ hai, hạn trễ tính từ scheduled_at mới để không dời mãi.
-    const shifts = shiftCount(target.note)
-    const lateFrom =
-      shifts === 0 ? target.originalScheduledAt : target.scheduledAt
-    if (
-      t0.getTime() - lateFrom.getTime() >
-      params.missedGraceHours * 3_600_000
-    ) {
-      if (
-        params.missedPolicy === 'shift_next_slot' &&
-        shifts < MAX_SHIFTS &&
-        (await rescheduleMissed(
-          { targets, rules: deps.rules, now, enqueue },
+    // shift_next_slot dời cùng lúc mọi bài quá hạn của trang theo thứ tự giờ gốc.
+    const graceMs = params.missedGraceHours * 3_600_000
+    if (isOverdue(target, t0, graceMs)) {
+      if (params.missedPolicy === 'shift_next_slot') {
+        await rescheduleOverdueOfPage(
+          { targets, rules: deps.rules, now, enqueue, log },
           target,
-        ))
-      ) {
-        log(`target ${target.id} (trang ${target.pageId}) quá hạn, dời khung`)
+          graceMs,
+        )
         return
       }
       await targets.update(target.id, ['queued'], { status: 'missed' })

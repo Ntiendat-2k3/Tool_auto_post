@@ -103,7 +103,7 @@ export function createPostsService(deps: {
         }
       }
       const busyByPage = await posts.busyByPage(draft.pageIds)
-      // Mốc 'bài trước' = target queued/publishing muộn nhất của trang.
+      // Mốc 'bài trước' = target queued/publishing/scheduled_on_fb muộn nhất của trang.
       const lastByPage: Record<string, Date | null> = {}
       for (const id of draft.pageIds) {
         const times = busyByPage[id] ?? []

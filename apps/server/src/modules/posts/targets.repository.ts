@@ -38,6 +38,7 @@ export type TargetPatch = Partial<{
   permalink: string | null
   fbScheduledAt: Date | null
   commentDueAt: Date | null
+  note: string | null
 }>
 
 export type TargetsRepository = {

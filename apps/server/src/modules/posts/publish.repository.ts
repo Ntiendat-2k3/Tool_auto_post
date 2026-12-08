@@ -9,7 +9,6 @@ import {
   lt,
   lte,
   max,
-  ne,
   notInArray,
 } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
@@ -48,17 +47,25 @@ export type PublishPatch = Partial<{
   note: string | null
 }>
 
+export type PageScheduleRow = {
+  id: string
+  status: TargetStatus
+  scheduledAt: Date
+  originalScheduledAt: Date
+  note: string | null
+}
+
 /** Truy vấn dành cho worker đăng bài. */
 export type PublishRepository = {
   getTarget(id: string): Promise<PublishTarget | null>
   /** Media của bài, theo `order`; path tương đối so với MEDIA_DIR. */
   mediaOf(postId: string): Promise<{ path: string; mime: string }[]>
   lastPublishedAt(pageId: string): Promise<Date | null>
-  /** Giờ hẹn của các target queued khác của trang (trừ `excludeId`). */
-  queuedScheduledTimes(
-    pageId: string,
-    excludeId: string,
-  ): Promise<{ scheduledAt: Date; originalScheduledAt: Date }[]>
+  /**
+   * Target `queued` và `scheduled_on_fb` của trang: dùng tính khung trống và mốc
+   * nối tiếp khi dời bài quá hạn (bài đã hẹn trên Facebook vẫn chiếm khung).
+   */
+  scheduleRowsOfPage(pageId: string): Promise<PageScheduleRow[]>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
   update(
     id: string,
@@ -73,10 +80,12 @@ export type PublishRepository = {
     message: string,
     exclude?: readonly string[],
   ): Promise<{ id: string; pageId: string }[]>
-  /** Target queued có scheduled_at <= until. */
+  /** Target queued có scheduled_at <= until, theo original_scheduled_at rồi scheduled_at. */
   dueQueued(until: Date): Promise<{ id: string; scheduledAt: Date }[]>
   /** Target queued của trang chế độ `facebook` có scheduled_at trong (from, to]. */
   queuedForFbPush(from: Date, to: Date): Promise<{ id: string }[]>
+  /** Target `scheduled_on_fb` có scheduled_at < before (chưa xác nhận đã lên). */
+  staleScheduledOnFb(before: Date): Promise<{ id: string }[]>
 }
 
 /** Mã lỗi: không rõ bài đã lên trang hay chưa (kẹt hoặc lỗi mạng/server ở bước cuối). */
@@ -137,21 +146,22 @@ export function createPublishRepository(
         )
       return rows[0]?.at ?? null
     },
-    async queuedScheduledTimes(pageId, excludeId) {
-      const rows = await db
+    async scheduleRowsOfPage(pageId) {
+      return db
         .select({
+          id: postTargets.id,
+          status: postTargets.status,
           scheduledAt: postTargets.scheduledAt,
           originalScheduledAt: postTargets.originalScheduledAt,
+          note: postTargets.note,
         })
         .from(postTargets)
         .where(
           and(
             eq(postTargets.pageId, pageId),
-            eq(postTargets.status, 'queued'),
-            ne(postTargets.id, excludeId),
+            inArray(postTargets.status, ['queued', 'scheduled_on_fb']),
           ),
         )
-      return rows
     },
     async update(id, statuses, patch, opts) {
       if (!UUID.test(id)) return false
@@ -201,6 +211,10 @@ export function createPublishRepository(
             lte(postTargets.scheduledAt, until),
           ),
         )
+        .orderBy(
+          asc(postTargets.originalScheduledAt),
+          asc(postTargets.scheduledAt),
+        )
     },
     queuedForFbPush(from, to) {
       return db
@@ -213,6 +227,17 @@ export function createPublishRepository(
             eq(postTargets.status, 'queued'),
             gt(postTargets.scheduledAt, from),
             lte(postTargets.scheduledAt, to),
+          ),
+        )
+    },
+    staleScheduledOnFb(before) {
+      return db
+        .select({ id: postTargets.id })
+        .from(postTargets)
+        .where(
+          and(
+            eq(postTargets.status, 'scheduled_on_fb'),
+            lt(postTargets.scheduledAt, before),
           ),
         )
     },

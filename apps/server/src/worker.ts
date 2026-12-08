@@ -5,7 +5,10 @@ import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { ALERTS_CHECK_CRON, alertsCheck } from './jobs/alerts-check'
 import { createBoss } from './jobs/boss'
-import { createConfirmFbPublishedHandler } from './jobs/confirm-fb-published'
+import {
+  createConfirmFbPublishedHandler,
+  MAX_CONFIRM_RECHECKS,
+} from './jobs/confirm-fb-published'
 import {
   createDailyStats,
   DAILY_SUMMARY_CRON,
@@ -71,6 +74,7 @@ async function startWithBackoff(): Promise<{
       const enqueue = (id: string, at: Date) => enqueueTarget(started, id, at)
       const now = () => new Date()
       const inFlight = new Set<string>()
+      const confirmSent = new Map<string, number>()
       const handle = createPublishTargetHandler({
         targets: c.publishRepo,
         rules: c.rulesRepo,
@@ -100,6 +104,13 @@ async function startWithBackoff(): Promise<{
           log,
           inFlight: () => [...inFlight],
           notifyFailed: c.notifier.notifyFailed,
+          // Kiểm tra một lần (lượt cuối): chưa lên thì cảnh báo, không mở chuỗi kiểm tra mới.
+          fbConfirm: {
+            targets: c.publishRepo,
+            confirm: (id, at) =>
+              enqueueConfirm(started, id, at, MAX_CONFIRM_RECHECKS + 1),
+            sent: confirmSent,
+          },
         }).catch((err) =>
           console.error('[worker] sweep lỗi:', describeError(err)),
         )

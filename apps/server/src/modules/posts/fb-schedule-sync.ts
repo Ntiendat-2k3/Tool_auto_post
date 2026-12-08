@@ -11,6 +11,7 @@ import {
   FB_SCHEDULE_MIN_LEAD_MS,
   updateScheduled,
 } from '../facebook/publishers'
+import { clearShiftNote } from '../scheduling/shift-note'
 import type {
   TargetPatch,
   TargetRow,
@@ -115,6 +116,7 @@ export function createFbScheduleSync(deps: {
           status: 'queued',
           scheduledAt: at,
           originalScheduledAt: at,
+          note: clearShiftNote(row.note),
           fbPostId: null,
           permalink: null,
           fbScheduledAt: null,
@@ -144,7 +146,13 @@ export function createFbScheduleSync(deps: {
         : null
       await write(row.id, {
         ...content,
-        ...(at ? { scheduledAt: at, originalScheduledAt: at } : {}),
+        ...(at
+          ? {
+              scheduledAt: at,
+              originalScheduledAt: at,
+              note: clearShiftNote(row.note),
+            }
+          : {}),
         commentDueAt,
       })
       // Job theo sau cho giờ mới; job cũ tự bỏ qua vì giờ chưa tới.

@@ -160,7 +160,7 @@ export function createInboxService(deps: {
     return `${ym}/${randomUUID()}.${extForMime(mime)}`
   }
 
-  /** `pending` = số target queued/publishing của trang (busyByPage). */
+  /** `pending` = số target queued/publishing/scheduled_on_fb của trang (busyByPage). */
   async function pickPage(
     candidates: PageDto[],
     filePath: string,

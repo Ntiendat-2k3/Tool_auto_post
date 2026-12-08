@@ -142,6 +142,8 @@ export function createAlertsRepository(
     },
 
     async dismiss(id) {
+      // id không phải UUID: Postgres báo lỗi kiểu; coi như không tìm thấy (404).
+      if (!UUID.test(id)) return false
       const rows = await db
         .update(alerts)
         .set({ dismissed: true })
@@ -151,6 +153,8 @@ export function createAlertsRepository(
     },
   }
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Truy vấn dữ liệu cho các mục kiểm tra. */
 export type CheckQueries = {
