@@ -8,7 +8,7 @@ import { ThemeSwitch } from '../molecules/ThemeSwitch'
 export const menuItems = [
   { key: '/', number: '01', text: 'Tổng quan', enabled: true },
   { key: '/soan-bai', number: '02', text: 'Soạn bài', enabled: true },
-  { key: '/queue', number: '03', text: 'Hàng đợi', enabled: false },
+  { key: '/hang-doi', number: '03', text: 'Hàng đợi', enabled: true },
   { key: '/fanpage', number: '04', text: 'Fanpage', enabled: true },
   { key: '/cai-dat', number: '05', text: 'Cài đặt', enabled: true },
 ]

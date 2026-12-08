@@ -1,0 +1,48 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UpdateTarget } from '@tap/shared'
+import { ApiError } from '../../shared/lib/http'
+import {
+  cancelTarget,
+  fetchTargets,
+  retryTarget,
+  type TargetFilter,
+  updateTarget,
+} from './queue.api'
+
+export function useTargets(filter: TargetFilter) {
+  return useQuery({
+    queryKey: ['targets', filter],
+    queryFn: () => fetchTargets(filter),
+    refetchInterval: 15_000,
+  })
+}
+
+// Sau mỗi thao tác tải lại danh sách và tổng quan; lỗi 409 cũng tải lại.
+export function useTargetMutations() {
+  const qc = useQueryClient()
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['targets'] }),
+      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+    ])
+  const opts = {
+    onSuccess: refresh,
+    onError: (e: unknown) => {
+      if (e instanceof ApiError && e.status === 409) {
+        void qc.invalidateQueries({ queryKey: ['targets'] })
+      }
+    },
+  }
+  return {
+    cancel: useMutation({ mutationFn: cancelTarget, ...opts }),
+    retry: useMutation({
+      mutationFn: (v: { id: string; at?: string }) => retryTarget(v.id, v.at),
+      ...opts,
+    }),
+    update: useMutation({
+      mutationFn: (v: { id: string; body: UpdateTarget }) =>
+        updateTarget(v.id, v.body),
+      ...opts,
+    }),
+  }
+}

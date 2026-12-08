@@ -43,8 +43,7 @@ function ComposePage() {
         onConfirm={async (body) => {
           await createPost(body)
           message.success('Đã tạo bài đăng')
-          // Task 15 sẽ chuyển sang /hang-doi khi route đó tồn tại.
-          await navigate({ to: '/' })
+          await navigate({ to: '/hang-doi' })
         }}
       />
     </div>

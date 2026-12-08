@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CaiDatRouteImport } from './routes/cai-dat'
 import { Route as FanpageRouteImport } from './routes/fanpage'
+import { Route as HangDoiRouteImport } from './routes/hang-doi'
 import { Route as SoanBaiRouteImport } from './routes/soan-bai'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +30,11 @@ const FanpageRoute = FanpageRouteImport.update({
   path: '/fanpage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HangDoiRoute = HangDoiRouteImport.update({
+  id: '/hang-doi',
+  path: '/hang-doi',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SoanBaiRoute = SoanBaiRouteImport.update({
   id: '/soan-bai',
   path: '/soan-bai',
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cai-dat': typeof CaiDatRoute
   '/fanpage': typeof FanpageRoute
+  '/hang-doi': typeof HangDoiRoute
   '/soan-bai': typeof SoanBaiRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cai-dat': typeof CaiDatRoute
   '/fanpage': typeof FanpageRoute
+  '/hang-doi': typeof HangDoiRoute
   '/soan-bai': typeof SoanBaiRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,22 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/cai-dat': typeof CaiDatRoute
   '/fanpage': typeof FanpageRoute
+  '/hang-doi': typeof HangDoiRoute
   '/soan-bai': typeof SoanBaiRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/cai-dat' | '/fanpage' | '/soan-bai'
+  fullPaths: '/' | '/cai-dat' | '/fanpage' | '/hang-doi' | '/soan-bai'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/cai-dat' | '/fanpage' | '/soan-bai'
-  id: '__root__' | '/' | '/cai-dat' | '/fanpage' | '/soan-bai'
+  to: '/' | '/cai-dat' | '/fanpage' | '/hang-doi' | '/soan-bai'
+  id: '__root__' | '/' | '/cai-dat' | '/fanpage' | '/hang-doi' | '/soan-bai'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CaiDatRoute: typeof CaiDatRoute
   FanpageRoute: typeof FanpageRoute
+  HangDoiRoute: typeof HangDoiRoute
   SoanBaiRoute: typeof SoanBaiRoute
 }
 
@@ -92,6 +102,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FanpageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/hang-doi': {
+      id: '/hang-doi'
+      path: '/hang-doi'
+      fullPath: '/hang-doi'
+      preLoaderRoute: typeof HangDoiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/soan-bai': {
       id: '/soan-bai'
       path: '/soan-bai'
@@ -106,6 +123,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CaiDatRoute: CaiDatRoute,
   FanpageRoute: FanpageRoute,
+  HangDoiRoute: HangDoiRoute,
   SoanBaiRoute: SoanBaiRoute,
 }
 export const routeTree = rootRouteImport
