@@ -2,26 +2,34 @@ import { TARGET_STATUSES, updateTargetSchema } from '@tap/shared'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parse, readJson } from '../../lib/route-input'
+import { csvFilename, toCsv } from './export-csv'
 import type { TargetsService } from './targets.service'
 
 const filterSchema = z.object({
   pageId: z.string().min(1).optional(),
   status: z.enum(TARGET_STATUSES).optional(),
+  groupId: z.string().min(1).optional(),
 })
+const queryFilter = (c: { req: { query(k: string): string | undefined } }) =>
+  parse(filterSchema, {
+    pageId: c.req.query('pageId'),
+    status: c.req.query('status'),
+    groupId: c.req.query('groupId'),
+  })
 const retryBody = z.object({ at: z.iso.datetime().optional() })
 
 export function targetsRoutes(svc: TargetsService) {
   return new Hono()
-    .get('/', async (c) =>
-      c.json(
-        await svc.list(
-          parse(filterSchema, {
-            pageId: c.req.query('pageId'),
-            status: c.req.query('status'),
-          }),
-        ),
-      ),
-    )
+    .get('/', async (c) => c.json(await svc.list(queryFilter(c))))
+    .get('/export.csv', async (c) => {
+      const rows = await svc.list(queryFilter(c))
+      return new Response(toCsv(rows), {
+        headers: {
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': `attachment; filename="${csvFilename(new Date())}"`,
+        },
+      })
+    })
     .post('/:id/cancel', async (c) =>
       c.json(await svc.cancel(c.req.param('id'))),
     )

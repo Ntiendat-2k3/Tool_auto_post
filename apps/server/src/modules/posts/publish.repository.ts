@@ -112,12 +112,17 @@ export function createPublishRepository(
         .where(eq(postTargets.id, id))
       return rows[0] ?? null
     },
-    mediaOf(postId) {
-      return db
+    async mediaOf(postId) {
+      const rows = await db
         .select({ path: media.path, mime: media.mime })
         .from(media)
         .where(eq(media.postId, postId))
         .orderBy(asc(media.order))
+      // File đã dọn không thể đăng; không được lặng lẽ đăng thiếu media.
+      return rows.map((r) => {
+        if (!r.path) throw new Error('File media đã được dọn, không đăng được')
+        return { path: r.path, mime: r.mime }
+      })
     },
     async lastPublishedAt(pageId) {
       const rows = await db

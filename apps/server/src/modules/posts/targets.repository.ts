@@ -39,7 +39,11 @@ export type TargetPatch = Partial<{
 }>
 
 export type TargetsRepository = {
-  list(filter: { pageId?: string; status?: TargetStatus }): Promise<TargetRow[]>
+  list(filter: {
+    pageId?: string
+    status?: TargetStatus
+    groupId?: string
+  }): Promise<TargetRow[]>
   get(id: string): Promise<TargetRow | null>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
   updateIf(
@@ -85,10 +89,11 @@ export function createTargetsRepository(
       .innerJoin(posts, eq(posts.id, postTargets.postId))
 
   return {
-    list({ pageId, status }) {
+    list({ pageId, status, groupId }) {
       const conds = [
         pageId ? eq(postTargets.pageId, pageId) : undefined,
         status ? eq(postTargets.status, status) : undefined,
+        groupId ? eq(pages.groupId, groupId) : undefined,
       ]
       return base()
         .where(and(...conds))

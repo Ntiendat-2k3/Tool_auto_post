@@ -16,6 +16,7 @@ import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
+import { createCleanupRepo, createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
 import { createTargetsService } from './modules/posts/targets.service'
@@ -96,6 +97,11 @@ const app = createApp({
   media: createMediaService({
     repo: mediaRepo,
     mediaDir,
+  }),
+  mediaCleanup: createMediaCleanup({
+    repo: createCleanupRepo(db),
+    mediaDir,
+    settings,
   }),
   posts: postsService,
   targets: createTargetsService({

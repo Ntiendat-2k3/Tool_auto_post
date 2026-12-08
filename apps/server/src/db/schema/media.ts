@@ -15,7 +15,8 @@ export const media = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     postId: uuid('post_id').references(() => posts.id),
-    path: text('path').notNull(),
+    /** null sau khi file đã được dọn (deleted_at có giá trị). */
+    path: text('path'),
     mime: text('mime').notNull(),
     size: bigint('size', { mode: 'number' }).notNull(),
     kind: text('kind').$type<'image' | 'video'>().notNull(),
@@ -28,6 +29,7 @@ export const media = pgTable(
       .notNull()
       .default('upload'),
     order: integer('order').notNull().default(0),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

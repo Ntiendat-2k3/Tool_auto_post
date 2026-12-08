@@ -75,7 +75,11 @@ export function createTargetsService(deps: {
   }
 
   return {
-    async list(filter: { pageId?: string; status?: TargetStatus }) {
+    async list(filter: {
+      pageId?: string
+      status?: TargetStatus
+      groupId?: string
+    }) {
       return (await targets.list(filter)).map(toDto)
     },
 

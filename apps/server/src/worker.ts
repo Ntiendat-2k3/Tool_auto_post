@@ -12,6 +12,7 @@ import {
   dailySummary,
 } from './jobs/daily-summary'
 import { startInboxWatcher } from './jobs/inbox-watcher'
+import { MEDIA_CLEANUP_CRON, mediaCleanup } from './jobs/media-cleanup'
 import { createPostDueCommentHandler } from './jobs/post-due-comment'
 import { createPublishTargetHandler } from './jobs/publish-target'
 import { PUSH_FB_SCHEDULE_CRON, pushFbSchedule } from './jobs/push-fb-schedule'
@@ -25,6 +26,7 @@ import {
   enqueueDueComment,
   enqueueTarget,
   ensureQueues,
+  MEDIA_CLEANUP,
   POST_DUE_COMMENT,
   PUBLISH_TARGET,
   PUSH_FB_SCHEDULE,
@@ -39,6 +41,7 @@ import {
 } from './modules/facebook/publishers'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
+import { createCleanupRepo, createMediaCleanup } from './modules/media/cleanup'
 import { createPostsService } from './modules/posts/posts.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
@@ -194,6 +197,21 @@ async function startWithBackoff(): Promise<{
           })
         } catch (err) {
           console.error('[worker] daily-summary lỗi:', describeError(err))
+        }
+      })
+      await started.schedule(MEDIA_CLEANUP, MEDIA_CLEANUP_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      const cleanup = createMediaCleanup({
+        repo: createCleanupRepo(c.db),
+        mediaDir: c.mediaDir,
+        settings: c.settings,
+      })
+      await started.work(MEDIA_CLEANUP, async () => {
+        try {
+          await mediaCleanup({ cleanup, log })
+        } catch (err) {
+          console.error('[worker] media-cleanup lỗi:', describeError(err))
         }
       })
       const postsService = createPostsService({

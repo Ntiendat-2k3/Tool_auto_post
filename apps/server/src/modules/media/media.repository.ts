@@ -4,7 +4,7 @@ import { media } from '../../db/schema'
 
 export type MediaRow = {
   id: string
-  path: string
+  path: string | null
   mime: string
   size: number
   kind: 'image' | 'video'
@@ -13,7 +13,9 @@ export type MediaRow = {
   durationSec: number | null
 }
 
-export type MediaInsert = Omit<MediaRow, 'id'> & {
+export type MediaInsert = Omit<MediaRow, 'id' | 'path'> & {
+  path: string
+} & {
   sha256?: string
   source?: 'upload' | 'inbox'
 }

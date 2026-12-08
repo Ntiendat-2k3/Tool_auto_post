@@ -14,6 +14,9 @@ export const ALERTS_CHECK = 'alerts-check'
 /** Tóm tắt hằng ngày gửi Telegram (cron 21:00). */
 export const DAILY_SUMMARY = 'daily-summary'
 
+/** Dọn file media của bài đã đăng (cron 04:30). */
+export const MEDIA_CLEANUP = 'media-cleanup'
+
 /** Cao hơn nhiều so với thời gian upload video/reel dài nhất (mặc định pg-boss chỉ 15 phút). */
 export const PUBLISH_EXPIRE_SECONDS = 2 * 60 * 60
 
@@ -24,6 +27,7 @@ const QUEUES = [
   CONFIRM_FB_PUBLISHED,
   ALERTS_CHECK,
   DAILY_SUMMARY,
+  MEDIA_CLEANUP,
 ] as const
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {
