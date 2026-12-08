@@ -43,9 +43,18 @@ export async function rescheduleMissed(
 ): Promise<Date | null> {
   const rule = await deps.rules.getEffectiveRule(target.pageId)
   if (!rule) return null
-  const busy = await deps.targets.queuedScheduledTimes(target.pageId, target.id)
-  const lastScheduled = busy.length
-    ? new Date(Math.max(...busy.map((d) => d.getTime())))
+  const others = await deps.targets.queuedScheduledTimes(
+    target.pageId,
+    target.id,
+  )
+  const busy = others.map((o) => o.scheduledAt)
+  // Chỉ nối tiếp sau các bài dự định đăng trước nó (original_scheduled_at sớm hơn).
+  const before = others.filter(
+    (o) =>
+      o.originalScheduledAt.getTime() < target.originalScheduledAt.getTime(),
+  )
+  const lastScheduled = before.length
+    ? new Date(Math.max(...before.map((o) => o.scheduledAt.getTime())))
     : null
   let at: Date
   try {

@@ -49,8 +49,11 @@ export type PublishRepository = {
   /** Media của bài, theo `order`; path tương đối so với MEDIA_DIR. */
   mediaOf(postId: string): Promise<{ path: string; mime: string }[]>
   lastPublishedAt(pageId: string): Promise<Date | null>
-  /** scheduled_at của các target queued khác của trang (trừ `excludeId`). */
-  queuedScheduledTimes(pageId: string, excludeId: string): Promise<Date[]>
+  /** Giờ hẹn của các target queued khác của trang (trừ `excludeId`). */
+  queuedScheduledTimes(
+    pageId: string,
+    excludeId: string,
+  ): Promise<{ scheduledAt: Date; originalScheduledAt: Date }[]>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
   update(
     id: string,
@@ -122,7 +125,10 @@ export function createPublishRepository(
     },
     async queuedScheduledTimes(pageId, excludeId) {
       const rows = await db
-        .select({ at: postTargets.scheduledAt })
+        .select({
+          scheduledAt: postTargets.scheduledAt,
+          originalScheduledAt: postTargets.originalScheduledAt,
+        })
         .from(postTargets)
         .where(
           and(
@@ -131,7 +137,7 @@ export function createPublishRepository(
             ne(postTargets.id, excludeId),
           ),
         )
-      return rows.map((r) => r.at)
+      return rows
     },
     async update(id, statuses, patch, opts) {
       if (!UUID.test(id)) return false

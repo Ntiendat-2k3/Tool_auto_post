@@ -31,7 +31,7 @@ function setup(
     check?: () => Promise<unknown>
     rule?: ScheduleRule | null
     missedPolicy?: 'shift_next_slot' | 'mark_missed'
-    busy?: Date[]
+    busy?: { scheduledAt: Date; originalScheduledAt: Date }[]
   } = {},
 ) {
   const row: Row = {
@@ -237,20 +237,21 @@ describe('publish-target handler', () => {
   it('ba target cùng quá hạn chạy theo thứ tự cũ thì ra ba khung khác nhau', async () => {
     const rows = [-9, -8, -7].map((h, i) => ({
       id: `t${i}`,
+      original: min(h * 60),
       at: min(h * 60),
     }))
-    const times: Date[] = []
     for (const r of rows) {
-      const others = rows.filter((o) => o.id !== r.id)
-      const busy = [...others.map((o) => o.at), ...times]
+      const busy = rows
+        .filter((o) => o.id !== r.id)
+        .map((o) => ({ scheduledAt: o.at, originalScheduledAt: o.original }))
       const s = setup(
-        { id: r.id, originalScheduledAt: r.at, scheduledAt: r.at },
+        { id: r.id, originalScheduledAt: r.original, scheduledAt: r.at },
         { rule: INTERVAL_6H, busy },
       )
       await s.handler(r.id)
-      times.push(s.row.scheduledAt)
       r.at = s.row.scheduledAt
     }
+    const times = rows.map((r) => r.at)
     expect(times.map((d) => d.getTime())).toEqual([
       NOW.getTime(),
       min(6 * 60).getTime(),
@@ -262,10 +263,30 @@ describe('publish-target handler', () => {
     // 10:00Z = 17:00 VN; bài khác lúc 20:00 VN + 6 giờ = 02:00 ⇒ 06:00 VN = 23:00Z
     const s = setup(
       { originalScheduledAt: min(-7 * 60), scheduledAt: min(-7 * 60) },
-      { rule: { ...INTERVAL_6H, quietHours: true }, busy: [min(3 * 60)] },
+      {
+        rule: { ...INTERVAL_6H, quietHours: true },
+        busy: [{ scheduledAt: min(3 * 60), originalScheduledAt: min(-8 * 60) }],
+      },
     )
     await s.handler('t1')
     expect(s.row.scheduledAt).toEqual(new Date('2026-12-08T23:00:00Z'))
+  })
+
+  it('có bài khác hẹn 3 ngày sau thì bài quá hạn vẫn dời về khung trống gần, không xếp sau bài đó', async () => {
+    const s = setup(
+      { originalScheduledAt: min(-7 * 60), scheduledAt: min(-7 * 60) },
+      {
+        rule: INTERVAL_6H,
+        busy: [
+          {
+            scheduledAt: min(3 * 24 * 60),
+            originalScheduledAt: min(3 * 24 * 60),
+          },
+        ],
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.scheduledAt).toEqual(NOW)
   })
 
   it('mark_missed thì missed, không dời', async () => {
