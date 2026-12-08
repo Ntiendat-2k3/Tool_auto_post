@@ -6,7 +6,10 @@ import type {
   PublishResult,
 } from '../modules/facebook/publishers'
 import { PublishError } from '../modules/facebook/publishers'
-import type { PublishRepository } from '../modules/posts/publish.repository'
+import {
+  type PublishRepository,
+  UNKNOWN_OUTCOME_CODE,
+} from '../modules/posts/publish.repository'
 import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
 
 const SKEW_MS = 30_000
@@ -129,6 +132,8 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       { scheduledAtLte: new Date(t0.getTime() + SKEW_MS) },
     )
     if (!claimed) return
+    // Đọc lại sau khi chiếm: bản sửa nội dung lưu giữa bước 1 và 5 phải được đăng.
+    const current = (await targets.getTarget(target.id)) ?? target
 
     const attempts = target.attempts + 1
     let token: string
@@ -140,7 +145,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         pageId: target.pageId,
         pageToken: token,
         kind: target.kind as PostKind,
-        content: target.renderedContent ?? '',
+        content: current.renderedContent ?? '',
         linkUrl: target.linkUrl ?? undefined,
         media: mediaRows.map((m) => ({
           path: deps.resolveMediaPath(m.path),
@@ -169,7 +174,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       if (pe.phase === 'final' && isOneOf(cause.kind, WRITE_CAUSE_KINDS)) {
         await fail(target.id, target.pageId, {
           attempts,
-          code,
+          code: UNKNOWN_OUTCOME_CODE,
           message: UNKNOWN_OUTCOME_MESSAGE,
         })
         return
@@ -234,13 +239,13 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       errorMessage: null,
     })
     log(`target ${target.id} (trang ${target.pageId}) published`)
-    if (target.renderedComment) {
+    if (current.renderedComment) {
       try {
         await deps.postComment(
           graph,
           result.commentObjectId,
           token,
-          target.renderedComment,
+          current.renderedComment,
         )
       } catch (err) {
         const detail =

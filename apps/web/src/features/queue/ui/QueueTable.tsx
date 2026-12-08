@@ -23,6 +23,8 @@ const ACTION_LABEL: Record<TargetAction, string> = {
   open: 'Mở bài',
 }
 
+const UNKNOWN_OUTCOME_CODE = 'unknown_outcome'
+
 type Dialog =
   | { kind: 'edit'; target: TargetDto }
   | { kind: 'reschedule'; target: TargetDto }
@@ -54,11 +56,28 @@ export function QueueTable() {
     }
   }
 
+  // Target có thể đã lên trang: hỏi xác nhận trước khi cho đăng lại.
+  const confirmUnknown = (t: TargetDto, go: () => void) => {
+    if (t.errorCode !== UNKNOWN_OUTCOME_CODE) return go()
+    Modal.confirm({
+      title:
+        'Bài này có thể đã lên trang. Hãy kiểm tra trên trang trước khi thử lại. Vẫn thử lại?',
+      okText: 'Vẫn thử lại',
+      cancelText: 'Đóng',
+      okButtonProps: { shape: 'round' },
+      cancelButtonProps: { shape: 'round' },
+      onOk: go,
+    })
+  }
+
   const act = (t: TargetDto, a: TargetAction) => {
     if (a === 'edit') setDialog({ kind: 'edit', target: t })
     else if (a === 'reschedule') setDialog({ kind: 'reschedule', target: t })
     else if (a === 'retry')
-      void run(retry.mutateAsync({ id: t.id }), 'Đã đưa vào hàng đợi')
+      confirmUnknown(
+        t,
+        () => void run(retry.mutateAsync({ id: t.id }), 'Đã đưa vào hàng đợi'),
+      )
     else if (a === 'cancel')
       Modal.confirm({
         title: 'Hủy bài này?',
@@ -206,7 +225,9 @@ export function QueueTable() {
                           shape="round"
                           size="small"
                           onClick={() =>
-                            setDialog({ kind: 'retryAt', target: t })
+                            confirmUnknown(t, () =>
+                              setDialog({ kind: 'retryAt', target: t }),
+                            )
                           }
                         >
                           Thử lại lúc...

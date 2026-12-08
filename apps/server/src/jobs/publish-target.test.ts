@@ -241,8 +241,28 @@ describe('publish-target handler', () => {
     expect(s.row.errorMessage).toBe(
       'Không rõ đã đăng hay chưa, hãy kiểm tra trên trang',
     )
+    expect(s.row.errorCode).toBe('unknown_outcome')
     expect(s.row.attempts).toBe(1)
     expect(s.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('nội dung sửa giữa lúc đọc và lúc chiếm thì đăng bản đã sửa', async () => {
+    const s = setup({ renderedComment: 'cũ' })
+    s.targets.lastPublishedAt = async () => {
+      s.row.renderedContent = 'đã sửa'
+      s.row.renderedComment = 'bl mới'
+      return null
+    }
+    await s.handler('t1')
+    expect(
+      (s.publish.mock.calls[0] as unknown[] | undefined)?.[1],
+    ).toMatchObject({ content: 'đã sửa' })
+    expect(s.postComment).toHaveBeenCalledWith(
+      expect.anything(),
+      '1_2',
+      'tok',
+      'bl mới',
+    )
   })
 
   it('prepare + server: retry sau 1, 5, 15 phút; lần 4 thì failed', async () => {

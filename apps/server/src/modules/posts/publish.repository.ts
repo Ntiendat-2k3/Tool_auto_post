@@ -64,6 +64,9 @@ export type PublishRepository = {
   dueQueued(until: Date): Promise<{ id: string; scheduledAt: Date }[]>
 }
 
+/** Mã lỗi: không rõ bài đã lên trang hay chưa (kẹt hoặc lỗi mạng/server ở bước cuối). */
+export const UNKNOWN_OUTCOME_CODE = 'unknown_outcome'
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function createPublishRepository(
@@ -133,7 +136,7 @@ export function createPublishRepository(
         .update(postTargets)
         .set({
           status: 'failed',
-          errorCode: 'stuck',
+          errorCode: UNKNOWN_OUTCOME_CODE,
           errorMessage: message,
           updatedAt: new Date(),
         })
