@@ -34,9 +34,11 @@ export class GraphError extends Error {
   }
 }
 
-/** Xoá access_token khỏi chuỗi bất kỳ trước khi đưa vào message. */
-export function scrubToken(s: string): string {
-  return s.replace(/access_token=[^&\s"']*/gi, 'access_token=***')
+/** Xoá access_token (và giá trị token đã biết) khỏi chuỗi trước khi đưa vào message. */
+export function scrubToken(s: string, secrets: string[] = []): string {
+  let out = s.replace(/access_token=[^&\s"']*/gi, 'access_token=***')
+  for (const secret of secrets) if (secret) out = out.split(secret).join('***')
+  return out
 }
 
 const RATE_LIMIT = new Set([4, 17, 32, 341, 613])
@@ -55,13 +57,17 @@ export function classifyGraphError(input: {
   status?: number
   body?: unknown
   networkError?: unknown
+  redact?: string[]
 }): GraphError {
   if (input.networkError !== undefined) {
     const raw =
       input.networkError instanceof Error
         ? input.networkError.message
         : String(input.networkError)
-    return new GraphError('network', scrubToken(`Lỗi mạng: ${raw}`.trim()))
+    return new GraphError(
+      'network',
+      scrubToken(`Lỗi mạng: ${raw}`.trim(), input.redact),
+    )
   }
   const { status } = input
   const err =
@@ -72,7 +78,9 @@ export function classifyGraphError(input: {
   const subcode =
     typeof err?.error_subcode === 'number' ? err.error_subcode : undefined
   const fbMessage =
-    typeof err?.message === 'string' ? scrubToken(err.message) : undefined
+    typeof err?.message === 'string'
+      ? scrubToken(err.message, input.redact)
+      : undefined
   const extra = { code, subcode, status, fbMessage }
 
   let kind: GraphErrorKind

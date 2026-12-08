@@ -136,3 +136,85 @@ describe('graph client', () => {
     )
   })
 })
+
+describe('graph client - độ bền', () => {
+  it('200 với JSON hỏng => GraphError', async () => {
+    const client = createGraphClient({
+      fetch: (async () =>
+        new Response('{oops', { status: 200 })) as typeof fetch,
+    })
+    const err = await client
+      .get<never>('/me', {}, 'T')
+      .catch((e: unknown) => e as GraphError)
+    expect(err).toBeInstanceOf(GraphError)
+    expect(err.kind).toBe('server')
+  })
+
+  it('200 body rỗng => GraphError', async () => {
+    const client = createGraphClient({
+      fetch: (async () => new Response('', { status: 200 })) as typeof fetch,
+    })
+    const err = await client
+      .get<never>('/me', {}, 'T')
+      .catch((e: unknown) => e as GraphError)
+    expect(err).toBeInstanceOf(GraphError)
+  })
+
+  it('200 nhưng đọc body bị abort => GraphError network', async () => {
+    const res = {
+      ok: true,
+      status: 200,
+      text: async () => {
+        throw new DOMException('aborted', 'TimeoutError')
+      },
+    } as unknown as Response
+    const client = createGraphClient({
+      fetch: (async () => res) as typeof fetch,
+    })
+    const err = await client
+      .get<never>('/me', {}, 'T')
+      .catch((e: unknown) => e as GraphError)
+    expect(err).toBeInstanceOf(GraphError)
+    expect(err.kind).toBe('network')
+  })
+
+  it('message chứa access_token=T bị che', async () => {
+    const client = createGraphClient({
+      fetch: (async () =>
+        json(
+          {
+            error: {
+              message: 'bad url ?access_token=SECRET123&x=1',
+              code: 190,
+            },
+          },
+          400,
+        )) as typeof fetch,
+    })
+    const err = await client
+      .get<never>('/me', {}, 'SECRET123')
+      .catch((e: unknown) => e as GraphError)
+    expect(err.message).not.toContain('SECRET123')
+    expect(err.fbMessage).not.toContain('SECRET123')
+  })
+
+  it('Facebook echo token trần cũng bị che', async () => {
+    const client = createGraphClient({
+      fetch: (async () =>
+        json(
+          {
+            error: {
+              message: 'Invalid OAuth access token SECRET123 here',
+              code: 190,
+            },
+          },
+          400,
+        )) as typeof fetch,
+    })
+    const err = await client
+      .get<never>('/me', {}, 'SECRET123')
+      .catch((e: unknown) => e as GraphError)
+    expect(err.message).not.toContain('SECRET123')
+    expect(err.fbMessage).not.toContain('SECRET123')
+  })
+})

@@ -31,7 +31,11 @@ export function createGraphClient(
   const doFetch = deps.fetch ?? fetch
   const timeoutMs = deps.timeoutMs ?? 120_000
 
-  async function request<T>(url: string, init: RequestInit): Promise<T> {
+  async function request<T>(
+    url: string,
+    init: RequestInit,
+    secrets: string[] = [],
+  ): Promise<T> {
     let res: Response
     try {
       res = await doFetch(url, {
@@ -39,35 +43,61 @@ export function createGraphClient(
         signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (e) {
-      throw classifyGraphError({ networkError: e })
+      throw classifyGraphError({ networkError: e, redact: secrets })
+    }
+    let text: string
+    try {
+      text = await res.text()
+    } catch (e) {
+      // Timeout/abort khi đang đọc body: không biết server đã xử lý hay chưa.
+      throw classifyGraphError({ networkError: e, redact: secrets })
     }
     let body: unknown
-    try {
-      const text = await res.text()
-      body = text ? JSON.parse(text) : undefined
-    } catch {
-      body = undefined
+    let parseFailed = false
+    if (text) {
+      try {
+        body = JSON.parse(text)
+      } catch {
+        parseFailed = true
+      }
     }
-    if (!res.ok) throw classifyGraphError({ status: res.status, body })
+    if (!res.ok)
+      throw classifyGraphError({ status: res.status, body, redact: secrets })
+    if (parseFailed || body === undefined) {
+      throw new GraphError(
+        'server',
+        parseFailed
+          ? 'Graph API trả về JSON không hợp lệ'
+          : 'Graph API trả về body rỗng',
+        { status: res.status },
+      )
+    }
     return body as T
   }
 
   return {
     get(path, params, token) {
       const qs = new URLSearchParams({ ...params, access_token: token })
-      return request(`${HOSTS.graph}${path}?${qs}`, { method: 'GET' })
+      return request(`${HOSTS.graph}${path}?${qs}`, { method: 'GET' }, [token])
     },
     post(path, body, token, opts) {
       const url = `${HOSTS[opts?.host ?? 'graph']}${path}`
       if (body instanceof FormData) {
         body.set('access_token', token)
-        return request(url, { method: 'POST', body })
+        return request(url, { method: 'POST', body }, [token])
       }
-      return request(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ ...body, access_token: token }).toString(),
-      })
+      return request(
+        url,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            ...body,
+            access_token: token,
+          }).toString(),
+        },
+        [token],
+      )
     },
     postRaw(url, body, headers) {
       return request(url, { method: 'POST', body, headers })
