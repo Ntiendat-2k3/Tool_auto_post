@@ -32,9 +32,17 @@ function mvhd(version: 0 | 1, timescale: number, duration: number): Buffer {
   return box('mvhd', p)
 }
 
-function tkhd(version: 0 | 1, w: number, h: number): Buffer {
+function tkhd(version: 0 | 1, w: number, h: number, rot?: 90 | 270): Buffer {
   const p = Buffer.alloc(version === 0 ? 84 : 96)
   p[0] = version
+  if (rot) {
+    const mo = version === 0 ? 40 : 52
+    const s = rot === 90 ? 1 : -1
+    p.writeInt32BE(0, mo)
+    p.writeInt32BE(s * 65536, mo + 4)
+    p.writeInt32BE(-s * 65536, mo + 12)
+    p.writeInt32BE(0, mo + 16)
+  }
   p.writeUInt32BE(w * 65536, p.length - 8)
   p.writeUInt32BE(h * 65536, p.length - 4)
   return box('tkhd', p)
@@ -87,6 +95,27 @@ describe('readMp4Info', () => {
       width: 720,
       height: 1280,
     })
+  })
+
+  it('xoay 90 độ trong ma trận tkhd thì đổi chỗ rộng/cao', async () => {
+    for (const [v, rot] of [
+      [0, 90],
+      [1, 270],
+    ] as const) {
+      const moov = box(
+        'moov',
+        Buffer.concat([
+          mvhd(0, 1000, 15000),
+          box('trak', tkhd(v, 1920, 1080, rot)),
+        ]),
+      )
+      const p = await write(`r${v}.mp4`, Buffer.concat([ftyp, moov]))
+      expect(await readMp4Info(p)).toEqual({
+        durationSec: 15,
+        width: 1080,
+        height: 1920,
+      })
+    }
   })
 
   it('file rác hoặc cắt dở trả null', async () => {

@@ -1,7 +1,9 @@
 import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
+import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { errorHandler } from '../../lib/http-error'
@@ -165,5 +167,47 @@ describe('POST /api/media', () => {
     await expect(p).rejects.toMatchObject({ status: 400 })
     expect(await allFiles(dir)).toEqual([])
     expect(rows).toHaveLength(0)
+  })
+})
+
+describe('qua node-server thật', () => {
+  async function withServer(fn: (base: string) => Promise<void>) {
+    const server = serve({
+      fetch: makeApp().fetch,
+      port: 0,
+      hostname: '127.0.0.1',
+    })
+    await new Promise((r) => server.once('listening', r))
+    const { port } = server.address() as AddressInfo
+    try {
+      await fn(`http://127.0.0.1:${port}`)
+    } finally {
+      ;(server as { closeAllConnections?: () => void }).closeAllConnections?.()
+      await new Promise((r) => server.close(r))
+    }
+  }
+
+  it('ảnh hợp lệ trả 200 và file nằm trên đĩa', async () => {
+    await withServer(async (base) => {
+      const res = await fetch(`${base}/api/media?purpose=image`, {
+        method: 'POST',
+        body: form(new Uint8Array(2000).fill(2), 'image/png'),
+      })
+      expect(res.status).toBe(200)
+      const files = await allFiles(dir)
+      expect(files).toHaveLength(1)
+      expect((await stat(files[0] as string)).size).toBe(2000)
+    })
+  })
+
+  it('ảnh 12 MB trả 413 và không còn file', async () => {
+    await withServer(async (base) => {
+      const res = await fetch(`${base}/api/media?purpose=image`, {
+        method: 'POST',
+        body: form(new Uint8Array(12 * MB), 'image/png'),
+      })
+      expect(res.status).toBe(413)
+      expect(await allFiles(dir)).toEqual([])
+    })
   })
 })

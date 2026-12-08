@@ -18,13 +18,16 @@ export function mediaRoutes(svc: MediaService) {
         )
       }
       const incoming = (c.env as NodeEnv | undefined)?.incoming
-      const web = c.req.raw.body
-      if (!incoming && !web) {
-        throw new HttpError(400, 'invalid_input', 'Thiếu nội dung upload')
+      let body: Readable
+      if (incoming) {
+        body = incoming
+      } else {
+        const web = c.req.raw.body
+        if (!web) {
+          throw new HttpError(400, 'invalid_input', 'Thiếu nội dung upload')
+        }
+        body = Readable.fromWeb(web as import('node:stream/web').ReadableStream)
       }
-      const body =
-        incoming ??
-        Readable.fromWeb(web as import('node:stream/web').ReadableStream)
       return c.json(
         await svc.upload({
           contentType: c.req.header('content-type'),

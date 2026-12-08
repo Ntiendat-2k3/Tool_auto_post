@@ -63,7 +63,16 @@ function parseMoov(buf: Buffer): Mp4Info | null {
         if (p.length < off + 8) continue
         const width = p.readUInt32BE(off) / 65536
         const height = p.readUInt32BE(off + 4) / 65536
-        if (width > 0 && height > 0) video = { width, height }
+        if (width > 0 && height > 0) {
+          // xoay 90/270 độ (ma trận a,b,c,d): đổi chỗ để ra kích thước hiển thị
+          const mo = p[0] === 1 ? 52 : 40
+          const a = p.length >= mo + 20 ? p.readInt32BE(mo) : 0
+          const b = p.length >= mo + 20 ? p.readInt32BE(mo + 4) : 0
+          video =
+            Math.abs(b) > Math.abs(a)
+              ? { width: height, height: width }
+              : { width, height }
+        }
       }
     }
   }

@@ -19,6 +19,8 @@ import { readMp4Info } from './mp4-info'
 
 const TZ = 'Asia/Ho_Chi_Minh'
 
+class UploadAborted extends Error {}
+
 export type UploadResult = {
   id: string
   kind: 'image' | 'video'
@@ -133,9 +135,9 @@ export function createMediaService(deps: {
           resolveP(files)
         })
       })
-      body.on('error', () => fail(new Error('Upload bị ngắt')))
+      body.on('error', () => fail(new UploadAborted('Upload bị ngắt')))
       body.on('close', () => {
-        if (!body.readableEnded) fail(new Error('Upload bị ngắt'))
+        if (!body.readableEnded) fail(new UploadAborted('Upload bị ngắt'))
       })
       body.pipe(bb)
     })
@@ -158,7 +160,7 @@ export function createMediaService(deps: {
           maxSizeFor(input.purpose),
         )
       } catch (e) {
-        if (e instanceof HttpError) throw e
+        if (!(e instanceof UploadAborted)) throw e
         throw new HttpError(400, 'upload_aborted', 'Upload bị ngắt giữa chừng')
       }
       const file = files[0]
