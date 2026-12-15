@@ -15,6 +15,7 @@ import { mediaRoutes } from './modules/media/media.routes'
 import type { MediaService } from './modules/media/media.service'
 import { pagesRoutes } from './modules/pages/pages.routes'
 import type { PagesService } from './modules/pages/pages.service'
+import type { LinkFormatService } from './modules/pools/link-format.service'
 import { poolsRoutes } from './modules/pools/pools.routes'
 import type { PoolsService } from './modules/pools/pools.service'
 import { postsRoutes } from './modules/posts/posts.routes'
@@ -34,6 +35,7 @@ export function createApp(deps: {
   groups: GroupsService
   rules: RulesService
   pools: PoolsService
+  linkFormat?: LinkFormatService
   media: MediaService
   mediaCleanup: MediaCleanup
   posts: PostsService
@@ -51,7 +53,7 @@ export function createApp(deps: {
   app.route('/api/pages', pagesRoutes(deps.pages, deps.pools))
   app.route('/api/groups', groupsRoutes(deps.groups))
   app.route('/api/rules', rulesRoutes(deps.rules))
-  app.route('/api/pools', poolsRoutes(deps.pools))
+  app.route('/api/pools', poolsRoutes(deps.pools, deps.linkFormat))
   app.route('/api/inbox', inboxRoutes(deps.inbox))
   app.route('/api/media', mediaRoutes(deps.media, deps.mediaCleanup))
   app.route('/api/posts', postsRoutes(deps.posts))

@@ -44,6 +44,7 @@ const {
   pool,
   ping,
   settings,
+  linkFormat,
   pages,
   groups,
   rules,
@@ -94,6 +95,7 @@ const app = createApp({
   groups,
   rules,
   pools,
+  linkFormat,
   media: createMediaService({
     repo: mediaRepo,
     mediaDir,

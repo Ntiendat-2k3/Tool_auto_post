@@ -16,6 +16,7 @@ import { createGroupsService } from './modules/groups/groups.service'
 import { createMediaRepository } from './modules/media/media.repository'
 import { createPagesRepository } from './modules/pages/pages.repository'
 import { createPagesService } from './modules/pages/pages.service'
+import { createLinkFormatService } from './modules/pools/link-format.service'
 import { createPoolsRepository } from './modules/pools/pools.repository'
 import { createPoolsService } from './modules/pools/pools.service'
 import {
@@ -40,10 +41,12 @@ export function createContainer(env: Env, jobs?: FbJobs) {
   const { db, pool, ping } = createDb(env.DATABASE_URL)
   const cipher = createCipher(env.TOKEN_ENC_KEY)
   const graph = createGraphClient()
+  const settingsRepo = createSettingsRepository(db)
   const settings = createSettingsService({
-    repo: createSettingsRepository(db),
+    repo: settingsRepo,
     cipher,
   })
+  const linkFormat = createLinkFormatService({ repo: settingsRepo })
   const rulesRepo = createRulesRepository(db)
   const pagesRepo = createPagesRepository(db)
   const groupsRepo = createGroupsRepository(db)
@@ -110,6 +113,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     cipher,
     graph,
     settings,
+    linkFormat,
     pages,
     postsRepo: createPostsRepository(db),
     publishRepo: createPublishRepository(db),
