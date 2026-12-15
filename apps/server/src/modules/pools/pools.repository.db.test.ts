@@ -1,8 +1,14 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../db/client'
-import { pages } from '../../db/schema'
+import {
+  contentPools,
+  pages,
+  poolAssignments,
+  poolItems,
+} from '../../db/schema'
 import { createGroupsRepository } from '../groups/groups.repository'
 import { createPoolsRepository } from './pools.repository'
 import { createPoolsService } from './pools.service'
@@ -97,5 +103,98 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
         { ownerType: 'group', ownerId: g, kind: 'link', poolId: link },
         { ownerType: 'page', ownerId: 'tp2', kind: 'caption', poolId: cap },
       ])
+    }))
+
+  it('ràng buộc seq: nhiều dòng seq = null hợp lệ; trùng (pool_id, seq) khác null báo lỗi 23505', () =>
+    inTx(async (db) => {
+      const [defaultPool] = await db
+        .insert(contentPools)
+        .values({ kind: 'caption', name: 'kho mặc định' })
+        .returning()
+      expect(defaultPool?.strategy).toBe('random')
+      expect(defaultPool?.linkedLinkPoolId).toBeNull()
+
+      const [seqPool] = await db
+        .insert(contentPools)
+        .values({ kind: 'caption', name: 'kho stt', strategy: 'sequential' })
+        .returning()
+      const poolId = seqPool?.id ?? ''
+
+      const insertedNulls = await db
+        .insert(poolItems)
+        .values([
+          { poolId, text: 'mục null 1', seq: null },
+          { poolId, text: 'mục null 2' },
+        ])
+        .returning()
+      expect(insertedNulls).toHaveLength(2)
+      expect(insertedNulls.every((r) => r.seq === null)).toBe(true)
+
+      await db.insert(poolItems).values({ poolId, text: 'mục 1', seq: 1 })
+
+      let pgCode: string | undefined
+      try {
+        await db.insert(poolItems).values({ poolId, text: 'trùng 1', seq: 1 })
+      } catch (err) {
+        const e = err as { code?: string; cause?: { code?: string } }
+        pgCode = e.code ?? e.cause?.code
+      }
+      expect(pgCode).toBe('23505')
+    }))
+
+  it('xoá Link Pool tự đặt linked_link_pool_id và pool_assignments.link_pool_id về null', () =>
+    inTx(async (db) => {
+      const [linkPool] = await db
+        .insert(contentPools)
+        .values({ kind: 'link', name: 'kho link' })
+        .returning()
+      const linkPoolId = linkPool?.id ?? ''
+
+      const [captionPool] = await db
+        .insert(contentPools)
+        .values({
+          kind: 'caption',
+          name: 'kho caption gắn link',
+          linkedLinkPoolId: linkPoolId,
+        })
+        .returning()
+      const captionPoolId = captionPool?.id ?? ''
+
+      await db.insert(pages).values({ id: 'tp_link_del', name: 'tp_link_del' })
+      await db.insert(poolAssignments).values({
+        ownerType: 'page',
+        ownerId: 'tp_link_del',
+        kind: 'caption',
+        poolId: null,
+        mode: 'filename_link',
+        linkPoolId,
+      })
+
+      await db.delete(contentPools).where(eq(contentPools.id, linkPoolId))
+
+      const [updatedCap] = await db
+        .select()
+        .from(contentPools)
+        .where(eq(contentPools.id, captionPoolId))
+      expect(updatedCap?.linkedLinkPoolId).toBeNull()
+
+      const [updatedAssign] = await db
+        .select()
+        .from(poolAssignments)
+        .where(
+          and(
+            eq(poolAssignments.ownerType, 'page'),
+            eq(poolAssignments.ownerId, 'tp_link_del'),
+            eq(poolAssignments.kind, 'caption'),
+          ),
+        )
+      expect(updatedAssign).toEqual({
+        ownerType: 'page',
+        ownerId: 'tp_link_del',
+        kind: 'caption',
+        poolId: null,
+        mode: 'filename_link',
+        linkPoolId: null,
+      })
     }))
 })
