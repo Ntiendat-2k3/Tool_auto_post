@@ -10,6 +10,16 @@ import {
 } from '../../../shared/ui/atoms/design'
 import type { LinkFormatTestResult } from '../pools.api'
 
+function cleanRules(rules: LinkFormatRule[]): LinkFormatRule[] {
+  return rules
+    .map((r) => ({
+      domain: r.domain.trim(),
+      prefix: r.prefix.trim(),
+      includeSubdomains: Boolean(r.includeSubdomains),
+    }))
+    .filter((r) => r.domain !== '')
+}
+
 export function LinkFormatPanel({
   rules,
   loading = false,
@@ -78,13 +88,7 @@ export function LinkFormatPanel({
 
   const save = async () => {
     setSaveDone(null)
-    const clean = draftRules
-      .map((r) => ({
-        domain: r.domain.trim(),
-        prefix: r.prefix.trim(),
-        includeSubdomains: Boolean(r.includeSubdomains),
-      }))
-      .filter((r) => r.domain !== '')
+    const clean = cleanRules(draftRules)
     try {
       await onSave(clean)
       setSaveDone(`Đã lưu ${clean.length} quy tắc định dạng link.`)
@@ -96,7 +100,7 @@ export function LinkFormatPanel({
   const runTest = async () => {
     if (!testInput.trim()) return
     try {
-      const res = await onTest(testInput, draftRules)
+      const res = await onTest(testInput, cleanRules(draftRules))
       setTestResult(res)
     } catch {
       // Lỗi do nơi gọi hiển thị.
@@ -300,8 +304,7 @@ export function LinkFormatPanel({
           }}
         >
           <span style={{ fontSize: 13, color: p.muted }}>
-            Hiện có {draftRules.filter((r) => r.domain.trim() !== '').length}{' '}
-            quy tắc hợp lệ.
+            Hiện có {cleanRules(draftRules).length} quy tắc hợp lệ.
           </span>
           <button
             type="button"

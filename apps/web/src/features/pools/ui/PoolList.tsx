@@ -237,7 +237,13 @@ export function PoolList({
                 description="Mọi mục đang có được giữ nguyên. Khi dùng Khớp STT, các mục chưa đánh STT sẽ cần import lại."
                 okText="Chuyển"
                 cancelText="Huỷ"
-                onConfirm={() => onChangeStrategy(pool.id, nextStrategy)}
+                onConfirm={async () => {
+                  try {
+                    await onChangeStrategy(pool.id, nextStrategy)
+                  } catch {
+                    // React Query mutation error state already handled by page Alert.
+                  }
+                }}
               >
                 <button
                   type="button"

@@ -72,4 +72,37 @@ describe('LinkFormatPanel', () => {
       await screen.findByText('https://phim.sbs/article/co-gai-nam-ay.mp4'),
     ).toBeTruthy()
   })
+
+  it('bấm Thử ngay lọc bỏ dòng trống domain và trim khoảng trắng trước khi gọi onTest', async () => {
+    const onTest = vi.fn().mockResolvedValue({
+      suggested: null,
+      restored: 'https://phim.sbs/article/co-gai-nam-ay.mp4',
+    })
+    render(
+      <LinkFormatPanel
+        rules={[
+          {
+            domain: '  phim.sbs  ',
+            prefix: '  article  ',
+            includeSubdomains: true,
+          },
+        ]}
+        onSave={vi.fn()}
+        onTest={onTest}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm dòng trống' }))
+    fireEvent.change(screen.getByLabelText('Tên tệp thử'), {
+      target: { value: 'httpsphim.sbsarticleco-gai-nam-ay.mp4' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Thử ngay' }))
+
+    await waitFor(() =>
+      expect(onTest).toHaveBeenCalledWith(
+        'httpsphim.sbsarticleco-gai-nam-ay.mp4',
+        [{ domain: 'phim.sbs', prefix: 'article', includeSubdomains: true }],
+      ),
+    )
+  })
 })

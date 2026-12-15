@@ -164,4 +164,53 @@ describe('ComposerForm', () => {
     expect(screen.getByText(/Tên tệp \+ Link chung 1 dòng/)).toBeTruthy()
     expect(screen.getByText(/Link Inline/)).toBeTruthy()
   })
+
+  it('trộn trang random (không Link Pool) và trang filename_link (có Link Pool) không rò tên Link Pool sang dòng random', () => {
+    const mixedPages: PageDto[] = [
+      ...pages,
+      {
+        id: 'p2',
+        name: 'Trang B',
+        pictureUrl: null,
+        status: 'active',
+        publishMode: 'tool',
+        groupId: null,
+        rule: null,
+      },
+    ]
+    render(
+      <ComposerForm
+        pages={mixedPages}
+        poolSummaries={{
+          p1: {
+            caption: { poolName: 'Kho Random', itemCount: 3 },
+            comment: null,
+            link: null,
+            contentMode: 'random',
+            linkedLinkPoolName: null,
+          },
+          p2: {
+            caption: null,
+            comment: null,
+            link: null,
+            contentMode: 'filename_link',
+            linkedLinkPoolName: 'Link Phim B',
+          },
+        }}
+        onPreview={vi.fn()}
+        onConfirm={vi.fn()}
+        onUpload={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang B' }))
+
+    const randomLine = screen.getByText(/Để trống sẽ bốc từ kho "Kho Random"/)
+    expect(randomLine.textContent).not.toContain('Link Phim B')
+    expect(randomLine.textContent).not.toContain('kèm Link Pool')
+
+    const folderLine = screen.getByText(/Trang B: đang đặt chế độ/)
+    expect(folderLine.textContent).toContain('Link Phim B')
+  })
 })

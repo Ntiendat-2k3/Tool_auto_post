@@ -5,6 +5,7 @@ import type { PoolSummary } from '../../pools/pools.api'
 export type PoolSummaries = Record<string, PoolSummary | undefined>
 
 export type FolderModeNote = {
+  pageId: string
   pageName: string
   mode: ContentMode
   poolName: string | null
@@ -22,7 +23,7 @@ export type PoolCoverage = {
   all: boolean
   /** Ít nhất một trang đã chọn có kho có mục (và hỗ trợ bốc tự động ở Composer). */
   some: boolean
-  /** Tên Link Pool gắn kèm (khi dùng kho random hoặc filename_link*). */
+  /** Tên Link Pool gắn kèm (khi dùng kho random). */
   linkedLinkPools: string[]
   /** Các trang đặt chế độ chỉ áp dụng cho thư mục nhập (filename*, sequential). */
   folderOnlyModes: FolderModeNote[]
@@ -66,12 +67,12 @@ export function poolCoverage(
 
     if (kind === 'caption' && isFolderOnlyMode(s.contentMode)) {
       folderOnlyModes.push({
+        pageId: pg.id,
         pageName: pg.name,
         mode: s.contentMode,
         poolName: s.caption?.poolName ?? null,
         linkedLinkPoolName: s.linkedLinkPoolName ?? null,
       })
-      if (s.linkedLinkPoolName) linkedLinkPools.add(s.linkedLinkPoolName)
       continue
     }
 
@@ -150,7 +151,7 @@ export function PoolNote({
           ? ` · Link Pool: "${item.linkedLinkPoolName}"`
           : ''
         return (
-          <span key={item.pageName} style={{ color: p.sky }}>
+          <span key={item.pageId} style={{ color: p.sky }}>
             {item.pageName}: đang đặt chế độ {FOLDER_MODE_LABEL[item.mode]}
             {poolPart}
             {linkPart} (chỉ áp dụng cho thư mục nhập; khi soạn bài hãy nhập nội

@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PoolItemsEditor } from './PoolItemsEditor'
@@ -127,5 +128,93 @@ describe('PoolItemsEditor', () => {
     )
     expect(screen.getByText('Link Pool đi kèm')).toBeTruthy()
     expect(screen.getByText(/Kho link phim/)).toBeTruthy()
+  })
+
+  it('reset input.value sau khi đọc tệp để có thể chọn lại cùng tệp và khoá Import khi CSV chỉ có header', async () => {
+    const onImport = vi
+      .fn()
+      .mockResolvedValue({ added: 0, updated: 0, total: 0 })
+    render(
+      <PoolItemsEditor
+        items={[{ id: 'i1', text: 'Caption cũ', seq: 1 }]}
+        kind="caption"
+        strategy="sequential"
+        onAdd={vi.fn()}
+        onImport={onImport}
+        onRemove={vi.fn()}
+      />,
+    )
+
+    const fileInput = screen.getByLabelText(
+      /Chọn tệp \.txt hoặc \.csv/i,
+    ) as HTMLInputElement
+    let assignedValue = 'C:\\fakepath\\header-only.csv'
+    Object.defineProperty(fileInput, 'value', {
+      configurable: true,
+      get: () => assignedValue,
+      set: (v: string) => {
+        assignedValue = v
+      },
+    })
+
+    const headerOnlyCsv = new File(['STT,NoiDung'], 'header-only.csv', {
+      type: 'text/csv',
+    })
+    fireEvent.change(fileInput, { target: { files: [headerOnlyCsv] } })
+
+    await waitFor(() => expect(fileInput.value).toBe(''))
+    expect(screen.getByText(/Chưa có dòng dữ liệu hợp lệ nào/i)).toBeTruthy()
+
+    const importBtn = screen.getByRole('button', {
+      name: /Import theo STT/i,
+    }) as HTMLButtonElement
+    expect(importBtn.disabled).toBe(true)
+    fireEvent.click(importBtn)
+    expect(onImport).not.toHaveBeenCalled()
+  })
+
+  it('không phát sinh unhandled rejection khi onClear hoặc onLinkPoolChange reject', async () => {
+    const onClear = vi.fn().mockRejectedValue(new Error('Clear failed'))
+    const onLinkPoolChange = vi.fn().mockRejectedValue(new Error('Link failed'))
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+
+    try {
+      render(
+        <PoolItemsEditor
+          items={[{ id: 'i1', text: 'Mục 1', seq: null }]}
+          kind="caption"
+          strategy="random"
+          poolId="c1"
+          linkedLinkPoolId={null}
+          linkPools={linkPools}
+          onLinkPoolChange={onLinkPoolChange}
+          onAdd={vi.fn()}
+          onClear={onClear}
+          onRemove={vi.fn()}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Xoá sạch' }))
+      const tooltip = await screen.findByRole('tooltip')
+      fireEvent.click(within(tooltip).getByRole('button', { name: 'Xoá sạch' }))
+      await waitFor(() => expect(onClear).toHaveBeenCalled())
+
+      fireEvent.mouseDown(
+        screen.getByRole('combobox', { name: 'Link Pool đi kèm' }),
+      )
+      fireEvent.click(await screen.findByText(/Kho link phim/))
+      await waitFor(() =>
+        expect(onLinkPoolChange).toHaveBeenCalledWith('c1', 'lp1'),
+      )
+
+      await new Promise((r) => setTimeout(r, 20))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
   })
 })

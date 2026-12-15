@@ -110,4 +110,45 @@ describe('PoolList', () => {
       expect(onChangeStrategy).toHaveBeenCalledWith('p1', 'sequential'),
     )
   })
+
+  it('không phát sinh unhandled rejection khi onChangeStrategy reject', async () => {
+    const onChangeStrategy = vi
+      .fn()
+      .mockRejectedValue(new Error('Switch failed'))
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+
+    try {
+      render(
+        <PoolList
+          pools={[pools[0] as PoolDto]}
+          allPools={allPools}
+          kind="caption"
+          kindLabel="Caption"
+          selectedId="p1"
+          onSelect={vi.fn()}
+          onCreate={vi.fn()}
+          onRename={vi.fn()}
+          onChangeStrategy={onChangeStrategy}
+          onDelete={vi.fn()}
+        />,
+      )
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /Chuyển sang Khớp STT/i }),
+      )
+      fireEvent.click(await screen.findByRole('button', { name: 'Chuyển' }))
+      await waitFor(() =>
+        expect(onChangeStrategy).toHaveBeenCalledWith('p1', 'sequential'),
+      )
+
+      await new Promise((r) => setTimeout(r, 20))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
 })

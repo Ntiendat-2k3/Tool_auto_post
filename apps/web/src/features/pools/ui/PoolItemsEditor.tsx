@@ -128,6 +128,7 @@ export function PoolItemsEditor({
   const [importMode, setImportMode] = useState<'append' | 'replace'>('append')
   const [importFileName, setImportFileName] = useState<string | null>(null)
   const [importSummary, setImportSummary] = useState<string | null>(null)
+  const [importReadError, setImportReadError] = useState<string | null>(null)
 
   const blocks = useMemo(() => parsePoolBlocks(draft), [draft])
   const invalidDraftUrls = useMemo(
@@ -138,6 +139,7 @@ export function PoolItemsEditor({
     if (!importRaw.trim()) return null
     return parseSequentialImport(importRaw, importFormat)
   }, [importRaw, importFormat])
+  const canImport = Boolean(parsedImport?.ok && parsedImport.items.length > 0)
 
   const busy = adding || replacing || importing || clearing
 
@@ -162,17 +164,42 @@ export function PoolItemsEditor({
   }
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const input = e.currentTarget
+    const file = input.files?.[0]
     if (!file) return
-    const text = await readTextFile(file)
-    setImportFileName(file.name)
-    setImportFormat(file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'txt')
-    setImportRaw(text)
-    setImportSummary(null)
+    setImportReadError(null)
+    try {
+      const text = await readTextFile(file)
+      setImportFileName(file.name)
+      setImportFormat(file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'txt')
+      setImportRaw(text)
+      setImportSummary(null)
+    } catch (err) {
+      setImportReadError(
+        err instanceof Error && err.message
+          ? `Không đọc được tệp: ${err.message}`
+          : 'Không đọc được tệp đã chọn.',
+      )
+    } finally {
+      input.value = ''
+    }
+  }
+
+  const updateLinkPool = async (
+    targetPoolId: string,
+    nextLinkPoolId: string | null,
+  ) => {
+    if (!onLinkPoolChange) return
+    try {
+      await onLinkPoolChange(targetPoolId, nextLinkPoolId)
+    } catch {
+      // React Query mutation error state already handled by page Alert.
+    }
   }
 
   const submitImport = async () => {
-    if (!onImport || !parsedImport?.ok) return
+    if (!onImport || !canImport) return
+    setImportReadError(null)
     try {
       const res = await onImport({
         rawText: importRaw,
@@ -246,7 +273,7 @@ export function PoolItemsEditor({
             value={linkedLinkPoolId ?? NONE}
             style={{ minWidth: 220 }}
             onChange={(val: string) =>
-              onLinkPoolChange(poolId, val === NONE ? null : val)
+              void updateLinkPool(poolId, val === NONE ? null : val)
             }
             options={[
               { value: NONE, label: 'Không gắn Link Pool' },
@@ -283,10 +310,10 @@ export function PoolItemsEditor({
               const prevSet = new Set(linkedTargetIds)
               const nextSet = new Set(nextIds)
               for (const id of nextIds) {
-                if (!prevSet.has(id)) void onLinkPoolChange(id, poolId)
+                if (!prevSet.has(id)) void updateLinkPool(id, poolId)
               }
               for (const id of linkedTargetIds) {
-                if (!nextSet.has(id)) void onLinkPoolChange(id, null)
+                if (!nextSet.has(id)) void updateLinkPool(id, null)
               }
             }}
             options={linkablePools.map((tp) => ({
@@ -401,7 +428,13 @@ export function PoolItemsEditor({
                 okText="Xoá sạch"
                 cancelText="Huỷ"
                 okButtonProps={{ danger: true }}
-                onConfirm={() => void onClear()}
+                onConfirm={async () => {
+                  try {
+                    await onClear()
+                  } catch {
+                    // React Query mutation error state already handled by page Alert.
+                  }
+                }}
               >
                 <button
                   type="button"
@@ -511,6 +544,7 @@ export function PoolItemsEditor({
             onChange={(e) => {
               setImportRaw(e.target.value)
               setImportSummary(null)
+              setImportReadError(null)
             }}
           />
 
@@ -520,11 +554,23 @@ export function PoolItemsEditor({
             </div>
           )}
 
+          {importReadError && (
+            <Alert type="error" showIcon title={importReadError} />
+          )}
+
           {parsedImport &&
             (parsedImport.ok ? (
-              <div style={{ fontSize: 13, color: p.mint }}>
-                Hợp lệ: {parsedImport.items.length} mục có STT.
-              </div>
+              parsedImport.items.length > 0 ? (
+                <div style={{ fontSize: 13, color: p.mint }}>
+                  Hợp lệ: {parsedImport.items.length} mục có STT.
+                </div>
+              ) : (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="Chưa có dòng dữ liệu hợp lệ nào."
+                />
+              )
             ) : (
               <Alert type="error" showIcon title={parsedImport.message} />
             ))}
@@ -536,13 +582,13 @@ export function PoolItemsEditor({
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="button"
-              disabled={!parsedImport?.ok || busy}
+              disabled={!canImport || busy}
               onClick={submitImport}
               style={{
                 ...pillStyle(p, 'primary', 38),
                 fontFamily: 'inherit',
-                opacity: !parsedImport?.ok || busy ? 0.5 : 1,
-                cursor: !parsedImport?.ok || busy ? 'not-allowed' : 'pointer',
+                opacity: !canImport || busy ? 0.5 : 1,
+                cursor: !canImport || busy ? 'not-allowed' : 'pointer',
               }}
             >
               {importing ? 'Đang import...' : 'Import theo STT'}
