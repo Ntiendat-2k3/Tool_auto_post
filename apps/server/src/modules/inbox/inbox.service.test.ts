@@ -10,7 +10,12 @@ import type {
   ScheduleRule,
 } from '@tap/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EffectiveContentConfig } from '../pools/pools.repository'
+import type {
+  EffectiveContentConfig,
+  PoolItemRow,
+  PoolsRepository,
+} from '../pools/pools.repository'
+import { createPoolsService } from '../pools/pools.service'
 import type { InboxRecent, InboxRecentStore } from './inbox.repository'
 import { createInboxService } from './inbox.service'
 
@@ -387,5 +392,93 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
     expect(create.mock.calls[0]?.[0]?.content).toBe(
       'https://phim.sbs/article/co-gai-nam-ay #phim',
     )
+  })
+
+  it('escaped \\{link\\} và \\[r] trong Comment Pool chỉ render 1 lần, không tiêu thụ Link Pool và không thay URL', async () => {
+    const commentItems: PoolItemRow[] = [
+      { id: 'cmt-1', text: 'Chi tiết \\{link\\} \\[r] [d]', usedRound: 0 },
+    ]
+    const linkItems: PoolItemRow[] = [
+      { id: 'lnk-1', text: 'https://should-not-consume.vn', usedRound: 0 },
+    ]
+    const poolsSvc = createPoolsService({
+      repo: {
+        getEffectiveContentConfig: async () => ({
+          mode: 'filename',
+          pool: null,
+          linkPool: null,
+        }),
+        getEffectivePool: async (_p: string, kind: PoolKind) =>
+          kind === 'comment' ? makePool('cmt-pool', 'comment') : null,
+        getEffectiveItems: async (_p: string, kind: PoolKind) =>
+          kind === 'comment' ? commentItems : kind === 'link' ? linkItems : [],
+        markUsed: async (id: string, oldRound: number, newRound: number) => {
+          const all = [...commentItems, ...linkItems]
+          const it = all.find((x) => x.id === id)
+          if (it && it.usedRound === oldRound) {
+            it.usedRound = newRound
+            return true
+          }
+          return false
+        },
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => ['123'],
+      rng: () => 0,
+    })
+
+    const created: CreatePost[] = []
+    const inbox = join(tmp, 'inbox')
+    const svc = createInboxService({
+      settings: {
+        get: async () => ({
+          inboxDir: inbox,
+          inboxCaptionSource: 'pool_then_filename',
+        }),
+      },
+      pages: {
+        list: async () => [
+          {
+            id: '123',
+            name: 'Trang A',
+            pictureUrl: null,
+            status: 'active',
+            publishMode: 'tool',
+            groupId: null,
+            rule: null,
+          },
+        ],
+      },
+      groups: { list: async () => [] },
+      rules: { getEffectiveRule: async () => RULE },
+      pools: poolsSvc,
+      media: {
+        insert: async (r) => ({ ...r, id: 'm1' }),
+        findBySha256: async () => null,
+        remove: async () => {},
+      },
+      posts: {
+        create: async (input) => {
+          created.push(input)
+          return { postId: 'post1', targetIds: ['t1'] }
+        },
+        busyByPage: async () => ({}),
+      },
+      mediaDir: join(tmp, 'media'),
+      recent: { add: async () => {}, list: async () => [] },
+      now: () => NOW,
+      rng: () => 0,
+    })
+
+    const dir = join(inbox, 'Trang A_123')
+    await mkdir(dir, { recursive: true })
+    const filePath = join(dir, 'Bai_test.mp4')
+    await writeFile(filePath, 'vid-escaped-link')
+
+    await svc.ingest(filePath)
+    expect(created[0]?.targets[0]?.renderedComment).toBe(
+      'Chi tiết {link} [r] 08/12/2026',
+    )
+    expect(commentItems[0]?.usedRound).toBe(1)
+    expect(linkItems[0]?.usedRound).toBe(0)
   })
 })

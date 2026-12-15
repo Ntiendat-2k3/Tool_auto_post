@@ -21,11 +21,20 @@ function setup(
     pages?: PageDto[]
     rule?: ScheduleRule
     media?: { id: string; kind: 'image' | 'video'; postId: string | null }[]
-    /** Kho giả: key `${pageId}:${kind}` ⇒ chuỗi bốc được hoặc object có linkItemId. */
+    /** Kho giả: key `${pageId}:${kind}` ⇒ chuỗi bốc được hoặc object có linkItemId/baseText/linkedLinkPoolId. */
     pool?: Record<
       string,
-      string | { id: string; text: string; linkItemId?: string | null }
+      | string
+      | {
+          id: string
+          text: string
+          baseText?: string
+          linkItemId?: string | null
+          linkedLinkPoolId?: string | null
+        }
     >
+    /** Kho link gắn trực tiếp theo poolId (dùng cho peekFromPools). */
+    poolById?: Record<string, { id: string; text: string } | null>
   } = {},
 ) {
   const pages = opts.pages ?? [page('p1'), page('p2')]
@@ -61,6 +70,14 @@ function setup(
       }),
     ),
   )
+  const peekFromPools = vi.fn(async (poolIdsByPage: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(poolIdsByPage).map(([pageId, poolId]) => [
+        pageId,
+        opts.poolById?.[poolId] ?? null,
+      ]),
+    ),
+  )
   const enqueue = vi.fn(async (_id: string, _at: Date) => {})
   const svc = createPostsService({
     posts,
@@ -68,7 +85,7 @@ function setup(
       list: async () => pages,
     },
     rules: { getEffectiveRule: async () => opts.rule ?? null },
-    pools: { peekMany, consume },
+    pools: { peekMany, peekFromPools, consume },
     settings: {
       getSchedulingParams: async () => ({
         spacingMinMinutes: 10,
@@ -81,7 +98,7 @@ function setup(
     now: () => NOW,
     rng: () => 0,
   })
-  return { svc, enqueue, created, peekMany, consume }
+  return { svc, enqueue, created, peekMany, peekFromPools, consume }
 }
 
 const draft = {
@@ -385,12 +402,13 @@ describe('kho nội dung trong preview/create', () => {
     expect(consume).not.toHaveBeenCalled()
   })
 
-  it('preview: peekMany caption kèm linkItemId và comment giải {caption}, {link}, [d], [t]', async () => {
+  it('preview: peekMany caption kèm linkItemId dùng caption gốc (pre-link) cho {caption} và giải {link}, [d], [t]', async () => {
     const { svc, peekMany } = setup({
       pool: {
         'p1:caption': {
           id: 'cap-1',
           text: 'Nội dung hay\nhttps://a.vn/1\n#hot',
+          baseText: 'Nội dung hay\n#hot',
           linkItemId: 'link-1',
         },
         'p1:comment': 'Xem: {caption} | {link}',
@@ -403,7 +421,7 @@ describe('kho nội dung trong preview/create', () => {
     expect(out[0]).toMatchObject({
       pageId: 'p1',
       renderedContent: 'Nội dung hay\nhttps://a.vn/1\n#hot',
-      renderedComment: 'Xem: Nội dung hay\nhttps://a.vn/1 | https://cmt.vn/9',
+      renderedComment: 'Xem: Nội dung hay | https://cmt.vn/9',
       poolItemIds: ['cap-1', 'link-1', 'p1-comment', 'p1-link'],
     })
     // 2026-12-08T10:00:00Z -> 08/12/2026 17:00:00 (+07:00)
@@ -415,5 +433,84 @@ describe('kho nội dung trong preview/create', () => {
     })
     // Không gọi peek link cho p2 vì comment của p2 không chứa {link}
     expect(peekMany).toHaveBeenCalledWith(['p1'], 'link')
+  })
+
+  it('preview: comment ưu tiên Comment Pool.linkedLinkPoolId trước kho link của Page/Nhóm', async () => {
+    const { svc, peekMany, peekFromPools } = setup({
+      pool: {
+        'p1:caption': 'Cap 1',
+        'p1:comment': {
+          id: 'cmt-1',
+          text: 'Bình luận {link}',
+          linkedLinkPoolId: 'lp-cmt',
+        },
+        'p1:link': 'https://page-link.vn/fallback',
+        'p2:caption': 'Cap 2',
+        'p2:comment': 'Fallback {link}',
+        'p2:link': 'https://page-link.vn/p2',
+      },
+      poolById: {
+        'lp-cmt': { id: 'cmt-link-1', text: 'https://cmt-linked.vn/1' },
+      },
+    })
+    const out = await svc.preview({ ...draft, content: '' })
+    expect(out[0]).toMatchObject({
+      pageId: 'p1',
+      renderedComment: 'Bình luận https://cmt-linked.vn/1',
+      poolItemIds: ['p1-caption', 'cmt-1', 'cmt-link-1'],
+    })
+    expect(out[1]).toMatchObject({
+      pageId: 'p2',
+      renderedComment: 'Fallback https://page-link.vn/p2',
+      poolItemIds: ['p2-caption', 'p2-comment', 'p2-link'],
+    })
+    expect(peekFromPools).toHaveBeenCalledWith({ p1: 'lp-cmt' })
+    expect(peekMany).toHaveBeenCalledWith(['p2'], 'link')
+  })
+
+  it('preview: escaped \\{link\\} và \\[r] trong comment pool lẫn firstComment không tiêu thụ Link Pool và giữ nguyên literal', async () => {
+    const { svc, peekMany, peekFromPools } = setup({
+      pages: [page('p1')],
+      pool: {
+        'p1:caption': 'Cap 1',
+        'p1:comment': 'Literal \\{link\\} \\[r] [d]',
+        'p1:link': 'https://should-not-pick.vn',
+      },
+    })
+
+    const fromPool = await svc.preview({
+      ...draft,
+      pageIds: ['p1'],
+      content: '',
+    })
+    expect(fromPool[0]).toMatchObject({
+      renderedComment: 'Literal {link} [r] 08/12/2026',
+      poolItemIds: ['p1-caption', 'p1-comment'],
+    })
+    expect(peekFromPools).not.toHaveBeenCalled()
+    expect(peekMany).not.toHaveBeenCalledWith(['p1'], 'link')
+
+    const fromDraft = await svc.preview({
+      ...draft,
+      pageIds: ['p1'],
+      content: 'Cap tay #tag',
+      firstComment: 'Tay \\{link\\} và {link} \\[r] [d] {caption}',
+    })
+    expect(fromDraft[0]).toMatchObject({
+      renderedComment:
+        'Tay {link} và https://should-not-pick.vn [r] 08/12/2026 Cap tay',
+      poolItemIds: ['p1-link'],
+    })
+
+    const fromDraftEscapedOnly = await svc.preview({
+      ...draft,
+      pageIds: ['p1'],
+      content: 'Cap tay',
+      firstComment: 'Chỉ literal \\{link\\} [d]',
+    })
+    expect(fromDraftEscapedOnly[0]?.renderedComment).toBe(
+      'Chỉ literal {link} 08/12/2026',
+    )
+    expect(fromDraftEscapedOnly[0]?.poolItemIds).toBeUndefined()
   })
 })

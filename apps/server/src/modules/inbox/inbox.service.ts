@@ -32,6 +32,7 @@ import type { MediaStore } from '../media/media.repository'
 import { checkMedia, extForMime, type MediaPurpose } from '../media/media-rules'
 import { readMp4Info } from '../media/mp4-info'
 import type { EffectiveContentConfig } from '../pools/pools.repository'
+import { hasUnescapedLinkPlaceholder } from '../pools/pools.service'
 import { planSchedule } from '../scheduling/plan-schedule'
 import { classifyFile, type InboxKind, mimeFromPath } from './classify-file'
 import { distribute } from './distribute'
@@ -123,7 +124,11 @@ export function createInboxService(deps: {
   groups: { list(): Promise<GroupDto[]> }
   rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
   pools: {
-    pick(pageId: string, kind: PoolKind): Promise<string | null>
+    pick(
+      pageId: string,
+      kind: PoolKind,
+      opts?: { raw?: boolean },
+    ): Promise<string | null>
     getEffectiveContentConfig?(pageId: string): Promise<EffectiveContentConfig>
     getEffectivePool?(pageId: string, kind: PoolKind): Promise<PoolDto | null>
     pickSequential?(poolId: string, seq: number): Promise<string | null>
@@ -418,11 +423,11 @@ export function createInboxService(deps: {
         content = baseCaption
       }
 
-      const rawComment = await deps.pools.pick(pageId, 'comment')
+      const rawComment = await deps.pools.pick(pageId, 'comment', { raw: true })
       let comment: string | null = null
       if (rawComment !== null) {
         let commentLink: string | undefined
-        if (rawComment.includes('{link}')) {
+        if (hasUnescapedLinkPlaceholder(rawComment)) {
           const commentPool = deps.pools.getEffectivePool
             ? await deps.pools.getEffectivePool(pageId, 'comment')
             : null

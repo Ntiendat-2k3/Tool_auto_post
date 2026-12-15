@@ -573,4 +573,103 @@ describe('poolsService mở rộng (create, update, items, assign, sequential)',
     expect(capItems.every((i) => i.usedRound === 0)).toBe(true)
     expect(linkItems.every((i) => i.usedRound === 0)).toBe(true)
   })
+
+  it('peekMany(..., { raw: true }) trả baseText cho caption, giữ nguyên template chưa render và linkedLinkPoolId cho comment; pick({ raw: true }) không pre-render; peekFromPools xoay vòng theo poolId', async () => {
+    const capItems: PoolItemRow[] = [
+      { id: 'c1', text: 'Nội dung {hay|tuyệt} #hot', usedRound: 0 },
+    ]
+    const capLinkItems: PoolItemRow[] = [
+      { id: 'cl1', text: 'https://cap.vn/1', usedRound: 0 },
+    ]
+    const cmtItems: PoolItemRow[] = [
+      { id: 'm1', text: 'Xem \\{link\\} \\[r] [d] {caption}', usedRound: 0 },
+    ]
+    const cmtLinkItems: PoolItemRow[] = [
+      { id: 'ml1', text: 'https://cmt.vn/1', usedRound: 0 },
+      { id: 'ml2', text: 'https://cmt.vn/2', usedRound: 0 },
+    ]
+    const capPool: PoolDto = {
+      id: 'cap-pool',
+      kind: 'caption',
+      name: 'Cap',
+      strategy: 'random',
+      linkedLinkPoolId: 'cap-link-pool',
+      itemCount: 1,
+    }
+    const capLinkPool: PoolDto = {
+      id: 'cap-link-pool',
+      kind: 'link',
+      name: 'CapLink',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 1,
+    }
+    const cmtPool: PoolDto = {
+      id: 'cmt-pool',
+      kind: 'comment',
+      name: 'Cmt',
+      strategy: 'random',
+      linkedLinkPoolId: 'cmt-link-pool',
+      itemCount: 1,
+    }
+
+    const svc = createPoolsService({
+      repo: {
+        getEffectiveContentConfig: async () => ({
+          mode: 'random',
+          pool: capPool,
+          linkPool: capLinkPool,
+        }),
+        getEffectivePool: async (_p: string, kind: string) =>
+          kind === 'comment' ? cmtPool : null,
+        getEffectiveItems: async (_p: string, kind: string) =>
+          kind === 'comment' ? cmtItems : [],
+        getPoolItems: async (poolId: string) => {
+          if (poolId === 'cap-pool') return capItems
+          if (poolId === 'cap-link-pool') return capLinkItems
+          if (poolId === 'cmt-link-pool') return cmtLinkItems
+          return []
+        },
+        markUsed: async (id: string, oldRound: number, newRound: number) => {
+          const it = cmtItems.find((x) => x.id === id)
+          if (it && it.usedRound === oldRound) {
+            it.usedRound = newRound
+            return true
+          }
+          return false
+        },
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+      rng: () => 0,
+    })
+
+    const rawCap = await svc.peekMany(['p1'], 'caption', { raw: true })
+    expect(rawCap.p1).toEqual({
+      id: 'c1',
+      text: 'Nội dung hay\nhttps://cap.vn/1\n#hot',
+      baseText: 'Nội dung hay #hot',
+      linkItemId: 'cl1',
+    })
+
+    const rawCmt = await svc.peekMany(['p1'], 'comment', { raw: true })
+    expect(rawCmt.p1).toEqual({
+      id: 'm1',
+      text: 'Xem \\{link\\} \\[r] [d] {caption}',
+      linkedLinkPoolId: 'cmt-link-pool',
+    })
+
+    const pickedRaw = await svc.pick('p1', 'comment', { raw: true })
+    expect(pickedRaw).toBe('Xem \\{link\\} \\[r] [d] {caption}')
+    expect(cmtItems[0]?.usedRound).toBe(1)
+
+    const peekedLinks = await svc.peekFromPools({
+      p1: 'cmt-link-pool',
+      p2: 'cmt-link-pool',
+    })
+    expect(peekedLinks).toEqual({
+      p1: { id: 'ml1', text: 'https://cmt.vn/1' },
+      p2: { id: 'ml2', text: 'https://cmt.vn/2' },
+    })
+    expect(cmtLinkItems.every((i) => i.usedRound === 0)).toBe(true)
+  })
 })

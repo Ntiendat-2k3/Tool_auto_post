@@ -238,7 +238,7 @@ export function createTargetsService(deps: {
         now: current,
         link,
       })
-      const caption = renderedContent || row.renderedContent || undefined
+      const caption = renderedContent || row.renderedContent || ''
       return {
         renderedContent,
         renderedComment: post.firstComment

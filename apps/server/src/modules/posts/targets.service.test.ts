@@ -229,6 +229,22 @@ describe('targets khác', () => {
     })
   })
 
+  it('freshVariant với bài media không có caption truyền chuỗi rỗng thay vì giữ literal {caption}', async () => {
+    const { svc } = setup(
+      [row('a', 'queued', { kind: 'photos', renderedContent: '' })],
+      [],
+      {
+        content: '',
+        firstComment: 'Bình luận:{caption}!',
+        linkUrl: null,
+      },
+    )
+    expect(await svc.freshVariant('a')).toEqual({
+      renderedContent: '',
+      renderedComment: 'Bình luận:!',
+    })
+  })
+
   it('dashboard gom số liệu và trang token_invalid', async () => {
     const bad: PageDto = {
       id: 'x',

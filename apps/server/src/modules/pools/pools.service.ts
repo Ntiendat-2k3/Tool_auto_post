@@ -27,6 +27,29 @@ import type {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_TRIES = 3
 
+/**
+ * Kiểm tra chuỗi template thô có chứa placeholder `{link}` chưa bị escape bằng `\` hay không
+ * (tránh false-positive với `\{link\}` và xử lý đúng `\\{link}`).
+ */
+export function hasUnescapedLinkPlaceholder(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\' && i + 1 < text.length) {
+      i++
+      continue
+    }
+    if (text.startsWith('{link}', i)) return true
+  }
+  return false
+}
+
+export type PeekedPoolItem = {
+  id: string
+  text: string
+  baseText?: string
+  linkItemId?: string | null
+  linkedLinkPoolId?: string | null
+}
+
 function cleanName(name: string): string {
   const n = name.trim()
   if (!n) throw new HttpError(400, 'invalid_input', 'Tên kho không được trống')
@@ -265,6 +288,7 @@ export function createPoolsService(deps: {
 
   async function pickRotatingFrom(
     fetchItems: () => Promise<PoolItemRow[]>,
+    raw = false,
   ): Promise<string | null> {
     for (let i = 0; i < MAX_TRIES; i++) {
       const items = await fetchItems()
@@ -272,10 +296,25 @@ export function createPoolsService(deps: {
       const item = picked && items.find((x) => x.id === picked.id)
       if (!picked || !item) return null
       if (await repo.markUsed(item.id, item.usedRound, picked.newRound)) {
-        return renderSpintax(item.text, rng)
+        return raw ? item.text : renderSpintax(item.text, rng)
       }
     }
     return null
+  }
+
+  function createInMemoryPicker() {
+    const rounds = new Map<string, number>()
+    return (poolItems: PoolItemRow[]) => {
+      const adjusted = poolItems.map((i) => ({
+        ...i,
+        usedRound: rounds.get(i.id) ?? i.usedRound,
+      }))
+      const picked = pickRotating(adjusted, rng)
+      const item = picked && adjusted.find((i) => i.id === picked.id)
+      if (!picked || !item) return null
+      rounds.set(item.id, picked.newRound)
+      return item
+    }
   }
 
   return {
@@ -475,33 +514,15 @@ export function createPoolsService(deps: {
     /**
      * Xem mục sẽ bốc cho từng trang trong MỘT lượt, mô phỏng xoay vòng trong bộ nhớ
      * (không ghi DB) để các trang chung kho nhận mục kế tiếp nhau.
+     * Khi `opts.raw = true`: giữ nguyên template `comment` chưa render và trả kèm `baseText` (pre-link) / `linkedLinkPoolId`.
      */
     async peekMany(
       pageIds: string[],
       kind: PoolKind,
-    ): Promise<
-      Record<
-        string,
-        { id: string; text: string; linkItemId?: string | null } | null
-      >
-    > {
-      const rounds = new Map<string, number>()
-      const out: Record<
-        string,
-        { id: string; text: string; linkItemId?: string | null } | null
-      > = {}
-
-      const pickInMemory = (poolItems: PoolItemRow[]) => {
-        const adjusted = poolItems.map((i) => ({
-          ...i,
-          usedRound: rounds.get(i.id) ?? i.usedRound,
-        }))
-        const picked = pickRotating(adjusted, rng)
-        const item = picked && adjusted.find((i) => i.id === picked.id)
-        if (!picked || !item) return null
-        rounds.set(item.id, picked.newRound)
-        return item
-      }
+      opts?: { raw?: boolean },
+    ): Promise<Record<string, PeekedPoolItem | null>> {
+      const pickInMemory = createInMemoryPicker()
+      const out: Record<string, PeekedPoolItem | null> = {}
 
       for (const pageId of pageIds) {
         if (
@@ -518,19 +539,25 @@ export function createPoolsService(deps: {
             out[pageId] = null
             continue
           }
-          let text = renderSpintax(item.text, rng)
+          const baseText = renderSpintax(item.text, rng)
+          let text = baseText
+          let linkItemId: string | undefined
           if (config.linkPool) {
             const linkItem = pickInMemory(
               await repo.getPoolItems(config.linkPool.id),
             )
             if (linkItem) {
               const renderedLink = renderSpintax(linkItem.text, rng)
-              text = composeCaptionWithLink(text, renderedLink, false)
-              out[pageId] = { id: item.id, text, linkItemId: linkItem.id }
-              continue
+              text = composeCaptionWithLink(baseText, renderedLink, false)
+              linkItemId = linkItem.id
             }
           }
-          out[pageId] = { id: item.id, text }
+          out[pageId] = {
+            id: item.id,
+            text,
+            ...(opts?.raw ? { baseText } : {}),
+            ...(linkItemId ? { linkItemId } : {}),
+          }
           continue
         }
 
@@ -539,7 +566,36 @@ export function createPoolsService(deps: {
           out[pageId] = null
           continue
         }
+        if (opts?.raw && kind === 'comment') {
+          const pool =
+            typeof repo.getEffectivePool === 'function'
+              ? await repo.getEffectivePool(pageId, 'comment')
+              : null
+          out[pageId] = {
+            id: item.id,
+            text: item.text,
+            ...(pool?.linkedLinkPoolId
+              ? { linkedLinkPoolId: pool.linkedLinkPoolId }
+              : {}),
+          }
+          continue
+        }
         out[pageId] = { id: item.id, text: renderSpintax(item.text, rng) }
+      }
+      return out
+    },
+
+    /** Xem mục sẽ bốc theo từng `poolId` chỉ định (dùng cho Link Pool gắn kèm Comment Pool). */
+    async peekFromPools(
+      poolIdsByPage: Record<string, string>,
+    ): Promise<Record<string, { id: string; text: string } | null>> {
+      const pickInMemory = createInMemoryPicker()
+      const out: Record<string, { id: string; text: string } | null> = {}
+      for (const [pageId, poolId] of Object.entries(poolIdsByPage)) {
+        const item = pickInMemory(await repo.getPoolItems(poolId))
+        out[pageId] = item
+          ? { id: item.id, text: renderSpintax(item.text, rng) }
+          : null
       }
       return out
     },
@@ -591,8 +647,15 @@ export function createPoolsService(deps: {
     },
 
     /** Bốc và đánh dấu đã dùng. Update trượt (chạy song song) ⇒ bốc lại, tối đa 3 lần. */
-    async pick(pageId: string, kind: PoolKind): Promise<string | null> {
-      return pickRotatingFrom(() => repo.getEffectiveItems(pageId, kind))
+    async pick(
+      pageId: string,
+      kind: PoolKind,
+      opts?: { raw?: boolean },
+    ): Promise<string | null> {
+      return pickRotatingFrom(
+        () => repo.getEffectiveItems(pageId, kind),
+        opts?.raw,
+      )
     },
   }
 }
