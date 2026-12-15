@@ -85,6 +85,78 @@ describe('restoreLinksInText', () => {
       ),
     ).toBe('Đã chuẩn https://phim.sbs/article/co-gai-nam-ay')
   })
+
+  it('không khớp nhầm domain giả mạo ở tiền tố hoặc hậu tố và giữ nguyên văn bản thường', () => {
+    const shopeeRules = [
+      { domain: 'shopee.vn', prefix: '', includeSubdomains: true },
+    ]
+    expect(
+      restoreLinksInText('Link giả https://evil-shopee.vn/a', shopeeRules),
+    ).toBe('Link giả https://evil-shopee.vn/a')
+    expect(
+      restoreLinksInText('Link giả httpsevil-shopee.vn/a', shopeeRules),
+    ).toBe('Link giả httpsevil-shopee.vn/a')
+    expect(
+      restoreLinksInText('Link giả httpsshopee.vn.evil.com/a', shopeeRules),
+    ).toBe('Link giả httpsshopee.vn.evil.com/a')
+    expect(
+      restoreLinksInText('Link giả httpsshopee.vn.evil.com/item', shopeeRules),
+    ).toBe('Link giả httpsshopee.vn.evil.com/item')
+    expect(
+      restoreLinksInText(
+        'Văn bản thường không có liên kết nào cả.',
+        shopeeRules,
+      ),
+    ).toBe('Văn bản thường không có liên kết nào cả.')
+  })
+
+  it('tách dấu câu cuối câu khỏi URL đã phục hồi kể cả khi không có slug', () => {
+    const rules = [
+      { domain: 'phim.sbs', prefix: 'article', includeSubdomains: true },
+    ]
+    expect(restoreLinksInText('Xem httpsphim.sbs.', rules)).toBe(
+      'Xem https://phim.sbs.',
+    )
+    expect(restoreLinksInText('Xem (httpsphim.sbs)', rules)).toBe(
+      'Xem (https://phim.sbs)',
+    )
+    expect(restoreLinksInText('Xem httpsphim.sbsarticle,', rules)).toBe(
+      'Xem https://phim.sbs/article,',
+    )
+    expect(
+      restoreLinksInText('Xem (httpsphim.sbsarticleco-gai-nam-ay)!', rules),
+    ).toBe('Xem (https://phim.sbs/article/co-gai-nam-ay)!')
+    expect(
+      restoreLinksInText('Xem [httpsphim.sbs/article/post.html];', rules),
+    ).toBe('Xem [https://phim.sbs/article/post.html];')
+  })
+
+  it('chọn đúng rule theo prefix khớp bất kể thứ tự rule cùng domain', () => {
+    const articleRule = {
+      domain: 'phim.sbs',
+      prefix: 'article',
+      includeSubdomains: true,
+    }
+    const videoRule = {
+      domain: 'phim.sbs',
+      prefix: 'video',
+      includeSubdomains: true,
+    }
+
+    for (const orderedRules of [
+      [articleRule, videoRule],
+      [videoRule, articleRule],
+    ]) {
+      expect(
+        restoreLinksInText(
+          'Xem httpsphim.sbsvideo123 và httpsphim.sbsarticle456 và httpsphim.sbsother789',
+          orderedRules,
+        ),
+      ).toBe(
+        'Xem https://phim.sbs/video/123 và https://phim.sbs/article/456 và https://phim.sbs/other789',
+      )
+    }
+  })
 })
 
 describe('composeCaptionWithLink', () => {
