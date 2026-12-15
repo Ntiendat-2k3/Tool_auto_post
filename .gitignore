@@ -25,3 +25,6 @@ data/
 
 # Cache của TanStack Router
 .tanstack/
+
+# Git worktrees
+.worktrees/
