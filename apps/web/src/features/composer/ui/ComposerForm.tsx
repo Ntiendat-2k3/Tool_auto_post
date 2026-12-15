@@ -140,7 +140,7 @@ export function ComposerForm({
     // Trống link chỉ hợp lệ khi có trang được chọn có kho link (bốc một lần cho cả bài).
     validationError = 'Bài link cần linkUrl'
   } else if (kind === 'text' && content.trim() === '' && !captionPool.all) {
-    // Trống nội dung chỉ hợp lệ khi mọi trang được chọn đều có kho caption có mục.
+    // Trống nội dung chỉ hợp lệ khi mọi trang được chọn đều có kho caption có mục ở chế độ bốc tự động (random / v1).
     validationError = 'Bài văn bản cần nội dung'
   } else {
     const parsed = postDraftSchema.safeParse(draftInput)

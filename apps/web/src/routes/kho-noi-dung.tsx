@@ -12,6 +12,7 @@ import {
   usePoolMutations,
   usePools,
 } from '../features/pools/pools.api'
+import { BulkContentConfigModal } from '../features/pools/ui/BulkContentConfigModal'
 import { LinkFormatPanel } from '../features/pools/ui/LinkFormatPanel'
 import { PoolAssign } from '../features/pools/ui/PoolAssign'
 import { PoolItemsEditor } from '../features/pools/ui/PoolItemsEditor'
@@ -50,6 +51,7 @@ function PoolsPage() {
   const [tab, setTab] = useState<PoolsTab>('pools')
   const [kind, setKind] = useState<PoolKind>('caption')
   const [picked, setPicked] = useState<Partial<Record<PoolKind, string>>>({})
+  const [bulkOpen, setBulkOpen] = useState(false)
 
   const all = pools.data ?? []
   const ofKind = all.filter((x) => x.kind === kind)
@@ -72,6 +74,7 @@ function PoolsPage() {
     m.clearItems,
     m.removeItem,
     m.assign,
+    m.assignBulk,
     m.saveLinkFormat,
     m.testLinkFormat,
     m.previewSpintax,
@@ -185,6 +188,7 @@ function PoolsPage() {
                 Kho {POOL_KIND_LABEL[kind].toLowerCase()}
               </SectionTitle>
               <PoolList
+                key={kind}
                 pools={ofKind}
                 allPools={all}
                 kind={kind}
@@ -306,7 +310,33 @@ function PoolsPage() {
               aria-label="Gán kho"
               style={{ ...panelStyle(p, 24), flex: '1 1 300px', minWidth: 0 }}
             >
-              <SectionTitle>Gán kho</SectionTitle>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  marginBottom: 14,
+                }}
+              >
+                <h2
+                  style={{
+                    margin: 0,
+                    fontSize: 22,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                  }}
+                >
+                  Gán kho
+                </h2>
+                <Button
+                  size="small"
+                  shape="round"
+                  onClick={() => setBulkOpen(true)}
+                >
+                  Cấu hình hàng loạt
+                </Button>
+              </div>
               {(pages.isError || groups.isError) && (
                 <Alert
                   style={{ marginBottom: 12 }}
@@ -335,6 +365,19 @@ function PoolsPage() {
               />
             </aside>
           </div>
+          <BulkContentConfigModal
+            open={bulkOpen}
+            onClose={() => setBulkOpen(false)}
+            kind={kind}
+            allPools={all}
+            pages={pages.data ?? []}
+            groups={groups.data ?? []}
+            saving={m.assignBulk.isPending}
+            onAssignBulk={(input) => {
+              fresh()
+              return m.assignBulk.mutateAsync(input)
+            }}
+          />
         </>
       )}
     </div>

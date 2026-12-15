@@ -85,4 +85,83 @@ describe('ComposerForm', () => {
       targets,
     })
   })
+
+  it('hiển thị ghi chú chế độ thư mục nhập + tên Link Pool và không cho gửi bài văn bản trống ở chế độ sequential/filename_link', () => {
+    render(
+      <ComposerForm
+        pages={pages}
+        poolSummaries={{
+          p1: {
+            caption: { poolName: 'Kho STT', itemCount: 4 },
+            comment: null,
+            link: null,
+            contentMode: 'sequential',
+            linkedLinkPoolName: 'Link Phim',
+          },
+        }}
+        onPreview={vi.fn()}
+        onConfirm={vi.fn()}
+        onUpload={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    const btn = screen.getByRole('button', { name: /Xem trước lịch/ })
+    expect((btn as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/Khớp STT/i)).toBeTruthy()
+    expect(screen.getByText(/thư mục nhập/i)).toBeTruthy()
+    expect(screen.getByText(/Link Phim/)).toBeTruthy()
+  })
+
+  it('chế độ random có linkedLinkPoolName hiển thị cả kho caption lẫn tên Link Pool và cho phép Xem trước lịch khi trống nội dung', () => {
+    render(
+      <ComposerForm
+        pages={pages}
+        poolSummaries={{
+          p1: {
+            caption: { poolName: 'Kho Random', itemCount: 3 },
+            comment: null,
+            link: null,
+            contentMode: 'random',
+            linkedLinkPoolName: 'Link Phim',
+          },
+        }}
+        onPreview={vi.fn()}
+        onConfirm={vi.fn()}
+        onUpload={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    const btn = screen.getByRole('button', { name: /Xem trước lịch/ })
+    expect((btn as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByText(/Kho Random/)).toBeTruthy()
+    expect(screen.getByText(/Link Phim/)).toBeTruthy()
+  })
+
+  it('chế độ filename_link_inline hiển thị tên chế độ và tên Link Pool', () => {
+    render(
+      <ComposerForm
+        pages={pages}
+        poolSummaries={{
+          p1: {
+            caption: null,
+            comment: null,
+            link: null,
+            contentMode: 'filename_link_inline',
+            linkedLinkPoolName: 'Link Inline',
+          },
+        }}
+        onPreview={vi.fn()}
+        onConfirm={vi.fn()}
+        onUpload={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    const btn = screen.getByRole('button', { name: /Xem trước lịch/ })
+    expect((btn as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/Tên tệp \+ Link chung 1 dòng/)).toBeTruthy()
+    expect(screen.getByText(/Link Inline/)).toBeTruthy()
+  })
 })
