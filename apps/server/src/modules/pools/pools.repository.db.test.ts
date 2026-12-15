@@ -197,4 +197,239 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
         linkPoolId: null,
       })
     }))
+
+  it('create/update strategy & linkedLinkPoolId giữ nguyên items và usedRound', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      const linkPoolId = await repo.create('link', 'Kho Link')
+      const capId = await repo.create('caption', 'Kho STT', 'sequential')
+
+      const created = await repo.get(capId)
+      expect(created).toMatchObject({
+        id: capId,
+        kind: 'caption',
+        name: 'Kho STT',
+        strategy: 'sequential',
+        linkedLinkPoolId: null,
+        itemCount: 0,
+      })
+
+      await repo.importSequential(
+        capId,
+        [
+          { seq: 2, text: 'Câu 2' },
+          { seq: 1, text: 'Câu 1' },
+        ],
+        'append',
+      )
+      await repo.addItems(capId, ['Câu không STT'])
+      const item1 = await repo.getItemBySeq(capId, 1)
+      expect(item1).not.toBeNull()
+      if (item1) await repo.markUsed(item1.id, 0, 3)
+
+      // Đổi strategy sang random rồi quay lại sequential không làm mất items hay usedRound.
+      await repo.update(capId, {
+        strategy: 'random',
+        linkedLinkPoolId: linkPoolId,
+      })
+      const mid = await repo.get(capId)
+      expect(mid).toMatchObject({
+        strategy: 'random',
+        linkedLinkPoolId: linkPoolId,
+        itemCount: 3,
+      })
+
+      await repo.update(capId, { strategy: 'sequential' })
+      expect((await repo.getItemBySeq(capId, 1))?.usedRound).toBe(3)
+
+      // listItems sắp xếp seq NULLS LAST.
+      const items = await repo.listItems(capId)
+      expect(items.map((i) => ({ text: i.text, seq: i.seq }))).toEqual([
+        { text: 'Câu 1', seq: 1 },
+        { text: 'Câu 2', seq: 2 },
+        { text: 'Câu không STT', seq: null },
+      ])
+    }))
+
+  it('importSequential (append upsert, replace), replaceItems (seq = null), và clearItems', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      const capId = await repo.create('caption', 'Kho Import', 'sequential')
+
+      const r1 = await repo.importSequential(
+        capId,
+        [
+          { seq: 1, text: 'Cũ 1' },
+          { seq: 2, text: 'Cũ 2' },
+        ],
+        'append',
+      )
+      expect(r1).toEqual({ added: 2, updated: 0, total: 2 })
+
+      const r2 = await repo.importSequential(
+        capId,
+        [
+          { seq: 2, text: 'Mới 2' },
+          { seq: 3, text: 'Mới 3' },
+        ],
+        'append',
+      )
+      expect(r2).toEqual({ added: 1, updated: 1, total: 3 })
+      expect((await repo.getItemBySeq(capId, 2))?.text).toBe('Mới 2')
+
+      const r3 = await repo.importSequential(
+        capId,
+        [{ seq: 10, text: 'Thay 10' }],
+        'replace',
+      )
+      expect(r3).toEqual({ added: 1, updated: 0, total: 1 })
+      expect(await repo.getItemBySeq(capId, 1)).toBeNull()
+      expect((await repo.getItemBySeq(capId, 10))?.text).toBe('Thay 10')
+
+      await repo.replaceItems(capId, ['A', 'B'])
+      const afterReplace = await repo.listItems(capId)
+      expect(afterReplace).toHaveLength(2)
+      expect(
+        afterReplace
+          .map((i) => ({ text: i.text, seq: i.seq }))
+          .sort((a, b) => a.text.localeCompare(b.text)),
+      ).toEqual([
+        { text: 'A', seq: null },
+        { text: 'B', seq: null },
+      ])
+
+      await repo.clearItems(capId)
+      expect(await repo.listItems(capId)).toEqual([])
+    }))
+
+  it('assign/assignBulk + getEffectiveContentConfig: chọn kế thừa trên Page xoá dòng pool_assignments để nhận lại của nhóm', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      const groups = createGroupsRepository(db)
+      await db.insert(pages).values([
+        { id: 'tp_cfg1', name: 'tp_cfg1' },
+        { id: 'tp_cfg2', name: 'tp_cfg2' },
+      ])
+      const g = await groups.create('Nhóm Config')
+      await groups.assignPages(g, ['tp_cfg1', 'tp_cfg2'])
+
+      const groupCap = await repo.create('caption', 'Cap Nhóm', 'random')
+      await repo.addItems(groupCap, ['Cap nhóm #nhom'])
+      const linkPool = await repo.create('link', 'Link Chung')
+      await repo.addItems(linkPool, ['https://link.vn/1'])
+
+      // Nhóm đặt mode random -> cả 2 trang kế thừa.
+      await repo.assign({
+        ownerType: 'group',
+        ownerId: g,
+        kind: 'caption',
+        poolId: groupCap,
+        mode: 'random',
+      })
+      const eff1 = await repo.getEffectiveContentConfig('tp_cfg1')
+      expect(eff1.mode).toBe('random')
+      expect(eff1.pool?.id).toBe(groupCap)
+
+      // Trang tp_cfg1 ghi đè thành filename (poolId = null) -> không rơi về nhóm!
+      await repo.assign({
+        ownerType: 'page',
+        ownerId: 'tp_cfg1',
+        kind: 'caption',
+        poolId: null,
+        mode: 'filename',
+      })
+      expect(await repo.getEffectivePool('tp_cfg1', 'caption')).toBeNull()
+      expect((await repo.getEffectiveContentConfig('tp_cfg1')).mode).toBe(
+        'filename',
+      )
+
+      // Trang chọn "Dùng chung với nhóm trang" (poolId = null, mode = null) -> DELETE dòng Page.
+      await repo.assign({
+        ownerType: 'page',
+        ownerId: 'tp_cfg1',
+        kind: 'caption',
+        poolId: null,
+        mode: null,
+      })
+      const pageRows = await db
+        .select()
+        .from(poolAssignments)
+        .where(
+          and(
+            eq(poolAssignments.ownerType, 'page'),
+            eq(poolAssignments.ownerId, 'tp_cfg1'),
+            eq(poolAssignments.kind, 'caption'),
+          ),
+        )
+      expect(pageRows).toEqual([])
+      expect((await repo.getEffectiveContentConfig('tp_cfg1')).pool?.id).toBe(
+        groupCap,
+      )
+
+      // assignBulk gán filename_link cho cả 2 trang.
+      await repo.assignBulk({
+        ownerType: 'page',
+        ownerIds: ['tp_cfg1', 'tp_cfg2'],
+        kind: 'caption',
+        poolId: null,
+        mode: 'filename_link',
+        linkPoolId: linkPool,
+      })
+      const cfg2 = await repo.getEffectiveContentConfig('tp_cfg2')
+      expect(cfg2.mode).toBe('filename_link')
+      expect(cfg2.pool).toBeNull()
+      expect(cfg2.linkPool?.id).toBe(linkPool)
+    }))
+
+  it('pickSequential, pickFromPool, peekMany, summaryForPage hoạt động đồng bộ trên Postgres', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      const svc = createPoolsService({
+        repo,
+        existingOwnerIds: async () => ['tp_e2e'],
+        rng: () => 0,
+      })
+      await db.insert(pages).values({ id: 'tp_e2e', name: 'tp_e2e' })
+
+      const linkPoolId = await repo.create('link', 'Link E2E')
+      await repo.addItems(linkPoolId, ['https://a.vn/1', 'https://a.vn/2'])
+
+      const capPoolId = await repo.create('caption', 'Cap E2E', 'random')
+      await repo.update(capPoolId, { linkedLinkPoolId: linkPoolId })
+      await repo.addItems(capPoolId, ['Nội dung hay #tag'])
+
+      await svc.assign({
+        ownerType: 'page',
+        ownerId: 'tp_e2e',
+        kind: 'caption',
+        poolId: capPoolId,
+        mode: 'random',
+      })
+
+      const peeked = await svc.peekMany(['tp_e2e'], 'caption')
+      expect(peeked.tp_e2e?.text).toBe('Nội dung hay\nhttps://a.vn/1\n#tag')
+      expect(peeked.tp_e2e?.linkItemId).toBeTruthy()
+
+      const summary = await svc.summaryForPage('tp_e2e')
+      expect(summary).toEqual({
+        caption: { poolName: 'Cap E2E', itemCount: 1 },
+        comment: null,
+        link: null,
+        contentMode: 'random',
+        linkedLinkPoolName: 'Link E2E',
+      })
+
+      const seqPoolId = await repo.create('caption', 'Seq E2E', 'sequential')
+      await repo.importSequential(
+        seqPoolId,
+        [{ seq: 5, text: 'Câu số 5' }],
+        'append',
+      )
+      expect(await svc.pickSequential(seqPoolId, 5)).toBe('Câu số 5')
+      expect((await repo.getItemBySeq(seqPoolId, 5))?.usedRound).toBe(1)
+      expect(await svc.pickSequential(seqPoolId, 99)).toBeNull()
+
+      const pickedLink = await svc.pickFromPool(linkPoolId)
+      expect(pickedLink).toBe('https://a.vn/1')
+    }))
 })

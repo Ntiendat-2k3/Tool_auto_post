@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import type { PoolItemRow, PoolsRepository } from './pools.repository'
+import type { ContentMode, PoolDto } from '@tap/shared'
+import { describe, expect, it, vi } from 'vitest'
+import type {
+  EffectiveContentConfig,
+  PoolItemRow,
+  PoolsRepository,
+} from './pools.repository'
 import { createPoolsService } from './pools.service'
 
 /** Kho giả trong bộ nhớ: items theo `${pageId}:${kind}`. */
@@ -133,6 +138,8 @@ describe('poolsService.summaryForPage', () => {
       caption: null,
       comment: { poolName: 'Kho comment nhóm', itemCount: 4 },
       link: null,
+      contentMode: null,
+      linkedLinkPoolName: null,
     })
   })
 
@@ -140,5 +147,430 @@ describe('poolsService.summaryForPage', () => {
     await expect(mk([]).summaryForPage('zz')).rejects.toMatchObject({
       status: 404,
     })
+  })
+
+  it('trả thêm contentMode và linkedLinkPoolName cho filename_link và random có gắn link pool', async () => {
+    const cfg = (
+      mode: ContentMode | null,
+      pool: PoolDto | null,
+      linkPool: PoolDto | null,
+    ): EffectiveContentConfig => ({ mode, pool, linkPool })
+
+    const linkPool: PoolDto = {
+      id: 'lp1',
+      kind: 'link',
+      name: 'Kho Link Chính',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 3,
+    }
+    const capPool: PoolDto = {
+      id: 'cp1',
+      kind: 'caption',
+      name: 'Kho Caption',
+      strategy: 'random',
+      linkedLinkPoolId: 'lp1',
+      itemCount: 5,
+    }
+
+    const svcFilenameLink = createPoolsService({
+      repo: {
+        getEffectiveContentConfig: async () =>
+          cfg('filename_link', null, linkPool),
+        getEffectivePool: async () => null,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => ['p1'],
+    })
+    expect(await svcFilenameLink.summaryForPage('p1')).toEqual({
+      caption: null,
+      comment: null,
+      link: null,
+      contentMode: 'filename_link',
+      linkedLinkPoolName: 'Kho Link Chính',
+    })
+
+    const svcRandomLinked = createPoolsService({
+      repo: {
+        getEffectiveContentConfig: async () => cfg('random', capPool, linkPool),
+        getEffectivePool: async () => null,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => ['p1'],
+    })
+    expect(await svcRandomLinked.summaryForPage('p1')).toEqual({
+      caption: { poolName: 'Kho Caption', itemCount: 5 },
+      comment: null,
+      link: null,
+      contentMode: 'random',
+      linkedLinkPoolName: 'Kho Link Chính',
+    })
+  })
+})
+
+const ID_1 = '11111111-1111-4111-8111-111111111111'
+const ID_2 = '22222222-2222-4222-8222-222222222222'
+const ID_3 = '33333333-3333-4333-8333-333333333333'
+
+describe('poolsService mở rộng (create, update, items, assign, sequential)', () => {
+  it('create hỗ trợ strategy = sequential cho caption/comment; từ chối sequential cho link', async () => {
+    const createMock = vi.fn(async () => ID_1)
+    const createdPool: PoolDto = {
+      id: ID_1,
+      kind: 'caption',
+      name: 'Kho STT',
+      strategy: 'sequential',
+      linkedLinkPoolId: null,
+      itemCount: 0,
+    }
+    const svc = createPoolsService({
+      repo: {
+        create: createMock,
+        get: async () => createdPool,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+    })
+
+    const res = await svc.create('caption', '  Kho STT  ', 'sequential')
+    expect(createMock).toHaveBeenCalledWith('caption', 'Kho STT', 'sequential')
+    expect(res.strategy).toBe('sequential')
+
+    await expect(
+      svc.create('link', 'Kho Link', 'sequential'),
+    ).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('update đổi strategy không chạm items; gán linkedLinkPoolId từ chối 400 nếu kho đích không phải link', async () => {
+    const capPool: PoolDto = {
+      id: ID_1,
+      kind: 'caption',
+      name: 'Cap',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 2,
+    }
+    const commentPool: PoolDto = {
+      id: ID_2,
+      kind: 'comment',
+      name: 'Cmt',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 1,
+    }
+    const linkPool: PoolDto = {
+      id: ID_3,
+      kind: 'link',
+      name: 'Link',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 1,
+    }
+    const updateMock = vi.fn(async () => {})
+    const svc = createPoolsService({
+      repo: {
+        get: async (id: string) =>
+          id === ID_1
+            ? capPool
+            : id === ID_2
+              ? commentPool
+              : id === ID_3
+                ? linkPool
+                : null,
+        update: updateMock,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+    })
+
+    await svc.update(ID_1, { strategy: 'sequential' })
+    expect(updateMock).toHaveBeenCalledWith(ID_1, { strategy: 'sequential' })
+
+    await expect(
+      svc.update(ID_1, { linkedLinkPoolId: ID_2 }),
+    ).rejects.toMatchObject({ status: 400 })
+
+    await expect(
+      svc.update(ID_3, { linkedLinkPoolId: ID_3 }),
+    ).rejects.toMatchObject({ status: 400 })
+
+    await svc.update(ID_1, { linkedLinkPoolId: ID_3 })
+    expect(updateMock).toHaveBeenCalledWith(ID_1, { linkedLinkPoolId: ID_3 })
+  })
+
+  it('replaceItems & clearItems', async () => {
+    const replaceMock = vi.fn(
+      async (_id: string, texts: string[]) => texts.length,
+    )
+    const clearMock = vi.fn(async () => {})
+    const svc = createPoolsService({
+      repo: {
+        get: async () => ({
+          id: ID_1,
+          kind: 'caption',
+          name: 'Cap',
+          itemCount: 0,
+        }),
+        replaceItems: replaceMock,
+        clearItems: clearMock,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+    })
+
+    const r1 = await svc.replaceItems(ID_1, ['  một  ', '', '  hai\ndòng 2 '])
+    expect(replaceMock).toHaveBeenCalledWith(ID_1, ['một', 'hai\ndòng 2'])
+    expect(r1).toEqual({ added: 2, total: 2 })
+
+    const r2 = await svc.replaceItems(ID_1, 'Block 1\n\n  \nBlock 2')
+    expect(replaceMock).toHaveBeenCalledWith(ID_1, ['Block 1', 'Block 2'])
+    expect(r2).toEqual({ added: 2, total: 2 })
+
+    await svc.clearItems(ID_1)
+    expect(clearMock).toHaveBeenCalledWith(ID_1)
+  })
+
+  it('importSequential kiểm tra seq hợp lệ, không cho trùng seq, từ chối lỗi định dạng 400/409', async () => {
+    const importMock = vi.fn(async () => ({ added: 2, updated: 0, total: 2 }))
+    const svc = createPoolsService({
+      repo: {
+        get: async (id: string) =>
+          id === ID_1
+            ? { id: ID_1, kind: 'caption', name: 'Cap', itemCount: 0 }
+            : { id: ID_2, kind: 'link', name: 'Link', itemCount: 0 },
+        importSequential: importMock,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+    })
+
+    await expect(
+      svc.importSequential(
+        ID_1,
+        [
+          { seq: 1, text: 'A' },
+          { seq: 1, text: 'B' },
+        ],
+        'append',
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'duplicate_seq' })
+
+    await expect(
+      svc.importSequential(ID_1, [{ seq: 0, text: 'A' }], 'append'),
+    ).rejects.toMatchObject({ status: 400 })
+
+    await expect(
+      svc.importSequential(
+        ID_1,
+        { rawText: '1. Hợp lệ\n\nThiếu số', format: 'txt' },
+        'replace',
+      ),
+    ).rejects.toMatchObject({ status: 400 })
+
+    await expect(
+      svc.importSequential(ID_2, [{ seq: 1, text: 'https://a.vn' }], 'append'),
+    ).rejects.toMatchObject({ status: 400 })
+
+    const ok = await svc.importSequential(
+      ID_1,
+      { rawText: '1. Một\n\n2. Hai', format: 'txt' },
+      'append',
+    )
+    expect(importMock).toHaveBeenCalledWith(
+      ID_1,
+      [
+        { seq: 1, text: 'Một' },
+        { seq: 2, text: 'Hai' },
+      ],
+      'append',
+    )
+    expect(ok).toEqual({ added: 2, updated: 0, total: 2 })
+  })
+
+  it('assign với mode = null & poolId = null chuyển xuống repo để xoá; filename_link bắt buộc linkPoolId', async () => {
+    const assignMock = vi.fn(async () => {})
+    const assignBulkMock = vi.fn(async () => {})
+    const svc = createPoolsService({
+      repo: {
+        get: async (id: string) =>
+          id === ID_1
+            ? { id: ID_1, kind: 'caption', name: 'Cap', itemCount: 0 }
+            : id === ID_2
+              ? { id: ID_2, kind: 'link', name: 'Link', itemCount: 0 }
+              : null,
+        assign: assignMock,
+        assignBulk: assignBulkMock,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async (_t, ids) => ids.filter((id) => id !== 'missing'),
+    })
+
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'caption',
+      poolId: null,
+      mode: null,
+    })
+    expect(assignMock).toHaveBeenCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'caption',
+      poolId: null,
+      mode: null,
+      linkPoolId: null,
+    })
+
+    await expect(
+      svc.assign({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'caption',
+        poolId: null,
+        mode: 'filename_link',
+        linkPoolId: ID_1,
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'caption',
+      poolId: null,
+      mode: 'filename_link',
+      linkPoolId: ID_2,
+    })
+    expect(assignMock).toHaveBeenCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'caption',
+      poolId: null,
+      mode: 'filename_link',
+      linkPoolId: ID_2,
+    })
+
+    await expect(
+      svc.assignBulk({
+        ownerType: 'page',
+        ownerIds: ['p1', 'missing'],
+        kind: 'caption',
+        poolId: null,
+        mode: 'filename',
+      }),
+    ).rejects.toMatchObject({ status: 400, code: 'not_found' })
+
+    await svc.assignBulk({
+      ownerType: 'page',
+      ownerIds: ['p1', 'p2', 'p1'],
+      kind: 'caption',
+      poolId: null,
+      mode: 'filename',
+    })
+    expect(assignBulkMock).toHaveBeenCalledWith({
+      ownerType: 'page',
+      ownerIds: ['p1', 'p2'],
+      kind: 'caption',
+      poolId: null,
+      mode: 'filename',
+      linkPoolId: null,
+    })
+  })
+
+  it('pickSequential khớp đúng seq và đánh dấu usedRound, trả null nếu không khớp (không fallback)', async () => {
+    const rows: PoolItemRow[] = [
+      { id: 'item-1', text: '{A|B}', usedRound: 0, seq: 1 },
+      { id: 'item-7', text: 'Số {7|8}', usedRound: 2, seq: 7 },
+    ]
+    const svc = createPoolsService({
+      repo: {
+        getItemBySeq: async (_poolId: string, seq: number) =>
+          rows.find((r) => r.seq === seq) ?? null,
+        markUsed: async (id: string, oldRound: number, newRound: number) => {
+          const it = rows.find((r) => r.id === id)
+          if (it && it.usedRound === oldRound) {
+            it.usedRound = newRound
+            return true
+          }
+          return false
+        },
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+      rng: () => 0,
+    })
+
+    expect(await svc.pickSequential(ID_1, 7)).toBe('Số 7')
+    expect(rows.find((r) => r.id === 'item-7')?.usedRound).toBe(3)
+    expect(await svc.pickSequential(ID_1, 99)).toBeNull()
+    expect(rows.find((r) => r.id === 'item-1')?.usedRound).toBe(0)
+  })
+
+  it('peekMany("caption") tôn trọng effectiveContentConfig: filename/sequential trả null; random + linkedLinkPoolId ghép link trước #hashtag', async () => {
+    const capItems: PoolItemRow[] = [
+      { id: 'c1', text: 'Nội dung {hay|tuyệt} #phim #hot', usedRound: 0 },
+      { id: 'c2', text: 'Bài số 2', usedRound: 0 },
+    ]
+    const linkItems: PoolItemRow[] = [
+      { id: 'l1', text: 'https://a.vn/1', usedRound: 0 },
+      { id: 'l2', text: 'https://a.vn/2', usedRound: 0 },
+    ]
+    const capPool: PoolDto = {
+      id: 'cap-pool',
+      kind: 'caption',
+      name: 'Cap',
+      strategy: 'random',
+      linkedLinkPoolId: 'link-pool',
+      itemCount: 2,
+    }
+    const seqPool: PoolDto = {
+      id: 'seq-pool',
+      kind: 'caption',
+      name: 'Seq',
+      strategy: 'sequential',
+      linkedLinkPoolId: null,
+      itemCount: 1,
+    }
+    const linkPool: PoolDto = {
+      id: 'link-pool',
+      kind: 'link',
+      name: 'Link',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 2,
+    }
+
+    const configs: Record<string, EffectiveContentConfig> = {
+      p_file: { mode: 'filename', pool: null, linkPool: null },
+      p_seq: { mode: 'sequential', pool: seqPool, linkPool: null },
+      p_rnd1: { mode: 'random', pool: capPool, linkPool: linkPool },
+      p_rnd2: { mode: 'random', pool: capPool, linkPool: linkPool },
+    }
+
+    const svc = createPoolsService({
+      repo: {
+        getEffectiveContentConfig: async (pageId: string) =>
+          configs[pageId] ?? { mode: null, pool: null, linkPool: null },
+        getPoolItems: async (poolId: string) =>
+          poolId === 'cap-pool'
+            ? capItems
+            : poolId === 'link-pool'
+              ? linkItems
+              : ([] as PoolItemRow[]),
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+      rng: () => 0,
+    })
+
+    const res = await svc.peekMany(
+      ['p_file', 'p_seq', 'p_rnd1', 'p_rnd2'],
+      'caption',
+    )
+    expect(res.p_file).toBeNull()
+    expect(res.p_seq).toBeNull()
+    expect(res.p_rnd1).toEqual({
+      id: 'c1',
+      text: 'Nội dung hay\nhttps://a.vn/1\n#phim #hot',
+      linkItemId: 'l1',
+    })
+    expect(res.p_rnd2).toEqual({
+      id: 'c2',
+      text: 'Bài số 2\nhttps://a.vn/2',
+      linkItemId: 'l2',
+    })
+    // Không ghi DB
+    expect(capItems.every((i) => i.usedRound === 0)).toBe(true)
+    expect(linkItems.every((i) => i.usedRound === 0)).toBe(true)
   })
 })
