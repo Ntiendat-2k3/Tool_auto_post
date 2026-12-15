@@ -62,7 +62,7 @@ export function suggestLinkRuleFromUrl(url: string): LinkFormatRule | null {
   return { domain, prefix, includeSubdomains: true }
 }
 
-const SCHEME_START_RE = /(?<![a-z0-9/])https?/gi
+const SCHEME_START_RE = /(?<=^|[\s([])https?/gi
 const TRAILING_PUNCT_RE = /([.,;:!?)\]]+)$/
 
 type CompiledRule = {
@@ -121,7 +121,7 @@ function compileRule(
   const prefixGroup = prefixPattern ? `(?:(${prefixPattern}))?` : ''
   // Chặn `.label` ngay sau domain (như shopee.vn.evil.com) nhưng vẫn cho dấu chấm cuối câu (`phim.sbs.`).
   const stickyRegex = new RegExp(
-    `(?<![a-z0-9/])(https?)${subGroup}${escapeRegex(domain)}(?!\\.[a-z0-9-])${prefixGroup}([^\\s]*)`,
+    `(https?)${subGroup}${escapeRegex(domain)}(?!\\.[a-z0-9-])${prefixGroup}([^\\s]*)`,
     'yi',
   )
 

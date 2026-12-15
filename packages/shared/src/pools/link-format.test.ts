@@ -157,6 +157,35 @@ describe('restoreLinksInText', () => {
       )
     }
   })
+
+  it('chỉ phục hồi khi đứng ở đầu chuỗi, sau khoảng trắng hoặc dấu ngoặc mở; bỏ qua vị trí giữa token', () => {
+    const rules = [
+      { domain: 'phim.sbs', prefix: 'article', includeSubdomains: true },
+    ]
+    const midTokenCases = [
+      'foo_httpsphim.sbsabc',
+      'foo-httpsphim.sbsabc',
+      'https://evil.com/?u=httpsphim.sbsabc',
+      'https://evil.com/a.httpsphim.sbsabc',
+      'cũhttpsphim.sbsabc',
+    ]
+    for (const input of midTokenCases) {
+      expect(restoreLinksInText(input, rules)).toBe(input)
+    }
+
+    expect(restoreLinksInText('httpsphim.sbsabc', rules)).toBe(
+      'https://phim.sbs/abc',
+    )
+    expect(restoreLinksInText('Xem httpsphim.sbsabc', rules)).toBe(
+      'Xem https://phim.sbs/abc',
+    )
+    expect(restoreLinksInText('(httpsphim.sbs)', rules)).toBe(
+      '(https://phim.sbs)',
+    )
+    expect(
+      restoreLinksInText('[httpsphim.sbs/article/post.html];', rules),
+    ).toBe('[https://phim.sbs/article/post.html];')
+  })
 })
 
 describe('composeCaptionWithLink', () => {
