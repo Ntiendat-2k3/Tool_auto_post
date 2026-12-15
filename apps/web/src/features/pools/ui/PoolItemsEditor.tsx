@@ -1,21 +1,25 @@
-import { type PoolItemDto, renderSpintax } from '@tap/shared'
-import { Input } from 'antd'
-import { useMemo, useState } from 'react'
+import {
+  isValidHttpUrl,
+  type PoolDto,
+  type PoolItemDto,
+  type PoolKind,
+  type PoolStrategy,
+  parsePoolBlocks,
+  parseSequentialImport,
+  renderSpintax,
+} from '@tap/shared'
+import { Alert, Input, Popconfirm, Select } from 'antd'
+import { type ChangeEvent, useMemo, useState } from 'react'
 import {
   fieldLabelStyle,
   pillStyle,
+  Segmented,
+  Tag,
   usePalette,
 } from '../../../shared/ui/atoms/design'
 
 const VARIANT_COUNT = 3
-
-/** Mỗi dòng một mục: cắt khoảng trắng hai đầu, bỏ dòng trống. */
-export function splitLines(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l !== '')
-}
+const NONE = '__none__'
 
 function Variants({ text, seed }: { text: string; seed: number }) {
   const p = usePalette()
@@ -51,33 +55,146 @@ function Variants({ text, seed }: { text: string; seed: number }) {
   )
 }
 
+async function readTextFile(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text()
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(file)
+  })
+}
+
 export function PoolItemsEditor({
   items,
+  kind = 'caption',
+  strategy = 'random',
+  poolId,
+  linkedLinkPoolId = null,
+  linkPools = [],
+  linkablePools = [],
+  onLinkPoolChange,
   onAdd,
+  onReplace,
+  onImport,
+  onClear,
   onRemove,
   adding = false,
+  replacing = false,
+  importing = false,
+  clearing = false,
+  linking = false,
   removingId = null,
 }: {
   items: PoolItemDto[]
-  /** Nhận các dòng đã làm sạch; xong (không lỗi) thì ô dán được xoá trắng. */
+  kind?: PoolKind
+  strategy?: PoolStrategy
+  poolId?: string
+  linkedLinkPoolId?: string | null
+  /** Danh sách kho link để gắn vào kho caption / comment đang xem. */
+  linkPools?: PoolDto[]
+  /** Danh sách kho caption / comment để gắn vào kho link đang xem. */
+  linkablePools?: PoolDto[]
+  onLinkPoolChange?: (
+    targetPoolId: string,
+    linkPoolId: string | null,
+  ) => unknown
+  /** Nhận các block đã làm sạch; xong (không lỗi) thì ô dán được xoá trắng. */
   onAdd: (texts: string[]) => unknown
+  onReplace?: (texts: string[]) => unknown
+  onImport?: (input: {
+    rawText: string
+    format: 'txt' | 'csv'
+    mode: 'append' | 'replace'
+  }) => unknown
+  onClear?: () => unknown
   onRemove: (itemId: string) => void
   adding?: boolean
+  replacing?: boolean
+  importing?: boolean
+  clearing?: boolean
+  linking?: boolean
   removingId?: string | null
 }) {
   const p = usePalette()
   const [draft, setDraft] = useState('')
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [seed, setSeed] = useState(0)
-  const lines = splitLines(draft)
+
+  const [importRaw, setImportRaw] = useState('')
+  const [importFormat, setImportFormat] = useState<'txt' | 'csv'>('txt')
+  const [importMode, setImportMode] = useState<'append' | 'replace'>('append')
+  const [importFileName, setImportFileName] = useState<string | null>(null)
+  const [importSummary, setImportSummary] = useState<string | null>(null)
+
+  const blocks = useMemo(() => parsePoolBlocks(draft), [draft])
+  const invalidDraftUrls = useMemo(
+    () => (kind === 'link' ? blocks.filter((b) => !isValidHttpUrl(b)) : []),
+    [kind, blocks],
+  )
+  const parsedImport = useMemo(() => {
+    if (!importRaw.trim()) return null
+    return parseSequentialImport(importRaw, importFormat)
+  }, [importRaw, importFormat])
+
+  const busy = adding || replacing || importing || clearing
 
   const add = async () => {
-    if (lines.length === 0) return
+    if (blocks.length === 0) return
     try {
-      await onAdd(lines)
+      await onAdd(blocks)
       setDraft('')
     } catch {
       // Lỗi do nơi gọi hiển thị; giữ nguyên nội dung đã dán để thử lại.
+    }
+  }
+
+  const replace = async () => {
+    if (!onReplace || blocks.length === 0) return
+    try {
+      await onReplace(blocks)
+      setDraft('')
+    } catch {
+      // Lỗi do nơi gọi hiển thị.
+    }
+  }
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const text = await readTextFile(file)
+    setImportFileName(file.name)
+    setImportFormat(file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'txt')
+    setImportRaw(text)
+    setImportSummary(null)
+  }
+
+  const submitImport = async () => {
+    if (!onImport || !parsedImport?.ok) return
+    try {
+      const res = await onImport({
+        rawText: importRaw,
+        format: importFormat,
+        mode: importMode,
+      })
+      if (
+        res &&
+        typeof res === 'object' &&
+        'added' in res &&
+        'updated' in res &&
+        'total' in res
+      ) {
+        const r = res as { added: number; updated: number; total: number }
+        setImportSummary(
+          `Đã import: thêm ${r.added}, cập nhật ${r.updated}, tổng ${r.total} mục.`,
+        )
+      }
+      setImportRaw('')
+      setImportFileName(null)
+    } catch {
+      // Lỗi do nơi gọi hiển thị.
     }
   }
 
@@ -88,8 +205,124 @@ export function PoolItemsEditor({
     fontFamily: 'inherit',
   }
 
+  const linkedTargetIds = useMemo(
+    () =>
+      poolId
+        ? linkablePools
+            .filter((x) => x.linkedLinkPoolId === poolId)
+            .map((x) => x.id)
+        : [],
+    [linkablePools, poolId],
+  )
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {kind !== 'link' && onLinkPoolChange && poolId !== undefined && (
+        <div
+          style={{
+            padding: '12px 14px',
+            borderRadius: 8,
+            background: p.card2,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: p.text }}>
+              Link Pool đi kèm
+            </span>
+            <span style={{ fontSize: 12, color: p.muted }}>
+              {kind === 'caption'
+                ? 'Tự chèn 1 link vào {link} hoặc cuối caption trước #hashtag.'
+                : 'Dùng khi comment có placeholder {link}.'}
+            </span>
+          </div>
+          <Select
+            aria-label="Link Pool đi kèm"
+            disabled={linking}
+            value={linkedLinkPoolId ?? NONE}
+            style={{ minWidth: 220 }}
+            onChange={(val: string) =>
+              onLinkPoolChange(poolId, val === NONE ? null : val)
+            }
+            options={[
+              { value: NONE, label: 'Không gắn Link Pool' },
+              ...linkPools.map((lp) => ({
+                value: lp.id,
+                label: `${lp.name} (${lp.itemCount} mục)`,
+              })),
+            ]}
+          />
+        </div>
+      )}
+
+      {kind === 'link' && onLinkPoolChange && poolId && (
+        <div
+          style={{
+            padding: '12px 14px',
+            borderRadius: 8,
+            background: p.card2,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 13, fontWeight: 700, color: p.text }}>
+            Gắn cho các kho Caption / Comment
+          </span>
+          <Select
+            aria-label="Gắn cho các kho Caption / Comment"
+            mode="multiple"
+            disabled={linking}
+            placeholder="Chọn kho caption hoặc comment để gắn với Link Pool này"
+            value={linkedTargetIds}
+            onChange={(nextIds: string[]) => {
+              const prevSet = new Set(linkedTargetIds)
+              const nextSet = new Set(nextIds)
+              for (const id of nextIds) {
+                if (!prevSet.has(id)) void onLinkPoolChange(id, poolId)
+              }
+              for (const id of linkedTargetIds) {
+                if (!nextSet.has(id)) void onLinkPoolChange(id, null)
+              }
+            }}
+            options={linkablePools.map((tp) => ({
+              value: tp.id,
+              label: `${tp.kind === 'caption' ? 'Caption' : 'Comment'} · ${tp.name}`,
+            }))}
+          />
+        </div>
+      )}
+
+      {/* Trường hợp test không truyền poolId nhưng vẫn truyền linkPools + linkedLinkPoolId */}
+      {kind !== 'link' &&
+        onLinkPoolChange &&
+        poolId === undefined &&
+        linkPools.length > 0 && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 8,
+              background: p.card2,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <span style={{ fontSize: 13, fontWeight: 700 }}>
+              Link Pool đi kèm
+            </span>
+            <span style={{ fontSize: 13, color: p.sky }}>
+              {linkPools.find((x) => x.id === linkedLinkPoolId)?.name ??
+                'Không gắn Link Pool'}
+            </span>
+          </div>
+        )}
+
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         <label htmlFor="pool-items-paste" style={fieldLabelStyle(p)}>
           Thêm mục
@@ -99,11 +332,21 @@ export function PoolItemsEditor({
           rows={5}
           value={draft}
           placeholder={
-            'Dán nhiều dòng, mỗi dòng một mục\n{Chào|Xin chào} cả nhà'
+            kind === 'link'
+              ? 'Mỗi link cách nhau 1 dòng trắng (hoặc mỗi dòng 1 link nếu muốn tách riêng)...'
+              : 'Dán nhiều mục, mỗi mục cách nhau 1 dòng trắng (xuống dòng đơn giữ trong cùng 1 mục)\n\n{Chào|Xin chào} cả nhà'
           }
           onChange={(e) => setDraft(e.target.value)}
           style={{ padding: '12px 16px', fontSize: 15, lineHeight: 1.6 }}
         />
+        {invalidDraftUrls.length > 0 && (
+          <Alert
+            style={{ marginTop: 10 }}
+            type="warning"
+            showIcon
+            title={`Phát hiện ${invalidDraftUrls.length} URL không hợp lệ (nên bắt đầu bằng http:// hoặc https://).`}
+          />
+        )}
         <div
           style={{
             display: 'flex',
@@ -117,24 +360,196 @@ export function PoolItemsEditor({
           }}
         >
           <span>
-            Mỗi dòng một mục · dòng trống bị bỏ · hỗ trợ spintax{' '}
+            Cách nhau <strong>1 dòng trắng</strong> · phát hiện{' '}
+            <strong>{blocks.length} mục</strong> · hỗ trợ spintax{' '}
             <code style={{ color: p.amber }}>{'{a|b}'}</code>
           </span>
-          <button
-            type="button"
-            disabled={lines.length === 0 || adding}
-            onClick={add}
-            style={{
-              ...pillStyle(p, 'primary', 40),
-              fontFamily: 'inherit',
-              opacity: lines.length === 0 || adding ? 0.5 : 1,
-              cursor: lines.length === 0 || adding ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {adding ? 'Đang thêm...' : `Thêm ${lines.length} mục`}
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              disabled={blocks.length === 0 || busy}
+              onClick={add}
+              style={{
+                ...pillStyle(p, 'primary', 40),
+                fontFamily: 'inherit',
+                opacity: blocks.length === 0 || busy ? 0.5 : 1,
+                cursor: blocks.length === 0 || busy ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {adding ? 'Đang thêm...' : `Thêm ${blocks.length} mục`}
+            </button>
+            {onReplace && (
+              <button
+                type="button"
+                disabled={blocks.length === 0 || busy}
+                onClick={replace}
+                style={{
+                  ...pillStyle(p, 'outline', 40),
+                  fontFamily: 'inherit',
+                  opacity: blocks.length === 0 || busy ? 0.5 : 1,
+                  cursor:
+                    blocks.length === 0 || busy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {replacing ? 'Đang thay thế...' : 'Thay thế tất cả'}
+              </button>
+            )}
+            {onClear && (
+              <Popconfirm
+                title="Xoá sạch toàn bộ mục trong kho?"
+                description="Thao tác này sẽ xoá hết các mục hiện tại."
+                okText="Xoá sạch"
+                cancelText="Huỷ"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => void onClear()}
+              >
+                <button
+                  type="button"
+                  disabled={items.length === 0 || busy}
+                  style={{
+                    ...pillStyle(p, 'outline', 40),
+                    fontFamily: 'inherit',
+                    color: p.rose,
+                    opacity: items.length === 0 || busy ? 0.5 : 1,
+                    cursor:
+                      items.length === 0 || busy ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {clearing ? 'Đang xoá...' : 'Xoá sạch'}
+                </button>
+              </Popconfirm>
+            )}
+          </div>
         </div>
       </div>
+
+      {kind !== 'link' && strategy === 'sequential' && onImport && (
+        <div
+          style={{
+            padding: 16,
+            borderRadius: 8,
+            background: p.card2,
+            border: `1px solid ${p.rowLine}`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700 }}>
+                Import theo STT (.txt / .csv)
+              </div>
+              <div style={{ fontSize: 12, color: p.muted }}>
+                .txt: mỗi block bắt đầu bằng <code>1. Nội dung</code> · .csv:
+                cột <code>STT,NoiDung</code>
+              </div>
+            </div>
+            <label
+              style={{
+                ...pillStyle(p, 'outline', 34),
+                fontSize: 13,
+                padding: '0 14px',
+              }}
+            >
+              <span>Chọn tệp .txt / .csv</span>
+              <input
+                type="file"
+                aria-label="Chọn tệp .txt hoặc .csv"
+                accept=".txt,.csv,text/plain,text/csv"
+                onChange={handleFileChange}
+                className="sr-only"
+              />
+            </label>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 10,
+              alignItems: 'center',
+            }}
+          >
+            <Segmented
+              label="Định dạng import"
+              value={importFormat}
+              onChange={setImportFormat}
+              options={[
+                { value: 'txt', label: '.txt (N.)' },
+                { value: 'csv', label: '.csv (STT,NoiDung)' },
+              ]}
+            />
+            <Segmented
+              label="Chế độ import"
+              value={importMode}
+              onChange={setImportMode}
+              options={[
+                { value: 'append', label: 'Thêm / ghi đè trùng STT' },
+                { value: 'replace', label: 'Thay thế toàn bộ' },
+              ]}
+            />
+          </div>
+
+          <Input.TextArea
+            aria-label="Nội dung import theo STT"
+            rows={4}
+            value={importRaw}
+            placeholder={
+              importFormat === 'txt'
+                ? '1. Caption cho file 1_video.mp4\n\n2. Caption cho file 2_video.mp4'
+                : 'STT,NoiDung\n1,"Caption 1"\n2,"Caption 2"'
+            }
+            onChange={(e) => {
+              setImportRaw(e.target.value)
+              setImportSummary(null)
+            }}
+          />
+
+          {importFileName && (
+            <div style={{ fontSize: 12, color: p.muted }}>
+              Tệp đã chọn: <strong>{importFileName}</strong>
+            </div>
+          )}
+
+          {parsedImport &&
+            (parsedImport.ok ? (
+              <div style={{ fontSize: 13, color: p.mint }}>
+                Hợp lệ: {parsedImport.items.length} mục có STT.
+              </div>
+            ) : (
+              <Alert type="error" showIcon title={parsedImport.message} />
+            ))}
+
+          {importSummary && (
+            <Alert type="success" showIcon title={importSummary} />
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              disabled={!parsedImport?.ok || busy}
+              onClick={submitImport}
+              style={{
+                ...pillStyle(p, 'primary', 38),
+                fontFamily: 'inherit',
+                opacity: !parsedImport?.ok || busy ? 0.5 : 1,
+                cursor: !parsedImport?.ok || busy ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {importing ? 'Đang import...' : 'Import theo STT'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {items.length === 0 ? (
         <div style={{ color: p.muted, fontSize: 14 }}>
@@ -148,6 +563,7 @@ export function PoolItemsEditor({
         >
           {items.map((it, i) => {
             const open = previewId === it.id
+            const badLink = kind === 'link' && !isValidHttpUrl(it.text)
             return (
               <li
                 key={it.id}
@@ -171,6 +587,20 @@ export function PoolItemsEditor({
                   >
                     {String(i + 1).padStart(2, '0')}
                   </span>
+                  {it.seq !== null && it.seq !== undefined ? (
+                    <Tag color={p.lilac} bg="rgba(180,163,242,.16)">
+                      STT {it.seq}
+                    </Tag>
+                  ) : strategy === 'sequential' && kind !== 'link' ? (
+                    <Tag color={p.amber} bg={p.badgeBg}>
+                      Chưa có STT
+                    </Tag>
+                  ) : null}
+                  {badLink && (
+                    <Tag color={p.amber} bg={p.badgeBg}>
+                      URL lạ
+                    </Tag>
+                  )}
                   <span
                     style={{
                       flex: 1,

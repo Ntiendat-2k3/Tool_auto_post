@@ -1,9 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  type ContentMode,
+  contentModeSchema,
+  type LinkFormatRule,
+  linkFormatRuleSchema,
   type PoolAssignmentDto,
   type PoolDto,
   type PoolItemDto,
   type PoolKind,
+  type PoolStrategy,
   poolAssignmentDto,
   poolDto,
   poolItemDto,
@@ -19,6 +24,11 @@ export const POOL_KIND_LABEL: Record<PoolKind, string> = {
   link: 'Link',
 }
 
+export const POOL_STRATEGY_LABEL: Record<PoolStrategy, string> = {
+  random: 'Ngẫu nhiên',
+  sequential: 'Khớp STT',
+}
+
 const summaryEntry = z
   .object({ poolName: z.string(), itemCount: z.number().int() })
   .nullable()
@@ -26,6 +36,8 @@ export const poolSummarySchema = z.object({
   caption: summaryEntry,
   comment: summaryEntry,
   link: summaryEntry,
+  contentMode: contentModeSchema.nullable().optional(),
+  linkedLinkPoolName: z.string().nullable().optional(),
 })
 /** Kho sẽ bốc cho một trang theo từng loại (trang → nhóm); null = không có kho. */
 export type PoolSummary = z.infer<typeof poolSummarySchema>
@@ -34,20 +46,37 @@ export function fetchPools(): Promise<PoolDto[]> {
   return http('/api/pools', { schema: z.array(poolDto) })
 }
 
-export function createPool(kind: PoolKind, name: string): Promise<PoolDto> {
+export function createPool(
+  kind: PoolKind,
+  name: string,
+  strategy?: PoolStrategy,
+): Promise<PoolDto> {
   return http('/api/pools', {
     method: 'POST',
-    json: { kind, name },
+    json: { kind, name, ...(strategy !== undefined ? { strategy } : {}) },
+    schema: poolDto,
+  })
+}
+
+export type PoolUpdatePatch = {
+  name?: string
+  strategy?: PoolStrategy
+  linkedLinkPoolId?: string | null
+}
+
+export function updatePool(
+  id: string,
+  patch: PoolUpdatePatch,
+): Promise<PoolDto> {
+  return http(`/api/pools/${enc(id)}`, {
+    method: 'PATCH',
+    json: patch,
     schema: poolDto,
   })
 }
 
 export function renamePool(id: string, name: string): Promise<PoolDto> {
-  return http(`/api/pools/${enc(id)}`, {
-    method: 'PATCH',
-    json: { name },
-    schema: poolDto,
-  })
+  return updatePool(id, { name })
 }
 
 export function deletePool(id: string) {
@@ -62,13 +91,49 @@ export function fetchPoolItems(id: string): Promise<PoolItemDto[]> {
 
 export function addPoolItems(
   id: string,
-  texts: string[],
+  input: string[] | string,
 ): Promise<{ added: number }> {
   return http(`/api/pools/${enc(id)}/items`, {
     method: 'POST',
-    json: { texts },
+    json: typeof input === 'string' ? { rawText: input } : { texts: input },
     schema: z.object({ added: z.number().int() }),
   })
+}
+
+export function replacePoolItems(
+  id: string,
+  input: string[] | string,
+): Promise<{ added: number; total: number }> {
+  return http(`/api/pools/${enc(id)}/items/replace`, {
+    method: 'POST',
+    json: typeof input === 'string' ? { rawText: input } : { texts: input },
+    schema: z.object({ added: z.number().int(), total: z.number().int() }),
+  })
+}
+
+export type ImportPoolItemsInput = {
+  rawText: string
+  format: 'txt' | 'csv'
+  mode: 'append' | 'replace'
+}
+
+export function importPoolItems(
+  id: string,
+  input: ImportPoolItemsInput,
+): Promise<{ added: number; updated: number; total: number }> {
+  return http(`/api/pools/${enc(id)}/items/import`, {
+    method: 'POST',
+    json: input,
+    schema: z.object({
+      added: z.number().int(),
+      updated: z.number().int(),
+      total: z.number().int(),
+    }),
+  })
+}
+
+export function clearPoolItems(id: string) {
+  return http(`/api/pools/${enc(id)}/items`, { method: 'DELETE' })
 }
 
 export function removePoolItem(id: string, itemId: string) {
@@ -83,10 +148,25 @@ export type PoolAssignment = {
   kind: PoolKind
   /** null = bỏ gán. */
   poolId: string | null
+  mode?: ContentMode | null
+  linkPoolId?: string | null
+}
+
+export type BulkPoolAssignment = {
+  ownerType: 'page' | 'group'
+  ownerIds: string[]
+  kind: PoolKind
+  poolId: string | null
+  mode?: ContentMode | null
+  linkPoolId?: string | null
 }
 
 export function assignPool(input: PoolAssignment) {
   return http('/api/pools/assign', { method: 'PUT', json: input })
+}
+
+export function assignBulk(input: BulkPoolAssignment) {
+  return http('/api/pools/assign-bulk', { method: 'PUT', json: input })
 }
 
 export function fetchPoolAssignments(): Promise<PoolAssignmentDto[]> {
@@ -99,6 +179,54 @@ export function fetchPoolSummary(pageId: string): Promise<PoolSummary> {
   return http(`/api/pages/${enc(pageId)}/pool-summary`, {
     schema: poolSummarySchema,
   })
+}
+
+export function fetchLinkFormat(): Promise<LinkFormatRule[]> {
+  return http('/api/pools/link-format', {
+    schema: z.object({ list: z.array(linkFormatRuleSchema) }),
+  }).then((res) => res.list)
+}
+
+export function saveLinkFormat(
+  list: LinkFormatRule[],
+): Promise<LinkFormatRule[]> {
+  return http('/api/pools/link-format', {
+    method: 'PUT',
+    json: { list },
+    schema: z.object({ list: z.array(linkFormatRuleSchema) }),
+  }).then((res) => res.list)
+}
+
+export type LinkFormatTestResult = {
+  suggested: LinkFormatRule | null
+  restored: string
+}
+
+export function testLinkFormat(
+  text: string,
+  rules?: LinkFormatRule[],
+): Promise<LinkFormatTestResult> {
+  return http('/api/pools/link-format/test', {
+    method: 'POST',
+    json: { text, ...(rules !== undefined ? { rules } : {}) },
+    schema: z.object({
+      suggested: linkFormatRuleSchema.nullable(),
+      restored: z.string(),
+    }),
+  })
+}
+
+export function previewSpintax(input: {
+  text: string
+  count?: number
+  caption?: string
+  link?: string
+}): Promise<string[]> {
+  return http('/api/pools/spintax-preview', {
+    method: 'POST',
+    json: input,
+    schema: z.object({ variants: z.array(z.string()) }),
+  }).then((res) => res.variants)
 }
 
 export const poolSummaryKey = (pageId: string) =>
@@ -123,6 +251,13 @@ export function usePoolAssignments() {
   })
 }
 
+export function useLinkFormat() {
+  return useQuery({
+    queryKey: ['pools', 'link-format'],
+    queryFn: fetchLinkFormat,
+  })
+}
+
 // Mọi thay đổi kho đều làm đổi số mục, danh sách mục, dòng gán và kho hiệu lực của trang.
 function useInvalidatePools() {
   const qc = useQueryClient()
@@ -130,27 +265,81 @@ function useInvalidatePools() {
 }
 
 export function usePoolMutations() {
+  const qc = useQueryClient()
   const onSuccess = useInvalidatePools()
   const create = useMutation({
-    mutationFn: (v: { kind: PoolKind; name: string }) =>
-      createPool(v.kind, v.name),
+    mutationFn: (v: {
+      kind: PoolKind
+      name: string
+      strategy?: PoolStrategy
+    }) => createPool(v.kind, v.name, v.strategy),
     onSuccess,
   })
   const rename = useMutation({
     mutationFn: (v: { id: string; name: string }) => renamePool(v.id, v.name),
     onSuccess,
   })
+  const update = useMutation({
+    mutationFn: (v: { id: string; patch: PoolUpdatePatch }) =>
+      updatePool(v.id, v.patch),
+    onSuccess,
+  })
   const remove = useMutation({ mutationFn: deletePool, onSuccess })
   const addItems = useMutation({
-    mutationFn: (v: { id: string; texts: string[] }) =>
+    mutationFn: (v: { id: string; texts: string[] | string }) =>
       addPoolItems(v.id, v.texts),
     onSuccess,
   })
+  const replaceItems = useMutation({
+    mutationFn: (v: { id: string; texts: string[] | string }) =>
+      replacePoolItems(v.id, v.texts),
+    onSuccess,
+  })
+  const importItems = useMutation({
+    mutationFn: (v: { id: string } & ImportPoolItemsInput) =>
+      importPoolItems(v.id, {
+        rawText: v.rawText,
+        format: v.format,
+        mode: v.mode,
+      }),
+    onSuccess,
+  })
+  const clearItems = useMutation({ mutationFn: clearPoolItems, onSuccess })
   const removeItem = useMutation({
     mutationFn: (v: { id: string; itemId: string }) =>
       removePoolItem(v.id, v.itemId),
     onSuccess,
   })
   const assign = useMutation({ mutationFn: assignPool, onSuccess })
-  return { create, rename, remove, addItems, removeItem, assign }
+  const saveRules = useMutation({
+    mutationFn: saveLinkFormat,
+    onSuccess: (next) => {
+      qc.setQueryData(['pools', 'link-format'], next)
+      return qc.invalidateQueries({ queryKey: ['pools', 'link-format'] })
+    },
+  })
+  const testRules = useMutation({
+    mutationFn: (v: { text: string; rules?: LinkFormatRule[] }) =>
+      testLinkFormat(v.text, v.rules),
+  })
+  const spintaxPreview = useMutation({
+    mutationFn: previewSpintax,
+  })
+  const assignMany = useMutation({ mutationFn: assignBulk, onSuccess })
+  return {
+    create,
+    rename,
+    update,
+    remove,
+    addItems,
+    replaceItems,
+    importItems,
+    clearItems,
+    removeItem,
+    assign,
+    assignBulk: assignMany,
+    saveLinkFormat: saveRules,
+    testLinkFormat: testRules,
+    previewSpintax: spintaxPreview,
+  }
 }
