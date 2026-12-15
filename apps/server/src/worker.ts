@@ -241,6 +241,7 @@ async function startWithBackoff(): Promise<{
           groups: c.groups,
           rules: c.rulesRepo,
           pools: c.pools,
+          linkFormat: c.linkFormat,
           media: c.mediaRepo,
           posts: {
             create: postsService.create,

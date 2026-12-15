@@ -232,10 +232,21 @@ export function createTargetsService(deps: {
       const row = await load(id)
       const post = await posts.get(row.postId)
       if (!post) throw new HttpError(404, 'not_found', 'Không tìm thấy bài gốc')
+      const current = now()
+      const link = post.linkUrl ?? undefined
+      const renderedContent = renderSpintax(post.content, rng, {
+        now: current,
+        link,
+      })
+      const caption = renderedContent || row.renderedContent || undefined
       return {
-        renderedContent: renderSpintax(post.content, rng),
+        renderedContent,
         renderedComment: post.firstComment
-          ? renderSpintax(post.firstComment, rng)
+          ? renderSpintax(post.firstComment, rng, {
+              now: current,
+              caption,
+              link,
+            })
           : null,
       }
     },

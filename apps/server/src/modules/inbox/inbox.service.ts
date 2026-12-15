@@ -13,18 +13,25 @@ import {
 } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { TZDate } from '@date-fns/tz'
-import type {
-  CreatePost,
-  GroupDto,
-  PageDto,
-  PoolKind,
-  ScheduleRule,
-  SettingsResponse,
+import {
+  type CreatePost,
+  composeCaptionWithLink,
+  extractSeqFromFilename,
+  type GroupDto,
+  type LinkFormatRule,
+  type PageDto,
+  type PoolDto,
+  type PoolKind,
+  renderSpintax,
+  restoreLinksInText,
+  type ScheduleRule,
+  type SettingsResponse,
 } from '@tap/shared'
 import { describeError } from '../../lib/describe-error'
 import type { MediaStore } from '../media/media.repository'
 import { checkMedia, extForMime, type MediaPurpose } from '../media/media-rules'
 import { readMp4Info } from '../media/mp4-info'
+import type { EffectiveContentConfig } from '../pools/pools.repository'
 import { planSchedule } from '../scheduling/plan-schedule'
 import { classifyFile, type InboxKind, mimeFromPath } from './classify-file'
 import { distribute } from './distribute'
@@ -57,10 +64,20 @@ const PURPOSE: Record<InboxKind, MediaPurpose> = {
   photos: 'image',
 }
 
-/** `canh_chua_ngay_mua.mp4` ⇒ `canh chua ngay mua`. */
-function captionFromFilename(path: string): string {
+/** `canh_chua_ngay_mua.mp4` ⇒ `canh chua ngay mua`; phục hồi link theo quy tắc nếu có. */
+function captionFromFilename(path: string, rules: LinkFormatRule[]): string {
   const base = basename(path, extname(path))
-  return base.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const spacedUnderscores = base.replace(/_+/g, ' ')
+  const restored =
+    rules.length > 0
+      ? restoreLinksInText(spacedUnderscores, rules)
+      : spacedUnderscores
+  return restored
+    .split(/(https?:\/\/\S+)/gi)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/-+/g, ' ')))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 async function sha256Of(path: string): Promise<string> {
@@ -105,7 +122,16 @@ export function createInboxService(deps: {
   pages: { list(): Promise<PageDto[]> }
   groups: { list(): Promise<GroupDto[]> }
   rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
-  pools: { pick(pageId: string, kind: PoolKind): Promise<string | null> }
+  pools: {
+    pick(pageId: string, kind: PoolKind): Promise<string | null>
+    getEffectiveContentConfig?(pageId: string): Promise<EffectiveContentConfig>
+    getEffectivePool?(pageId: string, kind: PoolKind): Promise<PoolDto | null>
+    pickSequential?(poolId: string, seq: number): Promise<string | null>
+    pickFromPool?(poolId: string): Promise<string | null>
+  }
+  linkFormat?: {
+    getRules(): Promise<LinkFormatRule[]>
+  }
   media: Pick<MediaStore, 'insert' | 'findBySha256' | 'remove'>
   posts: {
     create(
@@ -273,6 +299,42 @@ export function createInboxService(deps: {
 
     const pageId = await pickPage(candidates, filePath)
     if (!pageId) return await record(filePath, 'bỏ qua: không chọn được trang')
+
+    const contentConfig = deps.pools.getEffectiveContentConfig
+      ? await deps.pools.getEffectiveContentConfig(pageId)
+      : null
+
+    let prePickedSeqCaption: string | null = null
+    if (contentConfig?.mode === 'sequential') {
+      const skip = async (reason: string) => {
+        const err = await park(
+          filePath,
+          resolve(settings.inboxDir),
+          SKIPPED_DIR,
+          basename(filePath),
+        )
+        return await record(
+          filePath,
+          `${reason}${err ? ` (không chuyển được file: ${err})` : ''}`,
+        )
+      }
+      if (!contentConfig.pool) {
+        return skip('bỏ qua: không tìm thấy STT (chưa gắn kho caption)')
+      }
+      const seq = extractSeqFromFilename(filePath)
+      if (seq === null) {
+        return skip('bỏ qua: không tìm thấy STT ở đầu tên tệp')
+      }
+      prePickedSeqCaption = deps.pools.pickSequential
+        ? await deps.pools.pickSequential(contentConfig.pool.id, seq)
+        : null
+      if (prePickedSeqCaption === null) {
+        return skip(
+          `bỏ qua: không tìm thấy STT ${seq} trong kho "${contentConfig.pool.name}"`,
+        )
+      }
+    }
+
     const scheduledAt = await plan(pageId)
 
     const relPath = newRelPath(mime)
@@ -290,14 +352,97 @@ export function createInboxService(deps: {
       source: 'inbox',
     })
     try {
-      const fromName = captionFromFilename(filePath)
-      const content =
-        settings.inboxCaptionSource === 'empty'
-          ? ''
-          : settings.inboxCaptionSource === 'filename'
-            ? fromName
-            : ((await deps.pools.pick(pageId, 'caption')) ?? fromName)
-      const comment = await deps.pools.pick(pageId, 'comment')
+      const linkRules = deps.linkFormat ? await deps.linkFormat.getRules() : []
+      const fromName = captionFromFilename(filePath, linkRules)
+
+      let baseCaption = ''
+      let content = ''
+      const notes: string[] = []
+
+      const pickLinkedLink = async (
+        linkPoolId: string,
+      ): Promise<string | null> => {
+        if (!deps.pools.pickFromPool) return null
+        const link = await deps.pools.pickFromPool(linkPoolId)
+        if (link === null) {
+          notes.push('kho link rỗng, đăng không kèm link')
+        }
+        return link
+      }
+
+      if (contentConfig?.mode) {
+        switch (contentConfig.mode) {
+          case 'filename': {
+            baseCaption = fromName
+            content = baseCaption
+            break
+          }
+          case 'filename_link':
+          case 'filename_link_inline': {
+            baseCaption = fromName
+            const inline = contentConfig.mode === 'filename_link_inline'
+            const link = contentConfig.linkPool
+              ? await pickLinkedLink(contentConfig.linkPool.id)
+              : null
+            content = composeCaptionWithLink(baseCaption, link, inline)
+            break
+          }
+          case 'random': {
+            const picked =
+              contentConfig.pool && deps.pools.pickFromPool
+                ? await deps.pools.pickFromPool(contentConfig.pool.id)
+                : await deps.pools.pick(pageId, 'caption')
+            baseCaption = picked ?? fromName
+            const link = contentConfig.linkPool
+              ? await pickLinkedLink(contentConfig.linkPool.id)
+              : null
+            content = composeCaptionWithLink(baseCaption, link, false)
+            break
+          }
+          case 'sequential': {
+            baseCaption = prePickedSeqCaption ?? ''
+            const link = contentConfig.linkPool
+              ? await pickLinkedLink(contentConfig.linkPool.id)
+              : null
+            content = composeCaptionWithLink(baseCaption, link, false)
+            break
+          }
+        }
+      } else {
+        baseCaption =
+          settings.inboxCaptionSource === 'empty'
+            ? ''
+            : settings.inboxCaptionSource === 'filename'
+              ? fromName
+              : ((await deps.pools.pick(pageId, 'caption')) ?? fromName)
+        content = baseCaption
+      }
+
+      const rawComment = await deps.pools.pick(pageId, 'comment')
+      let comment: string | null = null
+      if (rawComment !== null) {
+        let commentLink: string | undefined
+        if (rawComment.includes('{link}')) {
+          const commentPool = deps.pools.getEffectivePool
+            ? await deps.pools.getEffectivePool(pageId, 'comment')
+            : null
+          const pickedCommentLink =
+            commentPool?.linkedLinkPoolId && deps.pools.pickFromPool
+              ? await deps.pools.pickFromPool(commentPool.linkedLinkPoolId)
+              : await deps.pools.pick(pageId, 'link')
+          if (pickedCommentLink === null) {
+            notes.push('kho link comment rỗng')
+          } else {
+            commentLink = pickedCommentLink
+          }
+        }
+        comment = renderSpintax(rawComment, rng, {
+          now: now(),
+          caption: baseCaption,
+          link: commentLink,
+        })
+      }
+
       const draft = scheduledAt === null
       await deps.posts.create(
         {
@@ -317,11 +462,12 @@ export function createInboxService(deps: {
         },
         draft ? { draft: true } : undefined,
       )
+      const baseResult = draft
+        ? 'đã nhập: bản nháp (trang chưa có quy tắc)'
+        : 'đã nhập: đã hẹn lịch'
       return await record(
         filePath,
-        draft
-          ? 'đã nhập: bản nháp (trang chưa có quy tắc)'
-          : 'đã nhập: đã hẹn lịch',
+        notes.length > 0 ? `${baseResult} (${notes.join('; ')})` : baseResult,
       )
     } catch (e) {
       // Không trả file về cây trang/nhóm (chokidar sẽ bắt lại, vòng lặp nóng): đưa vào _loi.

@@ -27,7 +27,12 @@ export function createPostsService(deps: {
     peekMany(
       pageIds: string[],
       kind: PoolKind,
-    ): Promise<Record<string, { id: string; text: string } | null>>
+    ): Promise<
+      Record<
+        string,
+        { id: string; text: string; linkItemId?: string | null } | null
+      >
+    >
     consume(itemIds: string[]): Promise<void>
   }
   settings: Pick<SettingsService, 'getSchedulingParams'>
@@ -155,6 +160,7 @@ export function createPostsService(deps: {
       }
       // Preview chỉ xem mục kho sẽ bốc (mô phỏng xoay vòng trong bộ nhớ, không ghi DB);
       // create dùng đúng chữ đã xem và tăng used_round theo poolItemIds.
+      const current = now()
       const pageIds = planned.map((p) => p.pageId)
       const captions =
         draft.content.trim() === ''
@@ -174,25 +180,69 @@ export function createPostsService(deps: {
           linkItemId = first.id
         }
       }
-      const out: PlannedTarget[] = []
-      for (const [idx, p] of planned.entries()) {
+      const renderedContents = new Map<string, string>()
+      const commentTemplates = new Map<string, string | null>()
+      const commentLinkPageIds: string[] = []
+      for (const p of planned) {
         const cap = captions[p.pageId]
         const com = comments[p.pageId]
         const renderedContent = cap
           ? cap.text
-          : renderSpintax(draft.content, rng)
+          : renderSpintax(draft.content, rng, {
+              now: current,
+              link: link || undefined,
+            })
         requireFilled(draft.kind, renderedContent, link)
         checkLength(renderedContent, all.get(p.pageId)?.name)
-        const renderedComment = com
+        renderedContents.set(p.pageId, renderedContent)
+        const commentTemplate = com
           ? com.text
           : draft.firstComment
-            ? renderSpintax(draft.firstComment, rng)
+            ? renderSpintax(draft.firstComment, rng, {
+                now: current,
+                caption: renderedContent,
+                link: link || undefined,
+              })
             : null
+        commentTemplates.set(p.pageId, commentTemplate)
+        if (commentTemplate && !link && commentTemplate.includes('{link}')) {
+          commentLinkPageIds.push(p.pageId)
+        }
+      }
+      const commentLinks =
+        commentLinkPageIds.length > 0
+          ? await pools.peekMany(commentLinkPageIds, 'link')
+          : {}
+      const out: PlannedTarget[] = []
+      for (const [idx, p] of planned.entries()) {
+        const cap = captions[p.pageId]
+        const com = comments[p.pageId]
+        const renderedContent = renderedContents.get(p.pageId) ?? ''
+        const commentTemplate = commentTemplates.get(p.pageId) ?? null
+        const commentLinkItem = commentLinks[p.pageId] ?? null
+        const resolvedCommentLink = link
+          ? link
+          : (commentLinkItem?.text ?? undefined)
+        const renderedComment =
+          commentTemplate === null
+            ? null
+            : com
+              ? renderSpintax(commentTemplate, rng, {
+                  now: current,
+                  caption: renderedContent,
+                  link: resolvedCommentLink,
+                })
+              : resolvedCommentLink !== undefined &&
+                  commentTemplate.includes('{link}')
+                ? commentTemplate.replaceAll('{link}', resolvedCommentLink)
+                : commentTemplate
         if (renderedComment) checkLength(renderedComment)
         const poolItemIds = [
           cap?.id,
+          cap?.linkItemId,
           com?.id,
           idx === 0 ? linkItemId : null,
+          commentLinkItem?.id,
         ].filter((x): x is string => !!x)
         out.push({
           pageId: p.pageId,

@@ -40,7 +40,11 @@ export type PostsRepository = {
   }>
 }
 
-export type PostContent = { content: string; firstComment: string | null }
+export type PostContent = {
+  content: string
+  firstComment: string | null
+  linkUrl?: string | null
+}
 
 export type PostLookup = {
   get(id: string): Promise<PostContent | null>
@@ -128,7 +132,11 @@ export function createPostsRepository(
     async get(id) {
       if (!UUID.test(id)) return null
       const rows = await db
-        .select({ content: posts.content, firstComment: posts.firstComment })
+        .select({
+          content: posts.content,
+          firstComment: posts.firstComment,
+          linkUrl: posts.linkUrl,
+        })
         .from(posts)
         .where(eq(posts.id, id))
       return rows[0] ?? null

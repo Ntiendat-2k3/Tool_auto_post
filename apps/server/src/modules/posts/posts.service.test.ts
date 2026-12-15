@@ -21,8 +21,11 @@ function setup(
     pages?: PageDto[]
     rule?: ScheduleRule
     media?: { id: string; kind: 'image' | 'video'; postId: string | null }[]
-    /** Kho giả: key `${pageId}:${kind}` ⇒ chuỗi bốc được. */
-    pool?: Record<string, string>
+    /** Kho giả: key `${pageId}:${kind}` ⇒ chuỗi bốc được hoặc object có linkItemId. */
+    pool?: Record<
+      string,
+      string | { id: string; text: string; linkItemId?: string | null }
+    >
   } = {},
 ) {
   const pages = opts.pages ?? [page('p1'), page('p2')]
@@ -47,8 +50,14 @@ function setup(
   const peekMany = vi.fn(async (pageIds: string[], kind: string) =>
     Object.fromEntries(
       pageIds.map((id) => {
-        const text = opts.pool?.[`${id}:${kind}`]
-        return [id, text ? { id: `${id}-${kind}`, text } : null]
+        const entry = opts.pool?.[`${id}:${kind}`]
+        if (!entry) return [id, null]
+        return [
+          id,
+          typeof entry === 'string'
+            ? { id: `${id}-${kind}`, text: entry }
+            : entry,
+        ]
       }),
     ),
   )
@@ -374,5 +383,37 @@ describe('kho nội dung trong preview/create', () => {
     )
     expect(r?.status).toBe(400)
     expect(consume).not.toHaveBeenCalled()
+  })
+
+  it('preview: peekMany caption kèm linkItemId và comment giải {caption}, {link}, [d], [t]', async () => {
+    const { svc, peekMany } = setup({
+      pool: {
+        'p1:caption': {
+          id: 'cap-1',
+          text: 'Nội dung hay\nhttps://a.vn/1\n#hot',
+          linkItemId: 'link-1',
+        },
+        'p1:comment': 'Xem: {caption} | {link}',
+        'p1:link': 'https://cmt.vn/9',
+        'p2:caption': 'Bài p2 #tag',
+        'p2:comment': 'Hay lắm [d] [t]',
+      },
+    })
+    const out = await svc.preview({ ...draft, content: '' })
+    expect(out[0]).toMatchObject({
+      pageId: 'p1',
+      renderedContent: 'Nội dung hay\nhttps://a.vn/1\n#hot',
+      renderedComment: 'Xem: Nội dung hay\nhttps://a.vn/1 | https://cmt.vn/9',
+      poolItemIds: ['cap-1', 'link-1', 'p1-comment', 'p1-link'],
+    })
+    // 2026-12-08T10:00:00Z -> 08/12/2026 17:00:00 (+07:00)
+    expect(out[1]).toMatchObject({
+      pageId: 'p2',
+      renderedContent: 'Bài p2 #tag',
+      renderedComment: 'Hay lắm 08/12/2026 17:00:00',
+      poolItemIds: ['p2-caption', 'p2-comment'],
+    })
+    // Không gọi peek link cho p2 vì comment của p2 không chứa {link}
+    expect(peekMany).toHaveBeenCalledWith(['p1'], 'link')
   })
 })

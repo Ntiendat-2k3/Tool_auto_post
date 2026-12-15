@@ -445,6 +445,10 @@ export function createPoolsService(deps: {
       return repo.getEffectiveContentConfig(pageId)
     },
 
+    getEffectivePool(pageId: string, kind: PoolKind): Promise<PoolDto | null> {
+      return repo.getEffectivePool(pageId, kind)
+    },
+
     getItemBySeq(poolId: string, seq: number): Promise<PoolItemRow | null> {
       if (!Number.isSafeInteger(seq) || seq < 1) return Promise.resolve(null)
       return repo.getItemBySeq(poolId, seq)

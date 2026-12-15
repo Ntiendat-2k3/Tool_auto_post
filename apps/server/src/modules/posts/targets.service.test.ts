@@ -30,7 +30,15 @@ function row(id: string, status: TargetStatus, over: Partial<TargetRow> = {}) {
   } satisfies TargetRow
 }
 
-function setup(rows: TargetRow[], invalid: PageDto[] = []) {
+function setup(
+  rows: TargetRow[],
+  invalid: PageDto[] = [],
+  postLookup?: {
+    content: string
+    firstComment: string | null
+    linkUrl?: string | null
+  },
+) {
   const store = new Map(rows.map((r) => [r.id, { ...r }]))
   const targets: TargetsRepository = {
     list: async () => [...store.values()],
@@ -48,7 +56,10 @@ function setup(rows: TargetRow[], invalid: PageDto[] = []) {
   const enqueue = vi.fn(async (_id: string, _at: Date) => {})
   const svc = createTargetsService({
     targets,
-    posts: { get: async () => ({ content: '{A|B}', firstComment: '{C|D}' }) },
+    posts: {
+      get: async () =>
+        postLookup ?? { content: '{A|B}', firstComment: '{C|D}' },
+    },
     pages: {
       list: async () => [
         ...invalid,
@@ -203,6 +214,19 @@ describe('targets khác', () => {
       renderedComment: 'D',
     })
     expect(store.get('a')?.renderedContent).toBe('xin chào')
+  })
+
+  it('freshVariant truyền now, caption và link vào renderSpintax', async () => {
+    const { svc } = setup([row('a', 'queued')], [], {
+      content: 'Tin ngày [d] lúc [t] {A|B} #tag',
+      firstComment: 'Xem {caption} tại {link}',
+      linkUrl: 'https://a.vn/1',
+    })
+    expect(await svc.freshVariant('a')).toEqual({
+      renderedContent: 'Tin ngày 08/12/2026 lúc 17:00:00 B #tag',
+      renderedComment:
+        'Xem Tin ngày 08/12/2026 lúc 17:00:00 B tại https://a.vn/1',
+    })
   })
 
   it('dashboard gom số liệu và trang token_invalid', async () => {

@@ -79,6 +79,7 @@ const app = createApp({
     groups,
     rules: rulesRepo,
     pools,
+    linkFormat,
     media: mediaRepo,
     posts: {
       create: postsService.create,
