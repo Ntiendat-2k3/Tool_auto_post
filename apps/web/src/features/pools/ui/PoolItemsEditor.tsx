@@ -1,4 +1,5 @@
 import {
+  type AddImagePoolItemsBody,
   isValidHttpUrl,
   type PoolDto,
   type PoolItemDto,
@@ -17,6 +18,7 @@ import {
   Tag,
   usePalette,
 } from '../../../shared/ui/atoms/design'
+import { CommentImageItemsEditor } from './CommentImageItemsEditor'
 
 const VARIANT_COUNT = 3
 const NONE = '__none__'
@@ -79,9 +81,12 @@ export function PoolItemsEditor({
   onAdd,
   onReplace,
   onImport,
+  uploadImage,
+  onAddImageItems,
   onClear,
   onRemove,
   adding = false,
+  addingImages = false,
   replacing = false,
   importing = false,
   clearing = false,
@@ -109,9 +114,12 @@ export function PoolItemsEditor({
     format: 'txt' | 'csv'
     mode: 'append' | 'replace'
   }) => unknown
+  uploadImage?: (file: File) => Promise<{ id: string }>
+  onAddImageItems?: (items: AddImagePoolItemsBody['items']) => Promise<unknown>
   onClear?: () => unknown
-  onRemove: (itemId: string) => void
+  onRemove: (itemId: string) => unknown
   adding?: boolean
+  addingImages?: boolean
   replacing?: boolean
   importing?: boolean
   clearing?: boolean
@@ -242,9 +250,27 @@ export function PoolItemsEditor({
     [linkablePools, poolId],
   )
 
+  if (kind === 'comment_image') {
+    return (
+      <CommentImageItemsEditor
+        items={items}
+        strategy={strategy}
+        uploadImage={uploadImage}
+        onAddImageItems={onAddImageItems}
+        onClear={onClear}
+        onRemove={onRemove}
+        addingImages={addingImages}
+        clearing={clearing}
+        removingId={removingId}
+      />
+    )
+  }
+
+  const isTextPool = kind === 'caption' || kind === 'comment'
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {kind !== 'link' && onLinkPoolChange && poolId !== undefined && (
+      {isTextPool && onLinkPoolChange && poolId !== undefined && (
         <div
           style={{
             padding: '12px 14px',
@@ -325,7 +351,7 @@ export function PoolItemsEditor({
       )}
 
       {/* Trường hợp test không truyền poolId nhưng vẫn truyền linkPools + linkedLinkPoolId */}
-      {kind !== 'link' &&
+      {isTextPool &&
         onLinkPoolChange &&
         poolId === undefined &&
         linkPools.length > 0 && (
@@ -456,7 +482,7 @@ export function PoolItemsEditor({
         </div>
       </div>
 
-      {kind !== 'link' && strategy === 'sequential' && onImport && (
+      {isTextPool && strategy === 'sequential' && onImport && (
         <div
           style={{
             padding: 16,
@@ -637,7 +663,7 @@ export function PoolItemsEditor({
                     <Tag color={p.lilac} bg="rgba(180,163,242,.16)">
                       STT {it.seq}
                     </Tag>
-                  ) : strategy === 'sequential' && kind !== 'link' ? (
+                  ) : strategy === 'sequential' && isTextPool ? (
                     <Tag color={p.amber} bg={p.badgeBg}>
                       Chưa có STT
                     </Tag>

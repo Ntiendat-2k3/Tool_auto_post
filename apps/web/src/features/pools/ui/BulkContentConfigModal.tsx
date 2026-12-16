@@ -10,16 +10,10 @@ import { type BulkPoolAssignment, POOL_KIND_LABEL } from '../pools.api'
 import {
   type AssignmentDraft,
   ContentConfigFields,
+  EMPTY_ASSIGNMENT_DRAFT,
   type OwnerType,
   toAssignmentPayload,
 } from './PoolAssign'
-
-const EMPTY_DRAFT: AssignmentDraft = {
-  captionMode: 'inherit',
-  poolId: null,
-  linkPoolId: null,
-  inlineLink: false,
-}
 
 function parseIdList(
   raw: string,
@@ -65,7 +59,7 @@ export function BulkContentConfigModal({
   const [search, setSearch] = useState('')
   const [pasteIds, setPasteIds] = useState('')
   const [lastPasteMatched, setLastPasteMatched] = useState<string[]>([])
-  const [draft, setDraft] = useState<AssignmentDraft>(EMPTY_DRAFT)
+  const [draft, setDraft] = useState<AssignmentDraft>(EMPTY_ASSIGNMENT_DRAFT)
   const [error, setError] = useState<string | null>(null)
 
   const owners = ownerType === 'page' ? pages : groups
@@ -90,7 +84,7 @@ export function BulkContentConfigModal({
     setSearch('')
     setPasteIds('')
     setLastPasteMatched([])
-    setDraft(EMPTY_DRAFT)
+    setDraft(EMPTY_ASSIGNMENT_DRAFT)
     setError(null)
   }
 

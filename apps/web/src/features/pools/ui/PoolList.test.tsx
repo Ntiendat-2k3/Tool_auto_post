@@ -151,4 +151,72 @@ describe('PoolList', () => {
       process.off('unhandledRejection', onUnhandled)
     }
   })
+
+  it('kho comment_image hỗ trợ Ngẫu nhiên/Khớp STT, tạo kho mới và không hiện badge Link Pool', async () => {
+    const onCreate = vi.fn().mockResolvedValue(undefined)
+    const imgPools: PoolDto[] = [
+      {
+        id: 'img1',
+        kind: 'comment_image',
+        name: 'Ảnh Ngẫu Nhiên',
+        strategy: 'random',
+        linkedLinkPoolId: 'l1',
+        itemCount: 3,
+      },
+      {
+        id: 'img2',
+        kind: 'comment_image',
+        name: 'Ảnh STT',
+        strategy: 'sequential',
+        linkedLinkPoolId: null,
+        itemCount: 2,
+      },
+    ]
+    const mixedAll: PoolDto[] = [...allPools, ...imgPools]
+
+    const { rerender } = render(
+      <PoolList
+        pools={imgPools}
+        allPools={mixedAll}
+        kind="comment_image"
+        kindLabel="Ảnh Comment"
+        selectedId="img1"
+        onSelect={vi.fn()}
+        onCreate={onCreate}
+        onRename={vi.fn()}
+        onChangeStrategy={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+
+    expect(screen.getAllByText('Ngẫu nhiên').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Khớp STT').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Link:/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Khớp STT' }))
+    fireEvent.change(screen.getByLabelText('Tên kho mới'), {
+      target: { value: 'Kho ảnh mới' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo kho' }))
+
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith('Kho ảnh mới', 'sequential'),
+    )
+
+    // Tab link không được đếm comment_image vào số kho gắn link.
+    rerender(
+      <PoolList
+        pools={[allPools[2] as PoolDto]}
+        allPools={mixedAll}
+        kind="link"
+        kindLabel="Link"
+        selectedId="l1"
+        onSelect={vi.fn()}
+        onCreate={onCreate}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Gắn 1 kho')).toBeTruthy()
+  })
 })

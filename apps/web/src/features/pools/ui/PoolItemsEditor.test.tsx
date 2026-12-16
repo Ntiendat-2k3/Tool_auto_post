@@ -217,4 +217,138 @@ describe('PoolItemsEditor', () => {
       process.off('unhandledRejection', onUnhandled)
     }
   })
+
+  it('kho comment_image hiển thị thumbnail, STT N, upload nhiều ảnh và reset input.value', async () => {
+    const uploadImage = vi
+      .fn()
+      .mockResolvedValueOnce({ id: '00000000-0000-4000-8000-000000000002' })
+      .mockResolvedValueOnce({ id: '00000000-0000-4000-8000-000000000003' })
+    const onAddImageItems = vi.fn().mockResolvedValue({ added: 2 })
+    const items: PoolItemDto[] = [
+      {
+        id: 'im1',
+        text: '01_anh-dep.png',
+        seq: 1,
+        mediaId: '00000000-0000-4000-8000-000000000001',
+        mediaUrl: '/api/media/00000000-0000-4000-8000-000000000001/file',
+      },
+    ]
+
+    render(
+      <PoolItemsEditor
+        items={items}
+        kind="comment_image"
+        strategy="sequential"
+        poolId="img-pool-1"
+        onAdd={vi.fn()}
+        onRemove={vi.fn()}
+        uploadImage={uploadImage}
+        onAddImageItems={onAddImageItems}
+      />,
+    )
+
+    const img = screen.getByRole('img', {
+      name: '01_anh-dep.png',
+    }) as HTMLImageElement
+    expect(img.getAttribute('src')).toBe(
+      '/api/media/00000000-0000-4000-8000-000000000001/file',
+    )
+    expect(screen.getByText('STT 1')).toBeTruthy()
+    expect(screen.queryByLabelText('Link Pool đi kèm')).toBeNull()
+    expect(screen.queryByLabelText('Thêm mục')).toBeNull()
+
+    const fileInput = screen.getByLabelText(
+      /Chọn ảnh tải lên/i,
+    ) as HTMLInputElement
+    let assignedValue = 'C:\\fakepath\\02_hai.jpg'
+    Object.defineProperty(fileInput, 'value', {
+      configurable: true,
+      get: () => assignedValue,
+      set: (v: string) => {
+        assignedValue = v
+      },
+    })
+
+    const f2 = new File(['a'], '02_hai.jpg', { type: 'image/jpeg' })
+    const f3 = new File(['b'], '03_ba.png', { type: 'image/png' })
+    fireEvent.change(fileInput, { target: { files: [f2, f3] } })
+
+    await waitFor(() =>
+      expect(onAddImageItems).toHaveBeenCalledWith([
+        {
+          mediaId: '00000000-0000-4000-8000-000000000002',
+          filename: '02_hai.jpg',
+          seq: 2,
+        },
+        {
+          mediaId: '00000000-0000-4000-8000-000000000003',
+          filename: '03_ba.png',
+          seq: 3,
+        },
+      ]),
+    )
+    expect(uploadImage).toHaveBeenCalledTimes(2)
+    expect(fileInput.value).toBe('')
+  })
+
+  it('kho comment_image sequential chặn upload khi tệp thiếu STT hoặc trùng STT và hỗ trợ xoá an toàn', async () => {
+    const uploadImage = vi.fn()
+    const onAddImageItems = vi.fn()
+    const onClear = vi.fn().mockRejectedValue(new Error('Clear failed'))
+    const onRemove = vi.fn().mockRejectedValue(new Error('Remove failed'))
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+
+    try {
+      render(
+        <PoolItemsEditor
+          items={[
+            {
+              id: 'im1',
+              text: '01_co-san.png',
+              seq: 1,
+              mediaId: '00000000-0000-4000-8000-000000000001',
+              mediaUrl: '/api/media/00000000-0000-4000-8000-000000000001/file',
+            },
+          ]}
+          kind="comment_image"
+          strategy="sequential"
+          poolId="img-pool-1"
+          onAdd={vi.fn()}
+          onRemove={onRemove}
+          onClear={onClear}
+          uploadImage={uploadImage}
+          onAddImageItems={onAddImageItems}
+        />,
+      )
+
+      const fileInput = screen.getByLabelText(
+        /Chọn ảnh tải lên/i,
+      ) as HTMLInputElement
+      const badFile = new File(['x'], 'anh-khong-stt.png', {
+        type: 'image/png',
+      })
+      fireEvent.change(fileInput, { target: { files: [badFile] } })
+
+      expect(
+        await screen.findByText(/Tệp thiếu STT: anh-khong-stt\.png/i),
+      ).toBeTruthy()
+      expect(uploadImage).not.toHaveBeenCalled()
+      expect(onAddImageItems).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Xoá' }))
+      await waitFor(() => expect(onRemove).toHaveBeenCalledWith('im1'))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Xoá sạch' }))
+      const tooltip = await screen.findByRole('tooltip')
+      fireEvent.click(within(tooltip).getByRole('button', { name: 'Xoá sạch' }))
+      await waitFor(() => expect(onClear).toHaveBeenCalled())
+
+      await new Promise((r) => setTimeout(r, 20))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
 })

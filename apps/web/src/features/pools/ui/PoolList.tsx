@@ -80,12 +80,14 @@ export function PoolList({
     cursor: 'pointer',
   })
 
+  const supportsLinkPool = (k: PoolKind) => k === 'caption' || k === 'comment'
+
   const linkPoolName = (id: string | null | undefined) =>
     id ? (allPools.find((x) => x.id === id)?.name ?? null) : null
 
   const linkedCountForLinkPool = (linkPoolId: string) =>
     allPools.filter(
-      (x) => x.kind !== 'link' && x.linkedLinkPoolId === linkPoolId,
+      (x) => supportsLinkPool(x.kind) && x.linkedLinkPoolId === linkPoolId,
     ).length
 
   const renderPoolRow = (pool: PoolDto) => {
@@ -122,8 +124,9 @@ export function PoolList({
     const strategy: PoolStrategy = pool.strategy ?? 'random'
     const nextStrategy: PoolStrategy =
       strategy === 'sequential' ? 'random' : 'sequential'
-    const attachedLinkName =
-      pool.kind !== 'link' ? linkPoolName(pool.linkedLinkPoolId) : null
+    const attachedLinkName = supportsLinkPool(pool.kind)
+      ? linkPoolName(pool.linkedLinkPoolId)
+      : null
     const linkedUsers =
       pool.kind === 'link' ? linkedCountForLinkPool(pool.id) : 0
 

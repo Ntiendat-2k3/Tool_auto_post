@@ -58,7 +58,9 @@ function PoolsPage() {
   const all = pools.data ?? []
   const ofKind = all.filter((x) => x.kind === kind)
   const linkPools = all.filter((x) => x.kind === 'link')
-  const linkablePools = all.filter((x) => x.kind !== 'link')
+  const linkablePools = all.filter(
+    (x) => x.kind === 'caption' || x.kind === 'comment',
+  )
   const selected = ofKind.find((x) => x.id === picked[kind]) ?? ofKind[0]
   const items = usePoolItems(selected?.id ?? null)
   const select = (id: string) => setPicked((cur) => ({ ...cur, [kind]: id }))
@@ -71,6 +73,7 @@ function PoolsPage() {
     m.update,
     m.remove,
     m.addItems,
+    m.addImageItems,
     m.replaceItems,
     m.importItems,
     m.clearItems,
@@ -257,6 +260,7 @@ function PoolsPage() {
                         })
                       }}
                       adding={m.addItems.isPending}
+                      addingImages={m.addImageItems.isPending}
                       replacing={m.replaceItems.isPending}
                       importing={m.importItems.isPending}
                       clearing={m.clearItems.isPending}
@@ -270,6 +274,13 @@ function PoolsPage() {
                         return m.addItems.mutateAsync({
                           id: selected.id,
                           texts,
+                        })
+                      }}
+                      onAddImageItems={(imageItems) => {
+                        fresh()
+                        return m.addImageItems.mutateAsync({
+                          id: selected.id,
+                          items: imageItems,
                         })
                       }}
                       onReplace={(texts) => {
@@ -329,57 +340,72 @@ function PoolsPage() {
                     letterSpacing: '-0.02em',
                   }}
                 >
-                  Gán kho
+                  {kind === 'comment_image' ? 'Cách sử dụng' : 'Gán kho'}
                 </h2>
-                <Button
-                  size="small"
-                  shape="round"
-                  onClick={() => setBulkOpen(true)}
-                >
-                  Cấu hình hàng loạt
-                </Button>
+                {kind !== 'comment_image' && (
+                  <Button
+                    size="small"
+                    shape="round"
+                    onClick={() => setBulkOpen(true)}
+                  >
+                    Cấu hình hàng loạt
+                  </Button>
+                )}
               </div>
-              {(pages.isError || groups.isError) && (
+              {kind === 'comment_image' ? (
                 <Alert
-                  style={{ marginBottom: 12 }}
-                  type="error"
+                  type="info"
                   showIcon
-                  title="Không tải được danh sách trang hoặc nhóm"
+                  title="Kho Ảnh Comment không gán trực tiếp"
+                  description='Hãy chuyển sang tab "Comment", chọn Trang hoặc Nhóm và chọn kho ảnh trong mục "Ảnh kèm comment" (Khớp STT, Comment = tên file ảnh, hoặc Chỉ comment ảnh).'
                 />
+              ) : (
+                <>
+                  {(pages.isError || groups.isError) && (
+                    <Alert
+                      style={{ marginBottom: 12 }}
+                      type="error"
+                      showIcon
+                      title="Không tải được danh sách trang hoặc nhóm"
+                    />
+                  )}
+                  <PoolAssign
+                    key={kind}
+                    kind={kind}
+                    allPools={all}
+                    assignments={assignments.data ?? null}
+                    assignmentsError={
+                      assignments.isError
+                        ? `Không tải được kho đang gán: ${assignments.error.message}`
+                        : null
+                    }
+                    pages={pages.data ?? []}
+                    groups={groups.data ?? []}
+                    saving={m.assign.isPending}
+                    onAssign={(input) => {
+                      fresh()
+                      return m.assign.mutateAsync(input)
+                    }}
+                  />
+                </>
               )}
-              <PoolAssign
-                key={kind}
-                kind={kind}
-                allPools={all}
-                assignments={assignments.data ?? null}
-                assignmentsError={
-                  assignments.isError
-                    ? `Không tải được kho đang gán: ${assignments.error.message}`
-                    : null
-                }
-                pages={pages.data ?? []}
-                groups={groups.data ?? []}
-                saving={m.assign.isPending}
-                onAssign={(input) => {
-                  fresh()
-                  return m.assign.mutateAsync(input)
-                }}
-              />
             </aside>
           </div>
-          <BulkContentConfigModal
-            open={bulkOpen}
-            onClose={() => setBulkOpen(false)}
-            kind={kind}
-            allPools={all}
-            pages={pages.data ?? []}
-            groups={groups.data ?? []}
-            saving={m.assignBulk.isPending}
-            onAssignBulk={(input) => {
-              fresh()
-              return m.assignBulk.mutateAsync(input)
-            }}
-          />
+          {kind !== 'comment_image' && (
+            <BulkContentConfigModal
+              open={bulkOpen}
+              onClose={() => setBulkOpen(false)}
+              kind={kind}
+              allPools={all}
+              pages={pages.data ?? []}
+              groups={groups.data ?? []}
+              saving={m.assignBulk.isPending}
+              onAssignBulk={(input) => {
+                fresh()
+                return m.assignBulk.mutateAsync(input)
+              }}
+            />
+          )}
         </>
       )}
     </div>

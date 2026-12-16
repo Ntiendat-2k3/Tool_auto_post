@@ -1,13 +1,14 @@
 import {
   ASSIGNABLE_POOL_KINDS,
-  type ContentMode,
+  type AssignmentMode,
+  type CommentImageMode,
   type GroupDto,
   type PageDto,
   type PoolAssignmentDto,
   type PoolDto,
   type PoolKind,
 } from '@tap/shared'
-import { Alert, Checkbox, Select } from 'antd'
+import { Alert, Checkbox, InputNumber, Select } from 'antd'
 import { useState } from 'react'
 import {
   Choice,
@@ -32,14 +33,43 @@ export type CaptionUiMode =
   | 'sequential'
   | 'filename_link'
 
+export type CommentUiMode =
+  | 'inherit'
+  | 'none'
+  | 'filename'
+  | 'random'
+  | 'sequential'
+
 export type AssignmentDraft = {
   captionMode: CaptionUiMode
+  commentMode: CommentUiMode
   poolId: string | null
   linkPoolId: string | null
   inlineLink: boolean
+  commentCount: number | null
+  imageMode: CommentImageMode | null
+  imagePoolId: string | null
+  imageCount: number
+}
+
+export const EMPTY_ASSIGNMENT_DRAFT: AssignmentDraft = {
+  captionMode: 'inherit',
+  commentMode: 'inherit',
+  poolId: null,
+  linkPoolId: null,
+  inlineLink: false,
+  commentCount: 1,
+  imageMode: null,
+  imagePoolId: null,
+  imageCount: 1,
 }
 
 const NONE = '__none__'
+
+function clampCount(val: number | null | undefined, fallback = 1): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback
+  return Math.min(20, Math.max(1, Math.trunc(val)))
+}
 
 export function findAssignment(
   assignments: PoolAssignmentDto[],
@@ -58,45 +88,97 @@ export function draftFromAssignment(
   allPools: PoolDto[],
   kind: PoolKind,
 ): AssignmentDraft {
-  if (kind !== 'caption') {
+  if (kind === 'link' || kind === 'comment_image') {
     return {
-      captionMode: 'inherit',
+      ...EMPTY_ASSIGNMENT_DRAFT,
       poolId: assignment?.poolId ?? null,
-      linkPoolId: null,
-      inlineLink: false,
     }
   }
   if (!assignment) {
+    return { ...EMPTY_ASSIGNMENT_DRAFT }
+  }
+
+  if (kind === 'comment') {
+    const imageMode = assignment.imageMode ?? null
+    if (imageMode === 'folder_named' || imageMode === 'folder_silent') {
+      return {
+        ...EMPTY_ASSIGNMENT_DRAFT,
+        imageMode,
+        imagePoolId: assignment.imagePoolId ?? null,
+        imageCount: clampCount(assignment.imageCount, 1),
+      }
+    }
+    if (imageMode === 'stt') {
+      return {
+        ...EMPTY_ASSIGNMENT_DRAFT,
+        commentMode: 'sequential',
+        poolId: assignment.poolId ?? null,
+        commentCount: null,
+        imageMode: 'stt',
+        imagePoolId: assignment.imagePoolId ?? null,
+      }
+    }
+
+    const mode = assignment.mode ?? null
+    if (mode === 'none' || mode === 'filename') {
+      return { ...EMPTY_ASSIGNMENT_DRAFT, commentMode: mode }
+    }
+    if (mode === 'sequential') {
+      return {
+        ...EMPTY_ASSIGNMENT_DRAFT,
+        commentMode: 'sequential',
+        poolId: assignment.poolId ?? null,
+        commentCount: null,
+      }
+    }
+    if (mode === 'random') {
+      return {
+        ...EMPTY_ASSIGNMENT_DRAFT,
+        commentMode: 'random',
+        poolId: assignment.poolId ?? null,
+        commentCount:
+          assignment.commentCount === null
+            ? null
+            : clampCount(assignment.commentCount, 1),
+      }
+    }
+    if (!assignment.poolId) {
+      return { ...EMPTY_ASSIGNMENT_DRAFT }
+    }
+    const pool = allPools.find((x) => x.id === assignment.poolId)
+    const inferred: CommentUiMode =
+      pool?.strategy === 'sequential' ? 'sequential' : 'random'
     return {
-      captionMode: 'inherit',
-      poolId: null,
-      linkPoolId: null,
-      inlineLink: false,
+      ...EMPTY_ASSIGNMENT_DRAFT,
+      commentMode: inferred,
+      poolId: assignment.poolId,
+      commentCount:
+        inferred === 'sequential'
+          ? null
+          : assignment.commentCount === null
+            ? null
+            : clampCount(assignment.commentCount, 1),
     }
   }
+
+  // kind === 'caption'
   const mode = assignment.mode ?? null
   if (mode === 'filename') {
-    return {
-      captionMode: 'filename',
-      poolId: null,
-      linkPoolId: null,
-      inlineLink: false,
-    }
+    return { ...EMPTY_ASSIGNMENT_DRAFT, captionMode: 'filename' }
   }
   if (mode === 'filename_link' || mode === 'filename_link_inline') {
     return {
+      ...EMPTY_ASSIGNMENT_DRAFT,
       captionMode: 'filename_link',
-      poolId: null,
       linkPoolId: assignment.linkPoolId ?? null,
       inlineLink: mode === 'filename_link_inline',
     }
   }
   if (mode === 'sequential' || mode === 'random') {
     return {
+      ...EMPTY_ASSIGNMENT_DRAFT,
       captionMode: mode,
       poolId: assignment.poolId,
-      linkPoolId: null,
-      inlineLink: false,
     }
   }
   // Dòng v1 cũ (chỉ có poolId, chưa có mode): suy ra theo chiến lược kho.
@@ -106,10 +188,9 @@ export function draftFromAssignment(
   const inferred: CaptionUiMode =
     pool?.strategy === 'sequential' ? 'sequential' : 'random'
   return {
+    ...EMPTY_ASSIGNMENT_DRAFT,
     captionMode: inferred,
     poolId: assignment.poolId,
-    linkPoolId: null,
-    inlineLink: false,
   }
 }
 
@@ -119,12 +200,102 @@ export function toAssignmentPayload(
   allPools: PoolDto[],
 ): {
   poolId: string | null
-  mode?: ContentMode | null
+  mode?: AssignmentMode | null
   linkPoolId?: string | null
+  commentCount?: number | null
+  imageMode?: CommentImageMode | null
+  imagePoolId?: string | null
+  imageCount?: number | null
 } | null {
-  if (kind !== 'caption') {
+  if (kind === 'comment_image') return null
+  if (kind === 'link') {
     return { poolId: draft.poolId }
   }
+
+  if (kind === 'comment') {
+    if (
+      draft.imageMode === 'folder_named' ||
+      draft.imageMode === 'folder_silent'
+    ) {
+      if (!draft.imagePoolId) return null
+      const chosenImage = allPools.find((x) => x.id === draft.imagePoolId)
+      if (chosenImage?.kind !== 'comment_image') return null
+      return {
+        poolId: null,
+        mode: null,
+        commentCount: null,
+        imageMode: draft.imageMode,
+        imagePoolId: draft.imagePoolId,
+        imageCount: clampCount(draft.imageCount, 1),
+      }
+    }
+
+    if (draft.imageMode === 'stt') {
+      if (!draft.imagePoolId || !draft.poolId) return null
+      const chosenImage = allPools.find((x) => x.id === draft.imagePoolId)
+      const chosenComment = allPools.find((x) => x.id === draft.poolId)
+      if (chosenImage?.kind !== 'comment_image') return null
+      if (
+        chosenComment?.kind !== 'comment' ||
+        (chosenComment.strategy ?? 'random') !== 'sequential'
+      ) {
+        return null
+      }
+      return {
+        poolId: draft.poolId,
+        mode: 'sequential',
+        commentCount: null,
+        imageMode: 'stt',
+        imagePoolId: draft.imagePoolId,
+        imageCount: null,
+      }
+    }
+
+    // imageMode === null
+    if (draft.commentMode === 'inherit') {
+      return {
+        poolId: null,
+        mode: null,
+        commentCount: null,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }
+    }
+    if (draft.commentMode === 'none' || draft.commentMode === 'filename') {
+      return {
+        poolId: null,
+        mode: draft.commentMode,
+        commentCount: null,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }
+    }
+    if (!draft.poolId) return null
+    const chosen = allPools.find((x) => x.id === draft.poolId)
+    if (
+      chosen?.kind !== 'comment' ||
+      (chosen.strategy ?? 'random') !== draft.commentMode
+    ) {
+      return null
+    }
+    return {
+      poolId: draft.poolId,
+      mode: draft.commentMode,
+      commentCount:
+        draft.commentMode === 'random'
+          ? draft.commentCount === null
+            ? null
+            : clampCount(draft.commentCount, 1)
+          : null,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    }
+  }
+
+  // kind === 'caption'
   if (draft.captionMode === 'inherit') {
     return { poolId: null, mode: null, linkPoolId: null }
   }
@@ -167,6 +338,437 @@ export function formatCaptionAssignment(
   return `Ngẫu nhiên: ${poolName(a.poolId) ?? '?'}`
 }
 
+export function formatCommentAssignment(
+  a: PoolAssignmentDto,
+  poolName: (id: string | null | undefined) => string | null,
+): string {
+  if (a.imageMode === 'folder_silent') {
+    return `Chỉ comment ảnh (${poolName(a.imagePoolId) ?? '?'}, ${a.imageCount ?? 1} ảnh)`
+  }
+  if (a.imageMode === 'folder_named') {
+    return `Comment = tên file ảnh (${poolName(a.imagePoolId) ?? '?'}, ${a.imageCount ?? 1} ảnh)`
+  }
+  if (a.imageMode === 'stt') {
+    return `Khớp STT: ${poolName(a.poolId) ?? '?'} + ảnh ${poolName(a.imagePoolId) ?? '?'}`
+  }
+  if (a.mode === 'none') return 'Không bình luận'
+  if (a.mode === 'filename') return 'Từ tên tệp (bỏ #hashtag)'
+  if (a.mode === 'sequential') {
+    return `Khớp STT: ${poolName(a.poolId) ?? '?'}`
+  }
+  const countLabel =
+    a.commentCount == null ? 'rải hết kho' : `${a.commentCount} comment/bài`
+  return `Ngẫu nhiên: ${poolName(a.poolId) ?? '?'} (${countLabel})`
+}
+
+function RadioPill({
+  name,
+  checked,
+  disabled = false,
+  onChange,
+  label,
+}: {
+  name: string
+  checked: boolean
+  disabled?: boolean
+  onChange: () => void
+  label: string
+}) {
+  const p = usePalette()
+  return (
+    <label
+      className="choice"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        boxSizing: 'border-box',
+        userSelect: 'none',
+        minHeight: 38,
+        padding: '0 14px',
+        borderRadius: 999,
+        fontSize: 13,
+        fontWeight: 600,
+        border: `1px solid ${checked ? p.accent : p.lineStrong}`,
+        background: checked ? p.accent : 'transparent',
+        color: checked ? p.onAccent : p.text,
+        opacity: disabled ? 0.5 : 1,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+      }}
+    >
+      <input
+        type="radio"
+        name={name}
+        className="sr-only"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      {label}
+    </label>
+  )
+}
+
+function StrategyPoolPicker({
+  kind,
+  targetStrategy,
+  allPools,
+  poolId,
+  onSelectPool,
+}: {
+  kind: 'caption' | 'comment'
+  targetStrategy: 'random' | 'sequential'
+  allPools: PoolDto[]
+  poolId: string | null
+  onSelectPool: (id: string) => void
+}) {
+  const p = usePalette()
+  const kindWord = kind === 'caption' ? 'caption' : 'comment'
+  const matchingPools = allPools.filter(
+    (x) => x.kind === kind && (x.strategy ?? 'random') === targetStrategy,
+  )
+  const selectedPool = poolId
+    ? (allPools.find((x) => x.id === poolId) ?? null)
+    : null
+  const strategyMismatch = Boolean(
+    selectedPool && (selectedPool.strategy ?? 'random') !== targetStrategy,
+  )
+  const linkedPool =
+    selectedPool?.linkedLinkPoolId != null
+      ? (allPools.find((x) => x.id === selectedPool.linkedLinkPoolId) ?? null)
+      : null
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <span style={{ ...fieldLabelStyle(p), marginBottom: 0 }}>
+        Kho {kindWord} ({POOL_STRATEGY_LABEL[targetStrategy].toLowerCase()})
+      </span>
+      <Select
+        aria-label="Chọn kho"
+        size="large"
+        placeholder={
+          matchingPools.length === 0
+            ? `Chưa có kho ${POOL_STRATEGY_LABEL[targetStrategy].toLowerCase()}`
+            : `Chọn kho ${kindWord}`
+        }
+        value={strategyMismatch ? undefined : (poolId ?? undefined)}
+        onChange={onSelectPool}
+        options={matchingPools.map((x) => ({
+          value: x.id,
+          label: `${x.name} · ${x.itemCount} mục`,
+        }))}
+        notFoundContent={`Chưa có kho ${POOL_STRATEGY_LABEL[targetStrategy].toLowerCase()}`}
+      />
+      {strategyMismatch && selectedPool && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`Kho "${selectedPool.name}" đang ở chiến lược ${POOL_STRATEGY_LABEL[selectedPool.strategy ?? 'random']}, lệch với chế độ ${POOL_STRATEGY_LABEL[targetStrategy]}. Hãy chọn kho phù hợp.`}
+        />
+      )}
+      {!strategyMismatch && selectedPool && selectedPool.itemCount === 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`Kho "${selectedPool.name}" đang trống (0 mục).`}
+        />
+      )}
+      {!strategyMismatch && linkedPool && (
+        <div style={{ fontSize: 13, color: p.muted }}>
+          Link Pool đi kèm:{' '}
+          <strong style={{ color: p.text }}>{linkedPool.name}</strong> (
+          {linkedPool.itemCount} mục)
+          {linkedPool.itemCount === 0 ? ' — kho link đang trống' : ''}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CommentConfigFields({
+  ownerType,
+  allPools,
+  draft,
+  onChange,
+  radioName,
+}: {
+  ownerType: OwnerType
+  allPools: PoolDto[]
+  draft: AssignmentDraft
+  onChange: (next: AssignmentDraft) => void
+  radioName: string
+}) {
+  const p = usePalette()
+  const textModeOptions: { value: CommentUiMode; label: string }[] = [
+    {
+      value: 'inherit',
+      label:
+        ownerType === 'page' ? 'Dùng chung với nhóm trang' : 'Không cấu hình',
+    },
+    { value: 'none', label: 'Không bình luận' },
+    { value: 'filename', label: 'Từ tên tệp (bỏ #hashtag)' },
+    { value: 'random', label: 'Kho Ngẫu nhiên' },
+    { value: 'sequential', label: 'Kho Khớp STT' },
+  ]
+
+  const imageModeOptions: {
+    value: CommentImageMode | null
+    label: string
+  }[] = [
+    { value: null, label: 'Không kèm ảnh' },
+    { value: 'stt', label: 'Khớp STT' },
+    { value: 'folder_named', label: 'Comment = tên file ảnh' },
+    { value: 'folder_silent', label: 'Chỉ comment ảnh' },
+  ]
+
+  const isFolderImageMode =
+    draft.imageMode === 'folder_named' || draft.imageMode === 'folder_silent'
+  const textLocked = draft.imageMode !== null
+  const effectiveTextMode: CommentUiMode | null =
+    draft.imageMode === 'stt'
+      ? 'sequential'
+      : isFolderImageMode
+        ? null
+        : draft.commentMode
+
+  const commentStrategy =
+    effectiveTextMode === 'random' || effectiveTextMode === 'sequential'
+      ? effectiveTextMode
+      : null
+
+  const imagePools = allPools.filter((x) => x.kind === 'comment_image')
+  const selectedImagePool = draft.imagePoolId
+    ? (imagePools.find((x) => x.id === draft.imagePoolId) ?? null)
+    : null
+  const imageStrategyMismatch = Boolean(
+    draft.imageMode === 'stt' &&
+      selectedImagePool &&
+      (selectedImagePool.strategy ?? 'random') !== 'sequential',
+  )
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span style={{ ...fieldLabelStyle(p), marginBottom: 0 }}>
+          Chế độ bình luận chữ
+        </span>
+        <ChoiceGroup label="Chế độ bình luận chữ">
+          {textModeOptions.map((opt) => (
+            <RadioPill
+              key={opt.value}
+              name={`${radioName}-comment-text`}
+              label={opt.label}
+              checked={effectiveTextMode === opt.value}
+              disabled={textLocked}
+              onChange={() => {
+                if (textLocked) return
+                const keepPool =
+                  opt.value === 'random' || opt.value === 'sequential'
+                    ? draft.poolId
+                    : null
+                onChange({
+                  ...draft,
+                  commentMode: opt.value,
+                  poolId: keepPool,
+                  commentCount:
+                    opt.value === 'random' ? (draft.commentCount ?? 1) : null,
+                })
+              }}
+            />
+          ))}
+        </ChoiceGroup>
+        {draft.imageMode === 'stt' && (
+          <span style={{ fontSize: 12, color: p.sky }}>
+            Chế độ ảnh Khớp STT tự động khóa phần chữ sang Kho Khớp STT.
+          </span>
+        )}
+        {isFolderImageMode && (
+          <span style={{ fontSize: 12, color: p.sky }}>
+            Chế độ ảnh thư mục tự quản lý nội dung bình luận nên phần kho chữ
+            được khóa.
+          </span>
+        )}
+      </div>
+
+      {commentStrategy && (
+        <StrategyPoolPicker
+          kind="comment"
+          targetStrategy={commentStrategy}
+          allPools={allPools}
+          poolId={draft.poolId}
+          onSelectPool={(v) => onChange({ ...draft, poolId: v })}
+        />
+      )}
+
+      {effectiveTextMode === 'random' && draft.imageMode === null && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: p.text }}>
+              Số comment mỗi bài
+            </span>
+            <InputNumber
+              aria-label="Số comment mỗi bài"
+              min={1}
+              max={20}
+              precision={0}
+              disabled={draft.commentCount === null}
+              value={draft.commentCount ?? 1}
+              onChange={(val) =>
+                onChange({
+                  ...draft,
+                  commentCount: clampCount(val, 1),
+                })
+              }
+              style={{ width: 92 }}
+            />
+          </div>
+          <Checkbox
+            checked={draft.commentCount === null}
+            onChange={(e) =>
+              onChange({
+                ...draft,
+                commentCount: e.target.checked ? null : 1,
+              })
+            }
+          >
+            Rải hết toàn bộ kho
+          </Checkbox>
+        </div>
+      )}
+
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          paddingTop: 12,
+          borderTop: `1px solid ${p.rowLine}`,
+        }}
+      >
+        <span style={{ ...fieldLabelStyle(p), marginBottom: 0 }}>
+          Ảnh kèm comment
+        </span>
+        <ChoiceGroup label="Ảnh kèm comment">
+          {imageModeOptions.map((opt) => (
+            <RadioPill
+              key={opt.value ?? 'none'}
+              name={`${radioName}-comment-image`}
+              label={opt.label}
+              checked={draft.imageMode === opt.value}
+              onChange={() => {
+                if (opt.value === null) {
+                  onChange({
+                    ...draft,
+                    imageMode: null,
+                    imagePoolId: null,
+                    imageCount: 1,
+                    commentCount:
+                      draft.commentMode === 'random'
+                        ? (draft.commentCount ?? 1)
+                        : null,
+                  })
+                  return
+                }
+                if (opt.value === 'stt') {
+                  const curPool = draft.poolId
+                    ? allPools.find((x) => x.id === draft.poolId)
+                    : null
+                  const keepSeqPool =
+                    curPool?.kind === 'comment' &&
+                    curPool.strategy === 'sequential'
+                      ? curPool.id
+                      : null
+                  onChange({
+                    ...draft,
+                    imageMode: 'stt',
+                    commentMode: 'sequential',
+                    poolId: keepSeqPool,
+                    commentCount: null,
+                  })
+                  return
+                }
+                onChange({
+                  ...draft,
+                  imageMode: opt.value,
+                  poolId: null,
+                  commentCount: null,
+                  imageCount: clampCount(draft.imageCount, 1),
+                })
+              }}
+            />
+          ))}
+        </ChoiceGroup>
+
+        {draft.imageMode !== null && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <span style={{ ...fieldLabelStyle(p), marginBottom: 0 }}>
+              Kho ảnh comment
+            </span>
+            <Select
+              aria-label="Chọn kho ảnh comment"
+              size="large"
+              placeholder={
+                imagePools.length === 0
+                  ? 'Chưa có kho ảnh comment'
+                  : 'Chọn kho ảnh comment'
+              }
+              value={draft.imagePoolId ?? undefined}
+              onChange={(v: string) => onChange({ ...draft, imagePoolId: v })}
+              options={imagePools.map((x) => ({
+                value: x.id,
+                label: `${x.name} · ${POOL_STRATEGY_LABEL[x.strategy ?? 'random']} · ${x.itemCount} ảnh`,
+              }))}
+              notFoundContent="Chưa có kho ảnh comment"
+            />
+            {imageStrategyMismatch && selectedImagePool && (
+              <Alert
+                type="warning"
+                showIcon
+                title={`Kho ảnh "${selectedImagePool.name}" đang ở chiến lược ${POOL_STRATEGY_LABEL[selectedImagePool.strategy ?? 'random']}, không phải Khớp STT.`}
+              />
+            )}
+            {selectedImagePool && selectedImagePool.itemCount === 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                title={`Kho ảnh "${selectedImagePool.name}" đang trống (0 ảnh).`}
+              />
+            )}
+            {isFolderImageMode && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: p.text }}>
+                  Số ảnh mỗi bài
+                </span>
+                <InputNumber
+                  aria-label="Số ảnh mỗi bài"
+                  min={1}
+                  max={20}
+                  precision={0}
+                  value={draft.imageCount}
+                  onChange={(val) =>
+                    onChange({
+                      ...draft,
+                      imageCount: clampCount(val, 1),
+                    })
+                  }
+                  style={{ width: 92 }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /** Khối chọn chế độ lấy nội dung và kho tương ứng, dùng chung cho PoolAssign và BulkContentConfigModal. */
 export function ContentConfigFields({
   kind,
@@ -185,6 +787,18 @@ export function ContentConfigFields({
 }) {
   const p = usePalette()
   const kindLabel = POOL_KIND_LABEL[kind]
+
+  if (kind === 'comment') {
+    return (
+      <CommentConfigFields
+        ownerType={ownerType}
+        allPools={allPools}
+        draft={draft}
+        onChange={onChange}
+        radioName={radioName}
+      />
+    )
+  }
 
   if (kind !== 'caption') {
     const pools = allPools.filter((x) => x.kind === kind)
@@ -247,26 +861,6 @@ export function ContentConfigFields({
     draft.captionMode === 'random' || draft.captionMode === 'sequential'
       ? draft.captionMode
       : null
-  const matchingPools = targetStrategy
-    ? allPools.filter(
-        (x) =>
-          x.kind === 'caption' && (x.strategy ?? 'random') === targetStrategy,
-      )
-    : []
-  const selectedCaptionPool =
-    targetStrategy && draft.poolId
-      ? (allPools.find((x) => x.id === draft.poolId) ?? null)
-      : null
-  const strategyMismatch = Boolean(
-    targetStrategy &&
-      selectedCaptionPool &&
-      (selectedCaptionPool.strategy ?? 'random') !== targetStrategy,
-  )
-  const linkedPool =
-    selectedCaptionPool?.linkedLinkPoolId != null
-      ? (allPools.find((x) => x.id === selectedCaptionPool.linkedLinkPoolId) ??
-        null)
-      : null
 
   const linkPools = allPools.filter((x) => x.kind === 'link')
   const selectedLinkPool =
@@ -295,6 +889,7 @@ export function ContentConfigFields({
                   const nextLinkPoolId =
                     opt.value === 'filename_link' ? draft.linkPoolId : null
                   onChange({
+                    ...draft,
                     captionMode: opt.value,
                     poolId: nextPoolId,
                     linkPoolId: nextLinkPoolId,
@@ -321,51 +916,13 @@ export function ContentConfigFields({
       </div>
 
       {targetStrategy && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span style={{ ...fieldLabelStyle(p), marginBottom: 0 }}>
-            Kho caption ({POOL_STRATEGY_LABEL[targetStrategy].toLowerCase()})
-          </span>
-          <Select
-            aria-label="Chọn kho"
-            size="large"
-            placeholder={
-              matchingPools.length === 0
-                ? `Chưa có kho ${POOL_STRATEGY_LABEL[targetStrategy].toLowerCase()}`
-                : 'Chọn kho caption'
-            }
-            value={strategyMismatch ? undefined : (draft.poolId ?? undefined)}
-            onChange={(v: string) => onChange({ ...draft, poolId: v })}
-            options={matchingPools.map((x) => ({
-              value: x.id,
-              label: `${x.name} · ${x.itemCount} mục`,
-            }))}
-            notFoundContent={`Chưa có kho ${POOL_STRATEGY_LABEL[targetStrategy].toLowerCase()}`}
-          />
-          {strategyMismatch && selectedCaptionPool && (
-            <Alert
-              type="warning"
-              showIcon
-              title={`Kho "${selectedCaptionPool.name}" đang ở chiến lược ${POOL_STRATEGY_LABEL[selectedCaptionPool.strategy ?? 'random']}, lệch với chế độ ${POOL_STRATEGY_LABEL[targetStrategy]}. Hãy chọn kho phù hợp.`}
-            />
-          )}
-          {!strategyMismatch &&
-            selectedCaptionPool &&
-            selectedCaptionPool.itemCount === 0 && (
-              <Alert
-                type="warning"
-                showIcon
-                title={`Kho "${selectedCaptionPool.name}" đang trống (0 mục).`}
-              />
-            )}
-          {!strategyMismatch && linkedPool && (
-            <div style={{ fontSize: 13, color: p.muted }}>
-              Link Pool đi kèm:{' '}
-              <strong style={{ color: p.text }}>{linkedPool.name}</strong> (
-              {linkedPool.itemCount} mục)
-              {linkedPool.itemCount === 0 ? ' — kho link đang trống' : ''}
-            </div>
-          )}
-        </div>
+        <StrategyPoolPicker
+          kind="caption"
+          targetStrategy={targetStrategy}
+          allPools={allPools}
+          poolId={draft.poolId}
+          onSelectPool={(v) => onChange({ ...draft, poolId: v })}
+        />
       )}
 
       {draft.captionMode === 'filename_link' && (
@@ -467,6 +1024,7 @@ export function PoolAssign({
     const fmt = (row: PoolAssignmentDto | undefined) => {
       if (!row) return null
       if (k === 'caption') return formatCaptionAssignment(row, poolName)
+      if (k === 'comment') return formatCommentAssignment(row, poolName)
       return poolName(row.poolId)
     }
     const own = fmt(ownRow)
@@ -484,7 +1042,7 @@ export function PoolAssign({
         : `Đang gán riêng: ${own}`
     }
     if (fromGroup && g) return `Theo nhóm ${g.name}: ${fromGroup}`
-    return k === 'caption' ? 'Chưa cấu hình' : 'Chưa có kho'
+    return k === 'caption' || k === 'comment' ? 'Chưa cấu hình' : 'Chưa có kho'
   }
 
   const submit = async () => {
@@ -518,6 +1076,31 @@ export function PoolAssign({
         } else {
           const pn = poolName(payload.poolId)
           setDone(`Đã gán kho "${pn ?? '?'}" cho ${owner.name}`)
+        }
+      } else if (kind === 'comment') {
+        if (
+          payload.imageMode === 'folder_named' ||
+          payload.imageMode === 'folder_silent'
+        ) {
+          const imgName = poolName(payload.imagePoolId)
+          setDone(
+            `Đã đặt chế độ ảnh comment "${imgName ?? '?'}" cho ${owner.name}`,
+          )
+        } else if (payload.imageMode === 'stt') {
+          setDone(`Đã đặt chế độ comment + ảnh Khớp STT cho ${owner.name}`)
+        } else if (payload.mode === null) {
+          setDone(
+            ownerType === 'page'
+              ? `Đã chuyển ${owner.name} sang dùng chung cấu hình comment với nhóm`
+              : `Đã xoá cấu hình comment của nhóm ${owner.name}`,
+          )
+        } else if (payload.mode === 'none') {
+          setDone(`Đã tắt tự động bình luận cho ${owner.name}`)
+        } else if (payload.mode === 'filename') {
+          setDone(`Đã đặt chế độ bình luận Từ tên tệp cho ${owner.name}`)
+        } else {
+          const pn = poolName(payload.poolId)
+          setDone(`Đã gán kho comment "${pn ?? '?'}" cho ${owner.name}`)
         }
       } else {
         const name = poolName(payload.poolId)

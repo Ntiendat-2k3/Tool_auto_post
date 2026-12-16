@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  type ContentMode,
+  type AddImagePoolItemsBody,
+  type AssignmentMode,
+  type CommentImageMode,
   type LinkFormatRule,
   linkFormatRuleSchema,
   type PoolAssignmentDto,
@@ -16,6 +18,7 @@ import {
 } from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
+import { type MediaUpload, uploadMedia } from '../composer/composer.api'
 
 const enc = encodeURIComponent
 
@@ -91,6 +94,21 @@ export function addPoolItems(
   })
 }
 
+export function uploadCommentImage(file: File): Promise<MediaUpload> {
+  return uploadMedia(file, 'image')
+}
+
+export function addImagePoolItems(
+  id: string,
+  items: AddImagePoolItemsBody['items'],
+): Promise<{ added: number }> {
+  return http(`/api/pools/${enc(id)}/image-items`, {
+    method: 'POST',
+    json: { items },
+    schema: z.object({ added: z.number().int() }),
+  })
+}
+
 export function replacePoolItems(
   id: string,
   input: string[] | string,
@@ -139,17 +157,27 @@ export type PoolAssignment = {
   kind: PoolKind
   /** null = bỏ gán. */
   poolId: string | null
-  mode?: ContentMode | null
+  mode?: AssignmentMode | null
   linkPoolId?: string | null
+  commentCount?: number | null
+  imageMode?: CommentImageMode | null
+  imagePoolId?: string | null
+  imageCount?: number | null
 }
+
+export type PoolAssignPayload = PoolAssignment
 
 export type BulkPoolAssignment = {
   ownerType: 'page' | 'group'
   ownerIds: string[]
   kind: PoolKind
   poolId: string | null
-  mode?: ContentMode | null
+  mode?: AssignmentMode | null
   linkPoolId?: string | null
+  commentCount?: number | null
+  imageMode?: CommentImageMode | null
+  imagePoolId?: string | null
+  imageCount?: number | null
 }
 
 export function assignPool(input: PoolAssignment) {
@@ -255,6 +283,15 @@ function useInvalidatePools() {
   return () => qc.invalidateQueries({ queryKey: ['pools'] })
 }
 
+export function useAddImagePoolItems() {
+  const onSuccess = useInvalidatePools()
+  return useMutation({
+    mutationFn: (v: { id: string; items: AddImagePoolItemsBody['items'] }) =>
+      addImagePoolItems(v.id, v.items),
+    onSuccess,
+  })
+}
+
 export function usePoolMutations() {
   const qc = useQueryClient()
   const onSuccess = useInvalidatePools()
@@ -279,6 +316,11 @@ export function usePoolMutations() {
   const addItems = useMutation({
     mutationFn: (v: { id: string; texts: string[] | string }) =>
       addPoolItems(v.id, v.texts),
+    onSuccess,
+  })
+  const addImageItems = useMutation({
+    mutationFn: (v: { id: string; items: AddImagePoolItemsBody['items'] }) =>
+      addImagePoolItems(v.id, v.items),
     onSuccess,
   })
   const replaceItems = useMutation({
@@ -323,6 +365,7 @@ export function usePoolMutations() {
     update,
     remove,
     addItems,
+    addImageItems,
     replaceItems,
     importItems,
     clearItems,
