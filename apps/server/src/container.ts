@@ -1,7 +1,9 @@
-import { stat, statfs } from 'node:fs/promises'
+import { stat, statfs, unlink } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { Env } from './config/env'
 import { createDb } from './db/client'
+import { media } from './db/schema'
 import { createCipher } from './lib/crypto'
 import {
   createAlertsRepository,
@@ -13,6 +15,11 @@ import { createRaiseAlert } from './modules/alerts/raise-alert'
 import { createGraphClient } from './modules/facebook/graph-client'
 import { createGroupsRepository } from './modules/groups/groups.repository'
 import { createGroupsService } from './modules/groups/groups.service'
+import {
+  createCleanupRepo,
+  resolveContainedPath,
+  unreferencedMediaCondition,
+} from './modules/media/cleanup'
 import { createMediaRepository } from './modules/media/media.repository'
 import { createPagesRepository } from './modules/pages/pages.repository'
 import { createPagesService } from './modules/pages/pages.service'
@@ -32,6 +39,9 @@ import { createSettingsRepository } from './modules/settings/settings.repository
 import { createSettingsService } from './modules/settings/settings.service'
 import { createNotifier } from './modules/telegram/notifier'
 import { createTelegramClient } from './modules/telegram/telegram-client'
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * Dựng phần dùng chung cho API (index.ts) và worker (worker.ts).
@@ -74,6 +84,41 @@ export function createContainer(env: Env, jobs?: FbJobs) {
   })
   const alertsRepo = createAlertsRepository(db)
   const mediaDir = resolve(env.MEDIA_DIR)
+  const cleanupRepo = createCleanupRepo(db)
+
+  async function deleteUnreferencedMedia(mediaIds: string[]): Promise<void> {
+    const uniqueIds = [...new Set(mediaIds)].filter((id) => UUID_RE.test(id))
+    if (uniqueIds.length === 0) return
+
+    const rows = await db
+      .select({ id: media.id, path: media.path })
+      .from(media)
+      .where(and(inArray(media.id, uniqueIds), unreferencedMediaCondition(db)))
+
+    for (const row of rows) {
+      let canDeleteRow = !row.path
+      if (row.path) {
+        const abs = resolveContainedPath(mediaDir, row.path)
+        if (abs) {
+          try {
+            await unlink(abs)
+            canDeleteRow = true
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+              canDeleteRow = true
+            } else {
+              console.warn(`[media] không xoá được ${abs}: ${String(err)}`)
+            }
+          }
+        }
+      }
+      if (canDeleteRow) {
+        await db
+          .delete(media)
+          .where(and(eq(media.id, row.id), unreferencedMediaCondition(db)))
+      }
+    }
+  }
   const checkQueries = createCheckQueries(db)
   const makeTelegramClient = (token: string) =>
     createTelegramClient({ fetch, token })
@@ -139,6 +184,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
         const all = await groupsRepo.list()
         return all.map((g) => g.id).filter((i) => ids.includes(i))
       },
+      deleteUnreferencedMedia,
     }),
     groups: createGroupsService({
       repo: groupsRepo,
@@ -146,6 +192,8 @@ export function createContainer(env: Env, jobs?: FbJobs) {
         (await pagesRepo.getMany(ids)).map((p) => p.id),
     }),
     mediaRepo: createMediaRepository(db),
+    cleanupRepo,
+    deleteUnreferencedMedia,
     mediaDir,
   }
 }

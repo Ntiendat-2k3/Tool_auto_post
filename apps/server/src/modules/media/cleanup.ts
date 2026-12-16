@@ -1,11 +1,52 @@
 import { stat, unlink } from 'node:fs/promises'
-import { resolve } from 'node:path'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { and, eq, isNotNull, isNull, lt, notExists } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
-import { media, postTargets } from '../../db/schema'
+import {
+  media,
+  poolItems,
+  postTargetComments,
+  postTargets,
+} from '../../db/schema'
 
 const DAY_MS = 24 * 60 * 60_000
+const MIN_ORPHAN_AGE_MS = 24 * 60 * 60_000
 const DONE = new Set(['published', 'cancelled'])
+
+/** Giải đường dẫn tương đối an toàn trong `mediaDir`; trả null nếu vượt ra ngoài. */
+export function resolveContainedPath(
+  mediaDir: string,
+  relPath: string,
+): string | null {
+  const root = resolve(mediaDir)
+  const abs = resolve(root, relPath)
+  const rel = relative(root, abs)
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    return null
+  }
+  return abs
+}
+
+/** Điều kiện SQL khớp media không còn gắn vào bài đăng, kho ảnh hoặc bình luận nào. */
+export function unreferencedMediaCondition(
+  db: ReturnType<typeof createDb>['db'],
+) {
+  return and(
+    isNull(media.postId),
+    notExists(
+      db
+        .select({ id: poolItems.id })
+        .from(poolItems)
+        .where(eq(poolItems.mediaId, media.id)),
+    ),
+    notExists(
+      db
+        .select({ id: postTargetComments.id })
+        .from(postTargetComments)
+        .where(eq(postTargetComments.mediaId, media.id)),
+    ),
+  )
+}
 
 /** Một media còn file, kèm trạng thái mọi target của bài chứa nó. */
 export type CleanupCandidate = {
@@ -21,6 +62,8 @@ export type CleanupCandidate = {
 export type CleanupRepo = {
   candidates(): Promise<CleanupCandidate[]>
   markDeleted(mediaId: string, at: Date): Promise<void>
+  orphanCandidates?(before: Date): Promise<{ mediaId: string; path: string }[]>
+  purgeMediaRecord?(mediaId: string): Promise<void>
 }
 
 /**
@@ -60,7 +103,11 @@ export async function cleanupMedia(
   let deleted = 0
   let freedBytes = 0
   for (const it of items) {
-    const abs = resolve(deps.mediaDir, it.path)
+    const abs = resolveContainedPath(deps.mediaDir, it.path)
+    if (!abs) {
+      deps.log?.(`bỏ qua đường dẫn ngoài thư mục media: ${it.path}`)
+      continue
+    }
     try {
       const size = (await stat(abs)).size
       await unlink(abs)
@@ -127,6 +174,28 @@ export function createCleanupRepo(
         .set({ path: null, deletedAt: at })
         .where(eq(media.id, mediaId))
     },
+    async orphanCandidates(before) {
+      const rows = await db
+        .select({
+          mediaId: media.id,
+          path: media.path,
+        })
+        .from(media)
+        .where(
+          and(
+            isNotNull(media.path),
+            isNull(media.deletedAt),
+            lt(media.createdAt, before),
+            unreferencedMediaCondition(db),
+          ),
+        )
+      return rows.map((r) => ({ mediaId: r.mediaId, path: r.path as string }))
+    },
+    async purgeMediaRecord(mediaId) {
+      await db
+        .delete(media)
+        .where(and(eq(media.id, mediaId), unreferencedMediaCondition(db)))
+    },
   }
 }
 
@@ -144,10 +213,38 @@ export function createMediaCleanup(deps: {
   async function run(days: number) {
     const at = now()
     const items = await findCleanable(deps.repo, at, days)
-    return cleanupMedia(
+    const postRes = await cleanupMedia(
       { repo: deps.repo, mediaDir: deps.mediaDir, now: at, log: deps.log },
       items,
     )
+    if (!deps.repo.orphanCandidates) return postRes
+
+    // Luôn giữ sàn tối thiểu 24h cho ảnh mồ côi để "Dọn ngay" không xoá nhầm ảnh mới upload.
+    const orphanBefore = new Date(
+      at.getTime() - Math.max(days * DAY_MS, MIN_ORPHAN_AGE_MS),
+    )
+    const orphans = await deps.repo.orphanCandidates(orphanBefore)
+    const orphanRes = await cleanupMedia(
+      {
+        repo: {
+          markDeleted: async (id, deletedAt) => {
+            if (deps.repo.purgeMediaRecord) {
+              await deps.repo.purgeMediaRecord(id)
+            } else {
+              await deps.repo.markDeleted(id, deletedAt)
+            }
+          },
+        },
+        mediaDir: deps.mediaDir,
+        now: at,
+        log: deps.log,
+      },
+      orphans,
+    )
+    return {
+      deleted: postRes.deleted + orphanRes.deleted,
+      freedBytes: postRes.freedBytes + orphanRes.freedBytes,
+    }
   }
   return {
     /** Job hằng ngày: chỉ chạy khi bật autoCleanup. */

@@ -1,5 +1,7 @@
 import {
-  contentModeSchema,
+  addImagePoolItemsBody,
+  assignBody,
+  assignBulkBody,
   linkFormatRuleSchema,
   POOL_KINDS,
   poolStrategySchema,
@@ -40,22 +42,6 @@ const importBody = z.object({
   rawText: z.string(),
   format: z.enum(['txt', 'csv']),
   mode: z.enum(['append', 'replace']),
-})
-const assignBody = z.object({
-  ownerType: z.enum(['page', 'group']),
-  ownerId: z.string().min(1),
-  kind: z.enum(POOL_KINDS),
-  poolId: z.string().min(1).nullable(),
-  mode: contentModeSchema.nullable().optional(),
-  linkPoolId: z.string().min(1).nullable().optional(),
-})
-const assignBulkBody = z.object({
-  ownerType: z.enum(['page', 'group']),
-  ownerIds: z.array(z.string().min(1)).min(1),
-  kind: z.enum(POOL_KINDS),
-  poolId: z.string().min(1).nullable(),
-  mode: contentModeSchema.nullable().optional(),
-  linkPoolId: z.string().min(1).nullable().optional(),
 })
 const linkFormatBody = z.object({
   list: z.array(linkFormatRuleSchema),
@@ -126,9 +112,21 @@ export function poolsRoutes(
         await svc.remove(c.req.param('id'))
         return c.body(null, 204)
       })
-      .get('/:id/items', async (c) =>
-        c.json(await svc.listItems(c.req.param('id'))),
-      )
+      .get('/:id/items', async (c) => {
+        const items = await svc.listItems(c.req.param('id'))
+        return c.json(
+          items.map((item) => ({
+            ...item,
+            mediaUrl:
+              item.mediaUrl ??
+              (item.mediaId ? `/api/media/${item.mediaId}/file` : null),
+          })),
+        )
+      })
+      .post('/:id/image-items', async (c) => {
+        const { items } = parse(addImagePoolItemsBody, await readJson(c))
+        return c.json(await svc.addImageItems(c.req.param('id'), items), 201)
+      })
       .post('/:id/items', async (c) => {
         const body = parse(itemsBody, await readJson(c))
         const input = 'texts' in body ? body.texts : body.rawText

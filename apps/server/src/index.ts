@@ -16,7 +16,7 @@ import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
-import { createCleanupRepo, createMediaCleanup } from './modules/media/cleanup'
+import { createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
 import { createTargetsService } from './modules/posts/targets.service'
@@ -56,6 +56,7 @@ const {
   targetsRepo,
   fbSync,
   mediaRepo,
+  cleanupRepo,
   mediaDir,
 } = createContainer(env, {
   enqueue,
@@ -102,7 +103,7 @@ const app = createApp({
     mediaDir,
   }),
   mediaCleanup: createMediaCleanup({
-    repo: createCleanupRepo(db),
+    repo: cleanupRepo,
     mediaDir,
     settings,
     log: (m) => console.log(`[media] ${m}`),

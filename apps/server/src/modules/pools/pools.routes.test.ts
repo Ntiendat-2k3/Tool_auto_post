@@ -1,4 +1,4 @@
-import type { LinkFormatRule, PoolDto } from '@tap/shared'
+import type { LinkFormatRule, PoolDto, PoolItemDto } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../app'
 import type { AlertsService } from '../alerts/alerts.service'
@@ -19,6 +19,11 @@ import { createPoolsService } from './pools.service'
 const POOL_ID_1 = '11111111-1111-4111-8111-111111111111'
 const POOL_ID_2 = '22222222-2222-4222-8222-222222222222'
 const LINK_POOL_ID = '33333333-3333-4333-8333-333333333333'
+const COMMENT_POOL_ID = '55555555-5555-4555-8555-555555555555'
+const COMMENT_SEQ_POOL_ID = '66666666-6666-4666-8666-666666666666'
+const IMAGE_POOL_ID = '77777777-7777-4777-8777-777777777777'
+const MEDIA_ID_1 = '88888888-8888-4888-8888-888888888881'
+const MEDIA_ID_2 = '88888888-8888-4888-8888-888888888882'
 
 const headers = { host: '127.0.0.1:3000' }
 const jsonHeaders = { ...headers, 'content-type': 'application/json' }
@@ -77,6 +82,39 @@ function createTestHarness() {
         itemCount: 3,
       },
     ],
+    [
+      COMMENT_POOL_ID,
+      {
+        id: COMMENT_POOL_ID,
+        kind: 'comment',
+        name: 'Kho Comment Random',
+        strategy: 'random',
+        linkedLinkPoolId: null,
+        itemCount: 4,
+      },
+    ],
+    [
+      COMMENT_SEQ_POOL_ID,
+      {
+        id: COMMENT_SEQ_POOL_ID,
+        kind: 'comment',
+        name: 'Kho Comment STT',
+        strategy: 'sequential',
+        linkedLinkPoolId: null,
+        itemCount: 2,
+      },
+    ],
+    [
+      IMAGE_POOL_ID,
+      {
+        id: IMAGE_POOL_ID,
+        kind: 'comment_image',
+        name: 'Kho Ảnh Comment',
+        strategy: 'sequential',
+        linkedLinkPoolId: null,
+        itemCount: 2,
+      },
+    ],
   ])
 
   const repoSpies = {
@@ -102,11 +140,20 @@ function createTestHarness() {
       if (cur) poolsData.set(id, { ...cur, ...patch })
     }),
     remove: vi.fn(async () => [] as string[]),
-    listItems: vi.fn(async () => []),
+    listItems: vi.fn(async (): Promise<PoolItemDto[]> => []),
     getPoolItems: vi.fn(async () => []),
     getItemBySeq: vi.fn(async () => null),
     addItems: vi.fn(async (_id: string, texts: string[]) => texts.length),
     replaceItems: vi.fn(async (_id: string, texts: string[]) => texts.length),
+    insertImageItems: vi.fn(
+      async (
+        _id: string,
+        items: Array<{ mediaId: string; text: string; seq: number | null }>,
+      ) => items.length,
+    ),
+    checkMedia: vi.fn(async (ids: string[]) =>
+      ids.map((id) => ({ id, kind: 'image' as const, deletedAt: null })),
+    ),
     importSequential: vi.fn(
       async (_id: string, items: { seq: number; text: string }[]) => ({
         added: items.length,
@@ -567,6 +614,188 @@ describe('pools routes (Task 6)', () => {
       commentCount: null,
       imageMode: null,
       imagePoolName: null,
+      imageCount: null,
+    })
+  })
+
+  it('POST /api/pools/:id/image-items validate addImagePoolItemsBody và gọi svc.addImageItems', async () => {
+    const { app, repoSpies } = createTestHarness()
+
+    const badEmpty = await app.request(
+      `/api/pools/${IMAGE_POOL_ID}/image-items`,
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ items: [] }),
+      },
+    )
+    expect(badEmpty.status).toBe(400)
+
+    const badUuid = await app.request(
+      `/api/pools/${IMAGE_POOL_ID}/image-items`,
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          items: [{ mediaId: 'not-a-uuid', filename: '01_a.jpg' }],
+        }),
+      },
+    )
+    expect(badUuid.status).toBe(400)
+
+    const okRes = await app.request(`/api/pools/${IMAGE_POOL_ID}/image-items`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        items: [
+          { mediaId: MEDIA_ID_1, filename: '01_anh1.jpg' },
+          { mediaId: MEDIA_ID_2, filename: 'anh2.png', seq: 2 },
+        ],
+      }),
+    })
+    expect(okRes.status).toBe(201)
+    expect(await okRes.json()).toEqual({ added: 2 })
+    expect(repoSpies.insertImageItems).toHaveBeenCalledWith(IMAGE_POOL_ID, [
+      { mediaId: MEDIA_ID_1, text: '01_anh1.jpg', seq: 1 },
+      { mediaId: MEDIA_ID_2, text: 'anh2.png', seq: 2 },
+    ])
+  })
+
+  it('GET /api/pools/:id/items gắn mediaUrl cho item có mediaId', async () => {
+    const { app, repoSpies } = createTestHarness()
+    repoSpies.listItems.mockResolvedValueOnce([
+      { id: 'item-1', text: '01_anh.jpg', seq: 1, mediaId: MEDIA_ID_1 },
+      { id: 'item-2', text: 'text thuần', seq: null, mediaId: null },
+    ])
+
+    const res = await app.request(`/api/pools/${IMAGE_POOL_ID}/items`, {
+      headers,
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual([
+      {
+        id: 'item-1',
+        text: '01_anh.jpg',
+        seq: 1,
+        mediaId: MEDIA_ID_1,
+        mediaUrl: `/api/media/${MEDIA_ID_1}/file`,
+      },
+      {
+        id: 'item-2',
+        text: 'text thuần',
+        seq: null,
+        mediaId: null,
+        mediaUrl: null,
+      },
+    ])
+  })
+
+  it('PUT /api/pools/assign & PUT /api/pools/assign-bulk truyền đầy đủ cấu hình Comment nhiều tầng & ảnh kèm', async () => {
+    const { app, repoSpies } = createTestHarness()
+
+    const r1 = await app.request('/api/pools/assign', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: COMMENT_POOL_ID,
+        mode: 'random',
+        commentCount: 3,
+      }),
+    })
+    expect(r1.status).toBe(204)
+    expect(repoSpies.assign).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: COMMENT_POOL_ID,
+      mode: 'random',
+      linkPoolId: null,
+      commentCount: 3,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    })
+
+    const r2 = await app.request('/api/pools/assign', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: null,
+        mode: null,
+        imageMode: 'folder_named',
+        imagePoolId: IMAGE_POOL_ID,
+        imageCount: 2,
+      }),
+    })
+    expect(r2.status).toBe(204)
+    expect(repoSpies.assign).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: null,
+      mode: null,
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: 'folder_named',
+      imagePoolId: IMAGE_POOL_ID,
+      imageCount: 2,
+    })
+
+    const r3 = await app.request('/api/pools/assign', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: null,
+        mode: 'none',
+      }),
+    })
+    expect(r3.status).toBe(204)
+    expect(repoSpies.assign).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: null,
+      mode: 'none',
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    })
+
+    const bulk = await app.request('/api/pools/assign-bulk', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        ownerType: 'group',
+        ownerIds: ['g1', 'g2'],
+        kind: 'comment',
+        poolId: COMMENT_SEQ_POOL_ID,
+        mode: 'sequential',
+        imageMode: 'stt',
+        imagePoolId: IMAGE_POOL_ID,
+      }),
+    })
+    expect(bulk.status).toBe(204)
+    expect(repoSpies.assignBulk).toHaveBeenLastCalledWith({
+      ownerType: 'group',
+      ownerIds: ['g1', 'g2'],
+      kind: 'comment',
+      poolId: COMMENT_SEQ_POOL_ID,
+      mode: 'sequential',
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: 'stt',
+      imagePoolId: IMAGE_POOL_ID,
       imageCount: null,
     })
   })
