@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+  index,
   integer,
   pgTable,
   text,
@@ -8,6 +9,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { contentPools } from './content-pools'
+import { media } from './media'
 
 export const poolItems = pgTable(
   'pool_items',
@@ -18,6 +20,9 @@ export const poolItems = pgTable(
       .references(() => contentPools.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     seq: integer('seq'),
+    mediaId: uuid('media_id').references(() => media.id, {
+      onDelete: 'set null',
+    }),
     usedRound: integer('used_round').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -27,5 +32,6 @@ export const poolItems = pgTable(
     uniqueIndex('pool_items_pool_seq_uidx')
       .on(t.poolId, t.seq)
       .where(sql`${t.seq} is not null`),
+    index('pool_items_media_idx').on(t.mediaId),
   ],
 )

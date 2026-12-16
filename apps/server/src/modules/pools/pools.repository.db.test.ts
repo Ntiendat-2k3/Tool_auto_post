@@ -5,9 +5,13 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../db/client'
 import {
   contentPools,
+  media,
   pages,
   poolAssignments,
   poolItems,
+  posts,
+  postTargetComments,
+  postTargets,
 } from '../../db/schema'
 import { createGroupsRepository } from '../groups/groups.repository'
 import { createPoolsRepository } from './pools.repository'
@@ -195,6 +199,10 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
         poolId: null,
         mode: 'filename_link',
         linkPoolId: null,
+        commentCount: null,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
       })
     }))
 
@@ -431,5 +439,148 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
 
       const pickedLink = await svc.pickFromPool(linkPoolId)
       expect(pickedLink).toBe('https://a.vn/1')
+    }))
+
+  it('schema đợt 2: posts.comments/sourceFilename, pool_items.media_id SET NULL, pool_assignments.image_pool_id SET NULL, post_target_comments CASCADE', () =>
+    inTx(async (db) => {
+      await db
+        .insert(pages)
+        .values({ id: 'tp_w2_schema', name: 'tp_w2_schema' })
+
+      // 1. posts.comments (jsonb) & posts.sourceFilename
+      const [post] = await db
+        .insert(posts)
+        .values({
+          kind: 'text',
+          content: 'Nội dung mẫu',
+          sourceFilename: '01_demo.txt',
+          comments: [{ text: 'Tầng 1', mediaId: null }, { text: 'Tầng 2' }],
+        })
+        .returning()
+      expect(post?.sourceFilename).toBe('01_demo.txt')
+      expect(post?.comments).toEqual([
+        { text: 'Tầng 1', mediaId: null },
+        { text: 'Tầng 2' },
+      ])
+
+      // 2. pool_items.media_id + ON DELETE SET NULL
+      const [imgPool] = await db
+        .insert(contentPools)
+        .values({ kind: 'comment_image', name: 'Kho Ảnh Cmt' })
+        .returning()
+      const imgPoolId = imgPool?.id ?? ''
+
+      const [poolMedia] = await db
+        .insert(media)
+        .values({
+          postId: null,
+          path: 'uploads/comment-img.jpg',
+          mime: 'image/jpeg',
+          size: 1234,
+          kind: 'image',
+        })
+        .returning()
+      const poolMediaId = poolMedia?.id ?? ''
+
+      const [imgItem] = await db
+        .insert(poolItems)
+        .values({
+          poolId: imgPoolId,
+          text: 'comment-img.jpg',
+          seq: 1,
+          mediaId: poolMediaId,
+        })
+        .returning()
+      expect(imgItem?.mediaId).toBe(poolMediaId)
+
+      await db.delete(media).where(eq(media.id, poolMediaId))
+      const [itemAfterMediaDelete] = await db
+        .select()
+        .from(poolItems)
+        .where(eq(poolItems.id, imgItem?.id ?? ''))
+      expect(itemAfterMediaDelete?.mediaId).toBeNull()
+
+      // 3. pool_assignments commentCount/imageMode/imagePoolId/imageCount + ON DELETE SET NULL on image_pool_id
+      await db.insert(poolAssignments).values({
+        ownerType: 'page',
+        ownerId: 'tp_w2_schema',
+        kind: 'comment',
+        poolId: null,
+        mode: 'random',
+        commentCount: 3,
+        imageMode: 'folder_named',
+        imagePoolId: imgPoolId,
+        imageCount: 2,
+      })
+
+      await db.delete(contentPools).where(eq(contentPools.id, imgPoolId))
+      const [assignAfterPoolDelete] = await db
+        .select()
+        .from(poolAssignments)
+        .where(
+          and(
+            eq(poolAssignments.ownerType, 'page'),
+            eq(poolAssignments.ownerId, 'tp_w2_schema'),
+            eq(poolAssignments.kind, 'comment'),
+          ),
+        )
+      expect(assignAfterPoolDelete).toMatchObject({
+        mode: 'random',
+        commentCount: 3,
+        imageMode: 'folder_named',
+        imagePoolId: null,
+        imageCount: 2,
+      })
+
+      // 4. post_target_comments defaults, media SET NULL, and target ON DELETE CASCADE
+      const now = new Date()
+      const [target] = await db
+        .insert(postTargets)
+        .values({
+          postId: post?.id ?? '',
+          pageId: 'tp_w2_schema',
+          scheduledAt: now,
+          originalScheduledAt: now,
+        })
+        .returning()
+      const targetId = target?.id ?? ''
+
+      const [cmtMedia] = await db
+        .insert(media)
+        .values({
+          postId: null,
+          path: 'uploads/cmt-attach.png',
+          mime: 'image/png',
+          size: 567,
+          kind: 'image',
+        })
+        .returning()
+      const cmtMediaId = cmtMedia?.id ?? ''
+
+      const [c0, c1] = await db
+        .insert(postTargetComments)
+        .values([
+          { targetId, orderIndex: 0, text: 'Bình luận 1', mediaId: cmtMediaId },
+          { targetId, orderIndex: 1 },
+        ])
+        .returning()
+      expect(c0?.status).toBe('pending')
+      expect(c0?.mediaId).toBe(cmtMediaId)
+      expect(c1?.text).toBe('')
+      expect(c1?.status).toBe('pending')
+
+      await db.delete(media).where(eq(media.id, cmtMediaId))
+      const [c0AfterMediaDelete] = await db
+        .select()
+        .from(postTargetComments)
+        .where(eq(postTargetComments.id, c0?.id ?? ''))
+      expect(c0AfterMediaDelete?.mediaId).toBeNull()
+
+      await db.delete(postTargets).where(eq(postTargets.id, targetId))
+      const remainingComments = await db
+        .select()
+        .from(postTargetComments)
+        .where(eq(postTargetComments.targetId, targetId))
+      expect(remainingComments).toEqual([])
     }))
 })

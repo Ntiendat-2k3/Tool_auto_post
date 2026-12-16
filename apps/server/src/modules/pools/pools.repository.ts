@@ -438,8 +438,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
       const pool = row.poolId ? ((await load(row.poolId))[0] ?? null) : null
       const linkPoolId = row.linkPoolId ?? pool?.linkedLinkPoolId ?? null
       const linkPool = linkPoolId ? ((await load(linkPoolId))[0] ?? null) : null
+      const rowMode: ContentMode | null =
+        row.mode && row.mode !== 'none' ? row.mode : null
       const mode: ContentMode | null =
-        row.mode ?? (pool ? (pool.strategy ?? 'random') : null)
+        rowMode ?? (pool ? (pool.strategy ?? 'random') : null)
       return { mode, pool, linkPool }
     },
     async getEffectivePool(pageId, kind) {

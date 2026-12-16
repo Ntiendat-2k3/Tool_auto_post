@@ -43,6 +43,13 @@
       "when": 1797347762555,
       "tag": "0005_flippant_runaways",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797390223535,
+      "tag": "0006_rare_gunslinger",
+      "breakpoints": true
     }
   ]
 }
