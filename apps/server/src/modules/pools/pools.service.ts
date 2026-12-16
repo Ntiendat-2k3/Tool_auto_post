@@ -1,5 +1,6 @@
 import {
   type AssignmentMode,
+  BIO_MAX_LENGTH,
   COMMENT_IMAGE_MODES,
   COMMENT_MODES,
   CONTENT_MODES,
@@ -89,6 +90,18 @@ function cleanTexts(input: string[] | string): string[] {
   return raw.map((t) => t.trim()).filter((t) => t !== '')
 }
 
+function validateBioTexts(kind: PoolKind, texts: string[]): void {
+  if (kind !== 'bio') return
+  const index = texts.findIndex((text) => text.length > BIO_MAX_LENGTH)
+  if (index !== -1) {
+    throw new HttpError(
+      400,
+      'bio_too_long',
+      `Mục ${index + 1} vượt quá ${BIO_MAX_LENGTH} ký tự`,
+    )
+  }
+}
+
 function validateStrategy(
   kind: PoolKind,
   strategy?: PoolStrategy,
@@ -97,11 +110,11 @@ function validateStrategy(
   if (!POOL_STRATEGIES.includes(resolved)) {
     throw new HttpError(400, 'invalid_input', 'Chiến lược kho không hợp lệ')
   }
-  if (kind === 'link' && resolved === 'sequential') {
+  if ((kind === 'link' || kind === 'bio') && resolved === 'sequential') {
     throw new HttpError(
       400,
       'invalid_input',
-      'Kho link chỉ hỗ trợ chiến lược ngẫu nhiên',
+      `Kho ${kind} chỉ hỗ trợ chiến lược ngẫu nhiên`,
     )
   }
   return resolved
@@ -393,6 +406,13 @@ export function createPoolsService(deps: {
     if (!POOL_KINDS.includes(input.kind)) {
       throw new HttpError(400, 'invalid_input', 'Loại kho không hợp lệ')
     }
+    if (input.kind === 'bio') {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        'Không thể gán trực tiếp kho bio',
+      )
+    }
     if (input.kind === 'comment_image') {
       throw new HttpError(
         400,
@@ -623,7 +643,11 @@ export function createPoolsService(deps: {
       }
       if (patch.linkedLinkPoolId !== undefined) {
         if (patch.linkedLinkPoolId !== null) {
-          if (pool.kind === 'link' || pool.kind === 'comment_image') {
+          if (
+            pool.kind === 'link' ||
+            pool.kind === 'comment_image' ||
+            pool.kind === 'bio'
+          ) {
             throw new HttpError(
               400,
               'invalid_input',
@@ -669,7 +693,9 @@ export function createPoolsService(deps: {
           'Kho ảnh comment không hỗ trợ thêm mục chữ',
         )
       }
-      return { added: await repo.addItems(id, cleanTexts(texts)) }
+      const clean = cleanTexts(texts)
+      validateBioTexts(pool.kind, clean)
+      return { added: await repo.addItems(id, clean) }
     },
 
     async replaceItems(
@@ -685,6 +711,7 @@ export function createPoolsService(deps: {
         )
       }
       const clean = cleanTexts(texts)
+      validateBioTexts(pool.kind, clean)
       const added = await repo.replaceItems(id, clean)
       return { added, total: added }
     },
@@ -804,7 +831,11 @@ export function createPoolsService(deps: {
       mode: 'append' | 'replace',
     ): Promise<{ added: number; updated: number; total: number }> {
       const pool = await requirePool(id)
-      if (pool.kind === 'link' || pool.kind === 'comment_image') {
+      if (
+        pool.kind === 'link' ||
+        pool.kind === 'comment_image' ||
+        pool.kind === 'bio'
+      ) {
         throw new HttpError(
           400,
           'invalid_input',

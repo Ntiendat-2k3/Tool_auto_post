@@ -2,6 +2,7 @@ import {
   addImagePoolItemsBody,
   assignBody,
   assignBulkBody,
+  importPoolItemsBody,
   linkFormatRuleSchema,
   POOL_KINDS,
   poolStrategySchema,
@@ -38,11 +39,6 @@ const itemsBody = z.union([
   z.object({ texts: z.array(z.string()) }),
   z.object({ rawText: z.string() }),
 ])
-const importBody = z.object({
-  rawText: z.string(),
-  format: z.enum(['txt', 'csv']),
-  mode: z.enum(['append', 'replace']),
-})
 const linkFormatBody = z.object({
   list: z.array(linkFormatRuleSchema),
 })
@@ -130,13 +126,13 @@ export function poolsRoutes(
         return c.json(await svc.replaceItems(c.req.param('id'), input))
       })
       .post('/:id/items/import', async (c) => {
-        const { rawText, format, mode } = parse(importBody, await readJson(c))
+        const body = parse(importPoolItemsBody, await readJson(c))
+        const input =
+          'items' in body
+            ? body.items
+            : { rawText: body.rawText, format: body.format }
         return c.json(
-          await svc.importSequential(
-            c.req.param('id'),
-            { rawText, format },
-            mode,
-          ),
+          await svc.importSequential(c.req.param('id'), input, body.mode),
         )
       })
       .delete('/:id/items', async (c) => {

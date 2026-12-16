@@ -281,6 +281,22 @@ function createTestHarness() {
 }
 
 describe('pools routes (Task 6)', () => {
+  it('imports structured items with blank lines inside a caption', async () => {
+    const { app, repoSpies } = createTestHarness()
+    const items = [{ seq: 3, text: 'First paragraph\n\nSecond paragraph' }]
+    const response = await app.request(`/api/pools/${POOL_ID_2}/items/import`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ items, mode: 'replace' }),
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ added: 1, updated: 0, total: 1 })
+    expect(repoSpies.importSequential).toHaveBeenCalledWith(
+      POOL_ID_2,
+      items,
+      'replace',
+    )
+  })
   it('khai báo link-format, assign-bulk, spintax-preview trước /:id không bị nuốt thành :id', async () => {
     const { app, repoSpies } = createTestHarness()
 

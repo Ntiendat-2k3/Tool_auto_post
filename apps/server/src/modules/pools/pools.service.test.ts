@@ -271,6 +271,92 @@ const ID_1 = '11111111-1111-4111-8111-111111111111'
 const ID_2 = '22222222-2222-4222-8222-222222222222'
 const ID_3 = '33333333-3333-4333-8333-333333333333'
 
+describe('bio pools', () => {
+  const bioPool: PoolDto = {
+    id: ID_1,
+    kind: 'bio',
+    name: 'Bio',
+    strategy: 'random',
+    linkedLinkPoolId: null,
+    itemCount: 0,
+  }
+
+  function setupBioPool() {
+    const repo = {
+      get: async (id: string): Promise<PoolDto> =>
+        id === ID_2 ? { ...bioPool, id, kind: 'link' } : bioPool,
+      create: vi.fn(async () => ID_1),
+      update: vi.fn(),
+      assign: vi.fn(),
+      addItems: vi.fn(async () => 1),
+      replaceItems: vi.fn(async () => 1),
+      importSequential: vi.fn(async () => ({ added: 1, updated: 0, total: 1 })),
+    }
+    const svc = createPoolsService({
+      repo: repo as unknown as PoolsRepository,
+      existingOwnerIds: async (_type, ids) => ids,
+    })
+    return { repo, svc }
+  }
+
+  it.each(['addItems', 'replaceItems'] as const)(
+    '%s enforces the bio limit before writing',
+    async (method) => {
+      const { repo, svc } = setupBioPool()
+      const bio = 'a'.repeat(255)
+      await svc[method](ID_1, [bio])
+      expect(repo[method]).toHaveBeenCalledWith(ID_1, [bio])
+      await expect(
+        svc[method](ID_1, ['valid', `${bio}a`]),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: 'bio_too_long',
+        message: expect.stringMatching(/^Mục 2\b/),
+      })
+      expect(repo[method]).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('requires random strategy on create and update', async () => {
+    const { repo, svc } = setupBioPool()
+    await expect(svc.create('bio', 'Bio')).resolves.toEqual(bioPool)
+    expect(repo.create).toHaveBeenCalledWith('bio', 'Bio', 'random')
+    await expect(svc.create('bio', 'Bio', 'sequential')).rejects.toMatchObject({
+      status: 400,
+    })
+    await expect(
+      svc.update(ID_1, { strategy: 'sequential' }),
+    ).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('rejects attaching a link pool', async () => {
+    const { svc } = setupBioPool()
+    await expect(
+      svc.update(ID_1, { linkedLinkPoolId: ID_2 }),
+    ).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('rejects creating an assignment under the bio kind', async () => {
+    const { repo, svc } = setupBioPool()
+    await expect(
+      svc.assign({
+        ownerType: 'page',
+        ownerId: ID_2,
+        kind: 'bio',
+        poolId: null,
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+    expect(repo.assign).not.toHaveBeenCalled()
+  })
+
+  it('rejects sequential import', async () => {
+    const { svc } = setupBioPool()
+    await expect(
+      svc.importSequential(ID_1, [{ seq: 1, text: 'Bio' }], 'append'),
+    ).rejects.toMatchObject({ status: 400 })
+  })
+})
+
 describe('poolsService mở rộng (create, update, items, assign, sequential)', () => {
   it('create hỗ trợ strategy = sequential cho caption/comment; từ chối sequential cho link', async () => {
     const createMock = vi.fn(async () => ID_1)
