@@ -1,15 +1,17 @@
-﻿import type { CaptionTextCase } from './caption-ai.schema'
+import type { CaptionTextCase } from './caption-ai.schema'
 
 const protectedToken =
   /https?:\/\/\S+|#[\p{L}\p{M}\p{N}_]+|\[(?:r[0-8]?|n|w|d|t)\]|\\[\s\S]/giu
 
-function findBraceClose(text: string, open: number): number {
+function findSpintaxClose(text: string, open: number): number {
   let depth = 1
+  let hasOption = false
   for (let index = open + 1; index < text.length; index++) {
     const char = text[index]
     if (char === '\\') index++
     else if (char === '{') depth++
-    else if (char === '}' && --depth === 0) return index
+    else if (char === '|' && depth === 1) hasOption = true
+    else if (char === '}' && --depth === 0) return hasOption ? index : -1
   }
   return -1
 }
@@ -33,12 +35,15 @@ export function applyCaptionTextCase(
 ): string {
   if (textCase === 'preserve') return text
 
-  const token = new RegExp(`${protectedToken.source}|\\{`, protectedToken.flags)
+  const token = new RegExp(
+    `${protectedToken.source}|\\{(?:caption|link)\\}|\\{`,
+    protectedToken.flags,
+  )
   let result = ''
   let start = 0
   for (let match = token.exec(text); match; match = token.exec(text)) {
     if (match[0] === '{') {
-      const close = findBraceClose(text, match.index)
+      const close = findSpintaxClose(text, match.index)
       if (close < 0) continue
       token.lastIndex = close + 1
     }

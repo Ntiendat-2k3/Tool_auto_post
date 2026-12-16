@@ -24,6 +24,12 @@ describe('caption AI helpers', () => {
     expect(applyCaptionTextCase(text, 'aa')).toBe(`điện thoại ${tokens}`)
   })
 
+  it('changes ordinary text inside literal braces', () => {
+    expect(applyCaptionTextCase('mua {hôm nay} {a|b} {link}', 'AA')).toBe(
+      'MUA {HÔM NAY} {a|b} {link}',
+    )
+  })
+
   it('detects real options and ignores escaped syntax', () => {
     expect(hasSpintaxSyntax('{a|{b|c}}')).toBe(true)
     expect(hasSpintaxSyntax(String.raw`\{escape\} \{a|b\} {a\|b}`)).toBe(false)
