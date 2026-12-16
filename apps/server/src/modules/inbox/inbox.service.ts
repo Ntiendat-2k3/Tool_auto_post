@@ -2,19 +2,12 @@ import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
-import {
-  basename,
-  dirname,
-  extname,
-  join,
-  relative,
-  resolve,
-  sep,
-} from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { TZDate } from '@date-fns/tz'
 import {
   type CreatePost,
+  captionFromFilename,
   composeCaptionWithLink,
   extractSeqFromFilename,
   type GroupDto,
@@ -23,7 +16,6 @@ import {
   type PoolDto,
   type PoolKind,
   renderSpintax,
-  restoreLinksInText,
   type ScheduleRule,
   type SettingsResponse,
 } from '@tap/shared'
@@ -31,6 +23,11 @@ import { describeError } from '../../lib/describe-error'
 import type { MediaStore } from '../media/media.repository'
 import { checkMedia, extForMime, type MediaPurpose } from '../media/media-rules'
 import { readMp4Info } from '../media/mp4-info'
+import {
+  type CommentResolverPools,
+  type ResolvedCommentItem,
+  resolvePageComments,
+} from '../pools/comment-resolver'
 import type { EffectiveContentConfig } from '../pools/pools.repository'
 import { hasUnescapedLinkPlaceholder } from '../pools/pools.service'
 import { planSchedule } from '../scheduling/plan-schedule'
@@ -65,20 +62,15 @@ const PURPOSE: Record<InboxKind, MediaPurpose> = {
   photos: 'image',
 }
 
-/** `canh_chua_ngay_mua.mp4` ⇒ `canh chua ngay mua`; phục hồi link theo quy tắc nếu có. */
-function captionFromFilename(path: string, rules: LinkFormatRule[]): string {
-  const base = basename(path, extname(path))
-  const spacedUnderscores = base.replace(/_+/g, ' ')
-  const restored =
-    rules.length > 0
-      ? restoreLinksInText(spacedUnderscores, rules)
-      : spacedUnderscores
-  return restored
-    .split(/(https?:\/\/\S+)/gi)
-    .map((part, i) => (i % 2 === 1 ? part : part.replace(/-+/g, ' ')))
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim()
+function isCommentResolverPools(pools: unknown): pools is CommentResolverPools {
+  const p = pools as Partial<CommentResolverPools> | null | undefined
+  return (
+    typeof p?.getEffectiveCommentConfig === 'function' &&
+    typeof p?.getEffectivePool === 'function' &&
+    typeof p?.getItemBySeq === 'function' &&
+    typeof p?.pickManyFromPool === 'function' &&
+    typeof p?.peekManyFromPool === 'function'
+  )
 }
 
 async function sha256Of(path: string): Promise<string> {
@@ -133,14 +125,15 @@ export function createInboxService(deps: {
     getEffectivePool?(pageId: string, kind: PoolKind): Promise<PoolDto | null>
     pickSequential?(poolId: string, seq: number): Promise<string | null>
     pickFromPool?(poolId: string): Promise<string | null>
-  }
+  } & Partial<CommentResolverPools>
+  resolvePageComments?: typeof resolvePageComments
   linkFormat?: {
     getRules(): Promise<LinkFormatRule[]>
   }
   media: Pick<MediaStore, 'insert' | 'findBySha256' | 'remove'>
   posts: {
     create(
-      input: CreatePost,
+      input: CreatePost & { sourceFilename?: string | null },
       opts?: { draft?: boolean },
     ): Promise<{ postId: string; targetIds: string[] }>
     busyByPage(pageIds: string[]): Promise<Record<string, Date[]>>
@@ -308,33 +301,61 @@ export function createInboxService(deps: {
     const contentConfig = deps.pools.getEffectiveContentConfig
       ? await deps.pools.getEffectiveContentConfig(pageId)
       : null
+    const commentConfig = deps.pools.getEffectiveCommentConfig
+      ? await deps.pools.getEffectiveCommentConfig(pageId)
+      : null
+
+    const skipFile = async (reason: string) => {
+      const err = await park(
+        filePath,
+        resolve(settings.inboxDir),
+        SKIPPED_DIR,
+        basename(filePath),
+      )
+      return await record(
+        filePath,
+        `${reason}${err ? ` (không chuyển được file: ${err})` : ''}`,
+      )
+    }
+
+    if (
+      commentConfig &&
+      (commentConfig.imageMode === 'stt' || commentConfig.mode === 'sequential')
+    ) {
+      const seq = extractSeqFromFilename(filePath)
+      if (seq === null) {
+        return skipFile('bỏ qua: không tìm thấy STT ở đầu tên tệp')
+      }
+      if (!commentConfig.pool) {
+        return skipFile('bỏ qua: không tìm thấy STT (chưa gắn kho comment)')
+      }
+      if (deps.pools.getItemBySeq) {
+        const commentItem = await deps.pools.getItemBySeq(
+          commentConfig.pool.id,
+          seq,
+        )
+        if (!commentItem) {
+          return skipFile(
+            `bỏ qua: không tìm thấy STT ${seq} trong kho "${commentConfig.pool.name}"`,
+          )
+        }
+      }
+    }
 
     let prePickedSeqCaption: string | null = null
     if (contentConfig?.mode === 'sequential') {
-      const skip = async (reason: string) => {
-        const err = await park(
-          filePath,
-          resolve(settings.inboxDir),
-          SKIPPED_DIR,
-          basename(filePath),
-        )
-        return await record(
-          filePath,
-          `${reason}${err ? ` (không chuyển được file: ${err})` : ''}`,
-        )
-      }
       if (!contentConfig.pool) {
-        return skip('bỏ qua: không tìm thấy STT (chưa gắn kho caption)')
+        return skipFile('bỏ qua: không tìm thấy STT (chưa gắn kho caption)')
       }
       const seq = extractSeqFromFilename(filePath)
       if (seq === null) {
-        return skip('bỏ qua: không tìm thấy STT ở đầu tên tệp')
+        return skipFile('bỏ qua: không tìm thấy STT ở đầu tên tệp')
       }
       prePickedSeqCaption = deps.pools.pickSequential
         ? await deps.pools.pickSequential(contentConfig.pool.id, seq)
         : null
       if (prePickedSeqCaption === null) {
-        return skip(
+        return skipFile(
           `bỏ qua: không tìm thấy STT ${seq} trong kho "${contentConfig.pool.name}"`,
         )
       }
@@ -423,29 +444,75 @@ export function createInboxService(deps: {
         content = baseCaption
       }
 
-      const rawComment = await deps.pools.pick(pageId, 'comment', { raw: true })
+      const sourceFilename = basename(filePath)
+      const useResolver =
+        Boolean(deps.resolvePageComments) || isCommentResolverPools(deps.pools)
+      let renderedComments: ResolvedCommentItem[] = []
       let comment: string | null = null
-      if (rawComment !== null) {
-        let commentLink: string | undefined
-        if (hasUnescapedLinkPlaceholder(rawComment)) {
-          const commentPool = deps.pools.getEffectivePool
-            ? await deps.pools.getEffectivePool(pageId, 'comment')
-            : null
-          const pickedCommentLink =
-            commentPool?.linkedLinkPoolId && deps.pools.pickFromPool
-              ? await deps.pools.pickFromPool(commentPool.linkedLinkPoolId)
-              : await deps.pools.pick(pageId, 'link')
-          if (pickedCommentLink === null) {
-            notes.push('kho link comment rỗng')
-          } else {
-            commentLink = pickedCommentLink
-          }
+
+      if (useResolver) {
+        const resolver = deps.resolvePageComments ?? resolvePageComments
+        const resolved = await resolver(
+          { pools: deps.pools as CommentResolverPools },
+          pageId,
+          {
+            baseCaption,
+            sourceFilename,
+            linkRules,
+            now: now(),
+            consume: true,
+            rng,
+          },
+        )
+        if (resolved.skippedReason) {
+          await deps.media.remove(row.id).catch(() => {})
+          const reason =
+            resolved.skippedReason === 'missing_seq'
+              ? 'bỏ qua: không tìm thấy STT ở đầu tên tệp'
+              : 'bỏ qua: không tìm thấy STT trong kho comment'
+          const err = await park(
+            dest,
+            resolve(settings.inboxDir),
+            SKIPPED_DIR,
+            sourceFilename,
+          )
+          return await record(
+            filePath,
+            `${reason}${err ? ` (không chuyển được file: ${err})` : ''}`,
+          )
         }
-        comment = renderSpintax(rawComment, rng, {
-          now: now(),
-          caption: baseCaption,
-          link: commentLink,
+        for (const w of resolved.warnings) {
+          notes.push(w)
+        }
+        renderedComments = resolved.comments
+        comment = renderedComments[0]?.text ?? null
+      } else {
+        const rawComment = await deps.pools.pick(pageId, 'comment', {
+          raw: true,
         })
+        if (rawComment !== null) {
+          let commentLink: string | undefined
+          if (hasUnescapedLinkPlaceholder(rawComment)) {
+            const commentPool = deps.pools.getEffectivePool
+              ? await deps.pools.getEffectivePool(pageId, 'comment')
+              : null
+            const pickedCommentLink =
+              commentPool?.linkedLinkPoolId && deps.pools.pickFromPool
+                ? await deps.pools.pickFromPool(commentPool.linkedLinkPoolId)
+                : await deps.pools.pick(pageId, 'link')
+            if (pickedCommentLink === null) {
+              notes.push('kho link comment rỗng')
+            } else {
+              commentLink = pickedCommentLink
+            }
+          }
+          comment = renderSpintax(rawComment, rng, {
+            now: now(),
+            caption: baseCaption,
+            link: commentLink,
+          })
+          renderedComments = [{ text: comment, mediaId: null, mediaUrl: null }]
+        }
       }
 
       const draft = scheduledAt === null
@@ -456,12 +523,14 @@ export function createInboxService(deps: {
           mediaIds: [row.id],
           pageIds: [pageId],
           schedule: draft ? { mode: 'now' } : { mode: 'slots' },
+          sourceFilename,
           targets: [
             {
               pageId,
               scheduledAt: (scheduledAt ?? now()).toISOString(),
               renderedContent: content,
               renderedComment: comment,
+              ...(renderedComments.length > 0 ? { renderedComments } : {}),
             },
           ],
         },

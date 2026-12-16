@@ -1,15 +1,21 @@
 import {
+  type CommentDraftItem,
   type CreatePost,
   MAX_CONTENT_LENGTH,
   type PageDto,
   type PlannedTarget,
   type PoolKind,
   type PostDraft,
+  type RenderedCommentItem,
   renderSpintax,
   type ScheduleRule,
 } from '@tap/shared'
 import { describeError } from '../../lib/describe-error'
 import { HttpError } from '../../lib/http-error'
+import {
+  type CommentResolverPools,
+  resolvePageComments,
+} from '../pools/comment-resolver'
 import {
   hasUnescapedLinkPlaceholder,
   type PeekedPoolItem,
@@ -21,6 +27,29 @@ import type { PostsRepository } from './posts.repository'
 const PAST_GRACE_MS = 5 * 60_000
 
 const bad = (message: string) => new HttpError(400, 'invalid_input', message)
+
+function toMediaUrl(mediaId: string | null | undefined): string | null {
+  return mediaId ? `/api/media/${mediaId}/file` : null
+}
+
+function isCommentResolverPools(pools: unknown): pools is CommentResolverPools {
+  const p = pools as Partial<CommentResolverPools> | null | undefined
+  return (
+    typeof p?.getEffectiveCommentConfig === 'function' &&
+    typeof p?.getEffectivePool === 'function' &&
+    typeof p?.getItemBySeq === 'function' &&
+    typeof p?.pickManyFromPool === 'function' &&
+    typeof p?.peekManyFromPool === 'function'
+  )
+}
+
+function filterDraftComments(
+  comments?: CommentDraftItem[],
+): CommentDraftItem[] {
+  return (comments ?? []).filter(
+    (c) => c.text.trim() !== '' || Boolean(c.mediaId),
+  )
+}
 
 export function createPostsService(deps: {
   posts: PostsRepository
@@ -37,7 +66,8 @@ export function createPostsService(deps: {
       poolIdsByPage: Record<string, string>,
     ): Promise<Record<string, { id: string; text: string } | null>>
     consume(itemIds: string[]): Promise<void>
-  }
+  } & Partial<CommentResolverPools>
+  resolvePageComments?: typeof resolvePageComments
   settings: Pick<SettingsService, 'getSchedulingParams'>
   enqueue: (targetId: string, at: Date) => Promise<void>
   now?: () => Date
@@ -66,23 +96,52 @@ export function createPostsService(deps: {
     }
   }
 
-  async function checkMedia(draft: PostDraft) {
+  async function checkMedia(draft: PostDraft, targets?: PlannedTarget[]) {
     if (new Set(draft.mediaIds).size !== draft.mediaIds.length)
       throw bad('Media bị lặp')
-    const found = new Map(
-      (await posts.getMedia(draft.mediaIds)).map((m) => [m.id, m]),
-    )
-    if (draft.kind === 'text' || draft.kind === 'link') {
-      if (draft.mediaIds.length > 0)
-        throw bad('Bài văn bản/link không có media')
-      return
+    if (
+      (draft.kind === 'text' || draft.kind === 'link') &&
+      draft.mediaIds.length > 0
+    ) {
+      throw bad('Bài văn bản/link không có media')
     }
-    const want = draft.kind === 'photos' ? 'image' : 'video'
-    for (const id of draft.mediaIds) {
+
+    const commentMediaIds = [
+      ...new Set([
+        ...(draft.comments ?? [])
+          .map((c) => c.mediaId)
+          .filter((id): id is string => Boolean(id)),
+        ...(targets ?? []).flatMap((t) =>
+          (t.renderedComments ?? [])
+            .map((c) => c.mediaId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ]),
+    ]
+
+    const allIds = [...new Set([...draft.mediaIds, ...commentMediaIds])]
+    if (allIds.length === 0) return
+
+    const found = new Map((await posts.getMedia(allIds)).map((m) => [m.id, m]))
+
+    if (draft.kind !== 'text' && draft.kind !== 'link') {
+      const want = draft.kind === 'photos' ? 'image' : 'video'
+      for (const id of draft.mediaIds) {
+        const m = found.get(id)
+        if (!m) throw bad(`Không tìm thấy media ${id}`)
+        if (m.deletedAt != null) throw bad('Media đã bị xóa')
+        if (m.postId !== null) throw bad('Media đã được dùng cho bài khác')
+        if (m.kind !== want) throw bad('Loại media không khớp loại bài')
+      }
+    }
+
+    for (const id of commentMediaIds) {
       const m = found.get(id)
       if (!m) throw bad(`Không tìm thấy media ${id}`)
-      if (m.postId !== null) throw bad('Media đã được dùng cho bài khác')
-      if (m.kind !== want) throw bad('Loại media không khớp loại bài')
+      if (m.deletedAt != null) throw bad('Media comment đã bị xóa')
+      if (m.postId !== null)
+        throw bad('Media comment đã được gắn cho bài đăng khác')
+      if (m.kind !== 'image') throw bad('Ảnh comment phải là định dạng ảnh')
     }
   }
 
@@ -101,6 +160,13 @@ export function createPostsService(deps: {
   return {
     async preview(draft: PostDraft): Promise<PlannedTarget[]> {
       const all = await requireActivePages(draft.pageIds)
+      const manualComments = filterDraftComments(draft.comments)
+      if (
+        draft.mediaIds.length > 0 ||
+        manualComments.some((c) => Boolean(c.mediaId))
+      ) {
+        await checkMedia(draft)
+      }
       const params = await settings.getSchedulingParams()
       // Chế độ 'slots' của web = theo quy tắc hiệu lực của từng trang.
       const rulesByPage: Record<string, ScheduleRule> = {}
@@ -169,9 +235,6 @@ export function createPostsService(deps: {
         draft.content.trim() === ''
           ? await pools.peekMany(pageIds, 'caption', { raw: true })
           : {}
-      const comments = draft.firstComment
-        ? {}
-        : await pools.peekMany(pageIds, 'comment', { raw: true })
       let link = draft.linkUrl ?? ''
       let linkItemId: string | null = null
       if (draft.kind === 'link' && !link) {
@@ -185,12 +248,8 @@ export function createPostsService(deps: {
       }
       const renderedContents = new Map<string, string>()
       const commentCaptions = new Map<string, string>()
-      const rawComments = new Map<string, string | null>()
-      const linkedCommentLinkPools: Record<string, string> = {}
-      const fallbackCommentLinkPageIds: string[] = []
       for (const p of planned) {
         const cap = captions[p.pageId]
-        const com = comments[p.pageId]
         const renderedContent = cap
           ? cap.text
           : renderSpintax(draft.content, rng, {
@@ -204,17 +263,38 @@ export function createPostsService(deps: {
           p.pageId,
           cap ? (cap.baseText ?? cap.text) : renderedContent,
         )
-        const rawComment = com ? com.text : draft.firstComment || null
-        rawComments.set(p.pageId, rawComment)
-        if (
-          rawComment !== null &&
-          !link &&
-          hasUnescapedLinkPlaceholder(rawComment)
-        ) {
-          if (com?.linkedLinkPoolId && pools.peekFromPools) {
-            linkedCommentLinkPools[p.pageId] = com.linkedLinkPoolId
-          } else {
-            fallbackCommentLinkPageIds.push(p.pageId)
+      }
+
+      const commentResolver =
+        deps.resolvePageComments ??
+        (isCommentResolverPools(pools) ? resolvePageComments : null)
+      const useLegacyAutoComments =
+        manualComments.length === 0 && !draft.firstComment && !commentResolver
+
+      const legacyComments = useLegacyAutoComments
+        ? await pools.peekMany(pageIds, 'comment', { raw: true })
+        : {}
+      const rawComments = new Map<string, string | null>()
+      const linkedCommentLinkPools: Record<string, string> = {}
+      const fallbackCommentLinkPageIds: string[] = []
+      if (
+        manualComments.length === 0 &&
+        (draft.firstComment || useLegacyAutoComments)
+      ) {
+        for (const p of planned) {
+          const com = legacyComments[p.pageId]
+          const rawComment = draft.firstComment || com?.text || null
+          rawComments.set(p.pageId, rawComment)
+          if (
+            rawComment !== null &&
+            !link &&
+            hasUnescapedLinkPlaceholder(rawComment)
+          ) {
+            if (com?.linkedLinkPoolId && pools.peekFromPools) {
+              linkedCommentLinkPools[p.pageId] = com.linkedLinkPoolId
+            } else {
+              fallbackCommentLinkPageIds.push(p.pageId)
+            }
           }
         }
       }
@@ -226,39 +306,125 @@ export function createPostsService(deps: {
         fallbackCommentLinkPageIds.length > 0
           ? await pools.peekMany(fallbackCommentLinkPageIds, 'link')
           : {}
+
       const out: PlannedTarget[] = []
       for (const [idx, p] of planned.entries()) {
         const cap = captions[p.pageId]
-        const com = comments[p.pageId]
         const renderedContent = renderedContents.get(p.pageId) ?? ''
         const commentCaption = commentCaptions.get(p.pageId) ?? ''
-        const rawComment = rawComments.get(p.pageId) ?? null
-        const commentLinkItem =
-          linkedCommentLinks[p.pageId] ?? fallbackCommentLinks[p.pageId] ?? null
-        const resolvedCommentLink = link
-          ? link
-          : (commentLinkItem?.text ?? undefined)
+        const extraPoolItemIds: string[] = []
+        let renderedComments: RenderedCommentItem[] = []
+
+        if (manualComments.length > 0) {
+          const linkByIndex = new Map<number, string | undefined>()
+          if (!link) {
+            const needLinkIndices = manualComments
+              .map((c, i) => (hasUnescapedLinkPlaceholder(c.text) ? i : -1))
+              .filter((i) => i !== -1)
+            if (needLinkIndices.length > 0) {
+              const linkPool = pools.getEffectivePool
+                ? await pools.getEffectivePool(p.pageId, 'link')
+                : null
+              if (linkPool && pools.peekManyFromPool) {
+                const peekedLinks = await pools.peekManyFromPool(
+                  linkPool.id,
+                  needLinkIndices.length,
+                  rng,
+                )
+                needLinkIndices.forEach((commentIdx, linkIdx) => {
+                  const item = peekedLinks[linkIdx]
+                  if (item) {
+                    extraPoolItemIds.push(item.id)
+                    linkByIndex.set(commentIdx, item.text)
+                  }
+                })
+              } else {
+                const fallbackLinks = await pools.peekMany([p.pageId], 'link')
+                const item = fallbackLinks[p.pageId]
+                if (item) {
+                  extraPoolItemIds.push(item.id)
+                  for (const commentIdx of needLinkIndices) {
+                    linkByIndex.set(commentIdx, item.text)
+                  }
+                }
+              }
+            }
+          }
+          renderedComments = manualComments.map((c, commentIdx) => {
+            const text = renderSpintax(c.text, rng, {
+              now: current,
+              caption: commentCaption,
+              link: link || linkByIndex.get(commentIdx),
+            })
+            checkLength(text)
+            const mediaId = c.mediaId ?? null
+            return {
+              text,
+              mediaId,
+              mediaUrl: toMediaUrl(mediaId),
+            }
+          })
+        } else if (draft.firstComment || useLegacyAutoComments) {
+          const com = legacyComments[p.pageId]
+          const rawComment = rawComments.get(p.pageId) ?? null
+          const commentLinkItem =
+            linkedCommentLinks[p.pageId] ??
+            fallbackCommentLinks[p.pageId] ??
+            null
+          const resolvedCommentLink = link
+            ? link
+            : (commentLinkItem?.text ?? undefined)
+          const renderedComment =
+            rawComment === null
+              ? null
+              : renderSpintax(rawComment, rng, {
+                  now: current,
+                  caption: commentCaption,
+                  link: resolvedCommentLink,
+                })
+          if (renderedComment) checkLength(renderedComment)
+          if (com?.id) extraPoolItemIds.push(com.id)
+          if (commentLinkItem?.id) extraPoolItemIds.push(commentLinkItem.id)
+          if (renderedComment !== null) {
+            renderedComments = [
+              { text: renderedComment, mediaId: null, mediaUrl: null },
+            ]
+          }
+        } else if (commentResolver) {
+          const resolved = await commentResolver(
+            { pools: pools as CommentResolverPools },
+            p.pageId,
+            {
+              baseCaption: commentCaption,
+              linkUrl: link || null,
+              now: current,
+              consume: false,
+              rng,
+            },
+          )
+          for (const c of resolved.comments) {
+            checkLength(c.text)
+          }
+          renderedComments = resolved.comments
+          extraPoolItemIds.push(...resolved.poolItemIds)
+        }
+
         const renderedComment =
-          rawComment === null
-            ? null
-            : renderSpintax(rawComment, rng, {
-                now: current,
-                caption: commentCaption,
-                link: resolvedCommentLink,
-              })
-        if (renderedComment) checkLength(renderedComment)
+          renderedComments.length > 0
+            ? (renderedComments[0]?.text ?? null)
+            : null
         const poolItemIds = [
           cap?.id,
           cap?.linkItemId,
-          com?.id,
           idx === 0 ? linkItemId : null,
-          commentLinkItem?.id,
+          ...extraPoolItemIds,
         ].filter((x): x is string => !!x)
         out.push({
           pageId: p.pageId,
           scheduledAt: p.scheduledAt.toISOString(),
           renderedContent,
           renderedComment,
+          ...(renderedComments.length > 0 ? { renderedComments } : {}),
           ...(poolItemIds.length > 0 ? { poolItemIds } : {}),
           ...(draft.kind === 'link' && link && !draft.linkUrl
             ? { linkUrl: link }
@@ -270,8 +436,8 @@ export function createPostsService(deps: {
 
     /** `opts.draft`: lưu target ở trạng thái `draft`, không enqueue (thư mục nhập, trang chưa có quy tắc). */
     async create(
-      input: CreatePost,
-      opts: { draft?: boolean } = {},
+      input: CreatePost & { sourceFilename?: string | null },
+      opts: { draft?: boolean; sourceFilename?: string | null } = {},
     ): Promise<{ postId: string; targetIds: string[] }> {
       const all = await requireActivePages(input.pageIds)
       const wanted = new Set(input.pageIds)
@@ -285,17 +451,26 @@ export function createPostsService(deps: {
       }
       if (seen.size !== wanted.size)
         throw bad('Mỗi trang phải có đúng một target')
-      await checkMedia(input)
+      await checkMedia(input, input.targets)
 
       const current = now()
+      const filteredComments = filterDraftComments(input.comments)
+      for (const c of filteredComments) checkLength(c.text)
+
       // Dùng đúng chữ client gửi (đã xem ở preview); chỉ kiểm tra, không bốc lại.
       const linkUrl = input.linkUrl || input.targets[0]?.linkUrl || ''
       for (const t of input.targets)
         requireFilled(input.kind, t.renderedContent, linkUrl)
-      const filled = input.targets
-      const targets = filled.map((t) => {
+      const targets = input.targets.map((t) => {
         checkLength(t.renderedContent, all.get(t.pageId)?.name)
         if (t.renderedComment) checkLength(t.renderedComment)
+        const renderedComments =
+          t.renderedComments && t.renderedComments.length > 0
+            ? t.renderedComments
+            : undefined
+        if (renderedComments) {
+          for (const c of renderedComments) checkLength(c.text)
+        }
         let at = new Date(t.scheduledAt)
         if (at.getTime() < current.getTime() - PAST_GRACE_MS)
           throw bad('Giờ đăng đã ở quá khứ')
@@ -304,7 +479,10 @@ export function createPostsService(deps: {
           pageId: t.pageId,
           scheduledAt: at,
           renderedContent: t.renderedContent,
-          renderedComment: t.renderedComment,
+          renderedComment: renderedComments
+            ? (renderedComments[0]?.text ?? t.renderedComment ?? null)
+            : t.renderedComment,
+          ...(renderedComments ? { renderedComments } : {}),
           ...(opts.draft ? { status: 'draft' as const } : {}),
         }
       })
@@ -315,6 +493,8 @@ export function createPostsService(deps: {
           content: input.content,
           linkUrl: linkUrl || null,
           firstComment: input.firstComment ?? null,
+          comments: filteredComments.length > 0 ? filteredComments : null,
+          sourceFilename: input.sourceFilename ?? opts.sourceFilename ?? null,
         },
         mediaIds: input.mediaIds,
         targets,

@@ -1,8 +1,15 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../db/client'
-import { pages, posts, postTargets } from '../../db/schema'
+import {
+  media,
+  pages,
+  posts,
+  postTargetComments,
+  postTargets,
+} from '../../db/schema'
 import { planSchedule } from '../scheduling/plan-schedule'
 import { createPostsRepository } from './posts.repository'
 import { createPublishRepository } from './publish.repository'
@@ -38,6 +45,7 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
   /** Mỗi test chạy trong một transaction luôn bị rollback: không để lại gì trong DB thật. */
   async function inTx(
     fn: (h: {
+      db: Db
       repo: ReturnType<typeof createPublishRepository>
       postsRepo: ReturnType<typeof createPostsRepository>
       add: (v: Partial<typeof postTargets.$inferInsert>) => Promise<string>
@@ -67,6 +75,7 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
           return r?.id ?? ''
         }
         await fn({
+          db,
           repo: createPublishRepository(db),
           postsRepo: createPostsRepository(db),
           add,
@@ -179,6 +188,152 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
       const got = await repo.lastPublishedAt(pageId)
       expect(got).toBeInstanceOf(Date)
       expect(got?.getTime()).toBe(at.getTime())
+    }))
+
+  it('createWithTargets lưu posts.comments, sourceFilename, post_target_comments và giữ media.postId=null cho ảnh comment', () =>
+    inTx(async ({ db, postsRepo, pageId }) => {
+      const [postImg] = await db
+        .insert(media)
+        .values({
+          mime: 'image/jpeg',
+          size: 100,
+          kind: 'image',
+          path: 'post.jpg',
+        })
+        .returning({ id: media.id })
+      const [cmtImg] = await db
+        .insert(media)
+        .values({
+          mime: 'image/png',
+          size: 200,
+          kind: 'image',
+          path: 'cmt.png',
+        })
+        .returning({ id: media.id })
+
+      const res = await postsRepo.createWithTargets({
+        post: {
+          kind: 'photos',
+          content: 'Bài nhiều comment',
+          linkUrl: null,
+          firstComment: null,
+          comments: [
+            { text: 'Tầng 1', mediaId: cmtImg?.id ?? null },
+            { text: 'Tầng 2', mediaId: null },
+          ],
+          sourceFilename: '05_clip_hay.mp4',
+        },
+        mediaIds: [postImg?.id ?? ''],
+        targets: [
+          {
+            pageId,
+            scheduledAt: T(10),
+            renderedContent: 'Bài nhiều comment',
+            renderedComment: 'Tầng 1',
+            renderedComments: [
+              {
+                text: 'Tầng 1',
+                mediaId: cmtImg?.id ?? null,
+                mediaUrl: `/api/media/${cmtImg?.id}/file`,
+              },
+              { text: 'Tầng 2', mediaId: null, mediaUrl: null },
+            ],
+          },
+        ],
+      })
+
+      const [savedPost] = await db
+        .select()
+        .from(posts)
+        .where(eq(posts.id, res.postId))
+      expect(savedPost?.comments).toEqual([
+        { text: 'Tầng 1', mediaId: cmtImg?.id ?? null },
+        { text: 'Tầng 2', mediaId: null },
+      ])
+      expect(savedPost?.sourceFilename).toBe('05_clip_hay.mp4')
+
+      const targetId = res.targets[0]?.id ?? ''
+      const [savedTarget] = await db
+        .select()
+        .from(postTargets)
+        .where(eq(postTargets.id, targetId))
+      expect(savedTarget?.renderedComment).toBe('Tầng 1')
+
+      const commentRows = await db
+        .select()
+        .from(postTargetComments)
+        .where(eq(postTargetComments.targetId, targetId))
+      expect(commentRows).toHaveLength(2)
+      expect(commentRows[0]).toMatchObject({
+        orderIndex: 0,
+        text: 'Tầng 1',
+        mediaId: cmtImg?.id ?? null,
+        status: 'pending',
+      })
+      expect(commentRows[1]).toMatchObject({
+        orderIndex: 1,
+        text: 'Tầng 2',
+        mediaId: null,
+        status: 'pending',
+      })
+
+      const [postMediaRow] = await db
+        .select({ postId: media.postId })
+        .from(media)
+        .where(eq(media.id, postImg?.id ?? ''))
+      const [cmtMediaRow] = await db
+        .select({ postId: media.postId })
+        .from(media)
+        .where(eq(media.id, cmtImg?.id ?? ''))
+      expect(postMediaRow?.postId).toBe(res.postId)
+      expect(cmtMediaRow?.postId).toBeNull()
+    }))
+
+  it('createWithTargets fallback chèn 1 dòng post_target_comments khi thiếu renderedComments nhưng có renderedComment', () =>
+    inTx(async ({ db, postsRepo, pageId }) => {
+      const pageId2 = `${pageId}-2`
+      await db.insert(pages).values({ id: pageId2, name: 'test 2' })
+      const res = await postsRepo.createWithTargets({
+        post: {
+          kind: 'text',
+          content: 'V1 comment',
+          linkUrl: null,
+          firstComment: 'Bình luận v1',
+        },
+        mediaIds: [],
+        targets: [
+          {
+            pageId,
+            scheduledAt: T(15),
+            renderedContent: 'V1 comment',
+            renderedComment: 'Bình luận v1',
+          },
+          {
+            pageId: pageId2,
+            scheduledAt: T(20),
+            renderedContent: 'Không comment',
+            renderedComment: null,
+          },
+        ],
+      })
+
+      const t1Rows = await db
+        .select()
+        .from(postTargetComments)
+        .where(eq(postTargetComments.targetId, res.targets[0]?.id ?? ''))
+      const t2Rows = await db
+        .select()
+        .from(postTargetComments)
+        .where(eq(postTargetComments.targetId, res.targets[1]?.id ?? ''))
+
+      expect(t1Rows).toHaveLength(1)
+      expect(t1Rows[0]).toMatchObject({
+        orderIndex: 0,
+        text: 'Bình luận v1',
+        mediaId: null,
+        status: 'pending',
+      })
+      expect(t2Rows).toHaveLength(0)
     }))
 
   it('không để lại dữ liệu sau khi chạy', async () => {

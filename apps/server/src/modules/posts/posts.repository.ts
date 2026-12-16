@@ -1,12 +1,14 @@
+import type { CommentDraftItem, RenderedCommentItem } from '@tap/shared'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
-import { media, posts, postTargets } from '../../db/schema'
+import { media, posts, postTargetComments, postTargets } from '../../db/schema'
 import { HttpError } from '../../lib/http-error'
 
 export type MediaInfo = {
   id: string
   kind: 'image' | 'video'
   postId: string | null
+  deletedAt?: Date | null
 }
 
 export type NewPost = {
@@ -14,6 +16,8 @@ export type NewPost = {
   content: string
   linkUrl: string | null
   firstComment: string | null
+  comments?: CommentDraftItem[] | null
+  sourceFilename?: string | null
 }
 
 export type NewTarget = {
@@ -21,6 +25,7 @@ export type NewTarget = {
   scheduledAt: Date
   renderedContent: string
   renderedComment: string | null
+  renderedComments?: RenderedCommentItem[]
   /** Mặc định `queued`; thư mục nhập dùng `draft` khi trang chưa có quy tắc. */
   status?: 'queued' | 'draft'
 }
@@ -55,11 +60,17 @@ export function createPostsRepository(
 ): PostsRepository & PostLookup {
   return {
     async getMedia(ids) {
-      if (ids.length === 0) return []
+      const validIds = [...new Set(ids)].filter((id) => UUID.test(id))
+      if (validIds.length === 0) return []
       return db
-        .select({ id: media.id, kind: media.kind, postId: media.postId })
+        .select({
+          id: media.id,
+          kind: media.kind,
+          postId: media.postId,
+          deletedAt: media.deletedAt,
+        })
         .from(media)
-        .where(inArray(media.id, ids))
+        .where(inArray(media.id, validIds))
     },
 
     async busyByPage(pageIds) {
@@ -90,7 +101,14 @@ export function createPostsRepository(
       return db.transaction(async (tx) => {
         const [p] = await tx
           .insert(posts)
-          .values(post)
+          .values({
+            kind: post.kind,
+            content: post.content,
+            linkUrl: post.linkUrl,
+            firstComment: post.firstComment,
+            comments: post.comments ?? null,
+            sourceFilename: post.sourceFilename ?? null,
+          })
           .returning({ id: posts.id })
         if (!p) throw new Error('Không lưu được bài')
         for (const [i, id] of mediaIds.entries()) {
@@ -116,7 +134,8 @@ export function createPostsRepository(
               scheduledAt: t.scheduledAt,
               originalScheduledAt: t.scheduledAt,
               renderedContent: t.renderedContent,
-              renderedComment: t.renderedComment,
+              renderedComment:
+                t.renderedComments?.[0]?.text ?? t.renderedComment ?? null,
               status: t.status ?? ('queued' as const),
             })),
           )
@@ -125,6 +144,37 @@ export function createPostsRepository(
             pageId: postTargets.pageId,
             scheduledAt: postTargets.scheduledAt,
           })
+
+        const commentRows: Array<{
+          targetId: string
+          orderIndex: number
+          text: string
+          mediaId: string | null
+          status: 'pending'
+        }> = []
+        for (const [idx, t] of targets.entries()) {
+          const targetRow = rows[idx]
+          if (!targetRow) continue
+          const items =
+            t.renderedComments !== undefined
+              ? t.renderedComments
+              : t.renderedComment && t.renderedComment.trim() !== ''
+                ? [{ text: t.renderedComment, mediaId: null }]
+                : []
+          for (const [orderIndex, item] of items.entries()) {
+            commentRows.push({
+              targetId: targetRow.id,
+              orderIndex,
+              text: item.text,
+              mediaId: item.mediaId ?? null,
+              status: 'pending',
+            })
+          }
+        }
+        if (commentRows.length > 0) {
+          await tx.insert(postTargetComments).values(commentRows)
+        }
+
         return { postId: p.id, targets: rows }
       })
     },

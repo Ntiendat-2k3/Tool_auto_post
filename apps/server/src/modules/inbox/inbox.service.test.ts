@@ -11,6 +11,7 @@ import type {
 } from '@tap/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
+  EffectiveCommentConfig,
   EffectiveContentConfig,
   PoolItemRow,
   PoolsRepository,
@@ -412,6 +413,9 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
           kind === 'comment' ? makePool('cmt-pool', 'comment') : null,
         getEffectiveItems: async (_p: string, kind: PoolKind) =>
           kind === 'comment' ? commentItems : kind === 'link' ? linkItems : [],
+        getPoolItems: async (poolId: string) =>
+          poolId === 'cmt-pool' ? commentItems : linkItems,
+        getItemBySeq: async () => null,
         markUsed: async (id: string, oldRound: number, newRound: number) => {
           const all = [...commentItems, ...linkItems]
           const it = all.find((x) => x.id === id)
@@ -480,5 +484,286 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
     )
     expect(commentItems[0]?.usedRound).toBe(1)
     expect(linkItems[0]?.usedRound).toBe(0)
+  })
+})
+
+const INBOX_CMT_MEDIA_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const INBOX_CMT_MEDIA_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+function setupWithPoolsService(opts: {
+  contentConfig?: EffectiveContentConfig
+  commentConfig: EffectiveCommentConfig
+  captionItems?: PoolItemRow[]
+  linkItems?: PoolItemRow[]
+  commentItems?: PoolItemRow[]
+  imageItems?: PoolItemRow[]
+}) {
+  const captionItems = (opts.captionItems ?? []).map((x) => ({ ...x }))
+  const linkItems = (opts.linkItems ?? []).map((x) => ({ ...x }))
+  const commentItems = (opts.commentItems ?? []).map((x) => ({ ...x }))
+  const imageItems = (opts.imageItems ?? []).map((x) => ({ ...x }))
+  const allItems = [
+    ...captionItems,
+    ...linkItems,
+    ...commentItems,
+    ...imageItems,
+  ]
+
+  const poolsById = (id: string): PoolItemRow[] => {
+    if (id === opts.contentConfig?.pool?.id) return captionItems
+    if (id === opts.contentConfig?.linkPool?.id) return linkItems
+    if (id === opts.commentConfig.pool?.id) return commentItems
+    if (id === opts.commentConfig.imagePool?.id) return imageItems
+    if (id === opts.commentConfig.linkedLinkPool?.id) return linkItems
+    return []
+  }
+
+  const poolsSvc = createPoolsService({
+    repo: {
+      getEffectiveContentConfig: async () =>
+        opts.contentConfig ?? { mode: null, pool: null, linkPool: null },
+      getEffectiveCommentConfig: async () => opts.commentConfig,
+      getEffectivePool: async (_p: string, kind: PoolKind) => {
+        if (kind === 'link' && linkItems.length > 0) {
+          return makePool('page-link', 'link')
+        }
+        return null
+      },
+      getEffectiveItems: async (_p: string, kind: PoolKind) =>
+        kind === 'link' ? linkItems : kind === 'comment' ? commentItems : [],
+      getPoolItems: async (poolId: string) =>
+        poolId === 'page-link' ? linkItems : poolsById(poolId),
+      getItemBySeq: async (poolId: string, seq: number) =>
+        poolsById(poolId).find((x) => x.seq === seq) ?? null,
+      markUsed: async (id: string, oldRound: number, newRound: number) => {
+        const it = allItems.find((x) => x.id === id)
+        if (it && it.usedRound === oldRound) {
+          it.usedRound = newRound
+          return true
+        }
+        return false
+      },
+    } as unknown as PoolsRepository,
+    existingOwnerIds: async () => ['123'],
+    rng: () => 0,
+  })
+
+  const entries: InboxRecent[] = []
+  const mediaRows: { id: string; sha256?: string }[] = []
+  const created: Array<{
+    input: CreatePost & { sourceFilename?: string | null }
+    opts?: { draft?: boolean }
+  }> = []
+  const inbox = join(tmp, 'inbox')
+
+  const svc = createInboxService({
+    settings: {
+      get: async () => ({
+        inboxDir: inbox,
+        inboxCaptionSource: 'pool_then_filename',
+      }),
+    },
+    pages: {
+      list: async () => [
+        {
+          id: '123',
+          name: 'Trang A',
+          pictureUrl: null,
+          status: 'active',
+          publishMode: 'tool',
+          groupId: null,
+          rule: null,
+        },
+      ],
+    },
+    groups: { list: async () => [] },
+    rules: { getEffectiveRule: async () => RULE },
+    pools: poolsSvc,
+    media: {
+      insert: async (r) => {
+        const row = { ...r, id: `m${mediaRows.length + 1}` }
+        mediaRows.push(row)
+        return row
+      },
+      findBySha256: async (h) =>
+        mediaRows.find((r) => r.sha256 === h)?.id ?? null,
+      remove: async () => {},
+    },
+    posts: {
+      create: async (input, createOpts) => {
+        created.push({ input, opts: createOpts })
+        return { postId: 'post1', targetIds: ['t1'] }
+      },
+      busyByPage: async () => ({}),
+    },
+    mediaDir: join(tmp, 'media'),
+    recent: {
+      add: async (e) => {
+        entries.unshift(e)
+      },
+      list: async () => entries,
+    },
+    now: () => NOW,
+    rng: () => 0,
+  })
+
+  const drop = async (name: string, content: string) => {
+    const dir = join(inbox, 'Trang A_123')
+    await mkdir(dir, { recursive: true })
+    const p = join(dir, name)
+    await writeFile(p, content)
+    return p
+  }
+
+  return {
+    svc,
+    inbox,
+    drop,
+    created,
+    mediaRows,
+    entries,
+    captionItems,
+    linkItems,
+    commentItems,
+    imageItems,
+  }
+}
+
+describe('inboxService comment nâng cao (sequential/stt pre-check, folder_named, folder_silent)', () => {
+  it('imageMode = stt: thiếu STT hoặc thiếu câu comment seq -> _bo_qua trước khi moveFile/media.insert/tiêu thụ caption & link; thiếu ảnh vẫn đăng kèm cảnh báo', async () => {
+    const capPool = makePool('cap-rnd', 'caption')
+    const linkPool = makePool('lnk-1', 'link')
+    const cmtPool = makePool('cmt-seq', 'comment', { strategy: 'sequential' })
+    const imgPool = makePool('img-seq', 'comment_image', {
+      strategy: 'sequential',
+    })
+
+    const h = setupWithPoolsService({
+      contentConfig: { mode: 'random', pool: capPool, linkPool },
+      commentConfig: {
+        mode: 'sequential',
+        pool: cmtPool,
+        commentCount: null,
+        imageMode: 'stt',
+        imagePool: imgPool,
+        imageCount: null,
+        linkedLinkPool: null,
+      },
+      captionItems: [
+        { id: 'cap-1', text: 'Caption random #tag', usedRound: 0 },
+      ],
+      linkItems: [{ id: 'lnk-1', text: 'https://s.vn/1', usedRound: 0 }],
+      commentItems: [
+        { id: 'cmt-5', text: 'Câu số 5: {caption}', seq: 5, usedRound: 0 },
+      ],
+      imageItems: [], // cố tình thiếu ảnh STT 5
+    })
+
+    // 1. Thiếu STT đầu tên tệp -> _bo_qua, không tạo media, không tiêu thụ caption/link
+    await h.svc.ingest(await h.drop('khong_co_stt.mp4', 'v1'))
+    // 2. Có STT 9 nhưng kho comment không có STT 9 -> _bo_qua, không tạo media, không tiêu thụ caption/link
+    await h.svc.ingest(await h.drop('09_khong_co_cau.mp4', 'v2'))
+
+    expect(h.mediaRows).toHaveLength(0)
+    expect(h.created).toHaveLength(0)
+    expect(h.captionItems[0]?.usedRound).toBe(0)
+    expect(h.linkItems[0]?.usedRound).toBe(0)
+    expect(await readdir(join(h.inbox, '_bo_qua'))).toHaveLength(2)
+    expect(h.entries[0]?.result).toContain('bỏ qua')
+    expect(h.entries[1]?.result).toContain('bỏ qua')
+
+    // 3. Đúng STT 5 (thiếu ảnh STT 5) -> vẫn nhập bài, giữ comment chữ, ghi cảnh báo & truyền sourceFilename
+    await h.svc.ingest(await h.drop('05_phim_hay.mp4', 'v3'))
+    expect(h.mediaRows).toHaveLength(1)
+    expect(h.created).toHaveLength(1)
+    expect(h.created[0]?.input.sourceFilename).toBe('05_phim_hay.mp4')
+    expect(h.created[0]?.input.targets[0]?.renderedComments).toEqual([
+      { text: 'Câu số 5: Caption random', mediaId: null, mediaUrl: null },
+    ])
+    expect(h.entries[0]?.result).toContain('Thiếu ảnh comment STT 5')
+    expect(h.commentItems[0]?.usedRound).toBe(1)
+  })
+
+  it('folder_named & folder_silent: bốc ảnh từ kho comment_image, truyền renderedComments & sourceFilename vào posts.create', async () => {
+    const imgPool = makePool('img-pool', 'comment_image')
+
+    const named = setupWithPoolsService({
+      contentConfig: { mode: 'filename', pool: null, linkPool: null },
+      commentConfig: {
+        mode: null,
+        pool: null,
+        commentCount: null,
+        imageMode: 'folder_named',
+        imagePool: imgPool,
+        imageCount: 2,
+        linkedLinkPool: null,
+      },
+      imageItems: [
+        {
+          id: 'img-1',
+          text: '01_Ao_Thun.jpg',
+          usedRound: 0,
+          mediaId: INBOX_CMT_MEDIA_1,
+        },
+        {
+          id: 'img-2',
+          text: '02_Quan-Jean.png',
+          usedRound: 0,
+          mediaId: INBOX_CMT_MEDIA_2,
+        },
+      ],
+    })
+
+    await named.svc.ingest(await named.drop('San_pham_moi.mp4', 'v-named'))
+    expect(named.created[0]?.input.sourceFilename).toBe('San_pham_moi.mp4')
+    expect(named.created[0]?.input.targets[0]?.renderedComment).toBe(
+      '01 Ao Thun',
+    )
+    expect(named.created[0]?.input.targets[0]?.renderedComments).toEqual([
+      {
+        text: '01 Ao Thun',
+        mediaId: INBOX_CMT_MEDIA_1,
+        mediaUrl: `/api/media/${INBOX_CMT_MEDIA_1}/file`,
+      },
+      {
+        text: '02 Quan Jean',
+        mediaId: INBOX_CMT_MEDIA_2,
+        mediaUrl: `/api/media/${INBOX_CMT_MEDIA_2}/file`,
+      },
+    ])
+    expect(named.imageItems.every((i) => i.usedRound === 1)).toBe(true)
+
+    const silent = setupWithPoolsService({
+      contentConfig: { mode: 'filename', pool: null, linkPool: null },
+      commentConfig: {
+        mode: null,
+        pool: null,
+        commentCount: null,
+        imageMode: 'folder_silent',
+        imagePool: imgPool,
+        imageCount: 1,
+        linkedLinkPool: null,
+      },
+      imageItems: [
+        {
+          id: 'img-1',
+          text: '01_Ao_Thun.jpg',
+          usedRound: 0,
+          mediaId: INBOX_CMT_MEDIA_1,
+        },
+      ],
+    })
+
+    await silent.svc.ingest(await silent.drop('Video_silent.mp4', 'v-silent'))
+    expect(silent.created[0]?.input.sourceFilename).toBe('Video_silent.mp4')
+    expect(silent.created[0]?.input.targets[0]?.renderedComment).toBe('')
+    expect(silent.created[0]?.input.targets[0]?.renderedComments).toEqual([
+      {
+        text: '',
+        mediaId: INBOX_CMT_MEDIA_1,
+        mediaUrl: `/api/media/${INBOX_CMT_MEDIA_1}/file`,
+      },
+    ])
+    expect(silent.imageItems[0]?.usedRound).toBe(1)
   })
 })

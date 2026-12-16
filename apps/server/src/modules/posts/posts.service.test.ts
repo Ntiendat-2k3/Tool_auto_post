@@ -1,6 +1,12 @@
-import type { PageDto, ScheduleRule } from '@tap/shared'
+import type { PageDto, PoolDto, PoolKind, ScheduleRule } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '../../lib/http-error'
+import type {
+  EffectiveCommentConfig,
+  PoolItemRow,
+  PoolsRepository,
+} from '../pools/pools.repository'
+import { createPoolsService } from '../pools/pools.service'
 import type { PostsRepository } from './posts.repository'
 import { createPostsService } from './posts.service'
 
@@ -20,7 +26,12 @@ function setup(
   opts: {
     pages?: PageDto[]
     rule?: ScheduleRule
-    media?: { id: string; kind: 'image' | 'video'; postId: string | null }[]
+    media?: {
+      id: string
+      kind: 'image' | 'video'
+      postId: string | null
+      deletedAt?: Date | null
+    }[]
     /** Kho giả: key `${pageId}:${kind}` ⇒ chuỗi bốc được hoặc object có linkItemId/baseText/linkedLinkPoolId. */
     pool?: Record<
       string,
@@ -512,5 +523,313 @@ describe('kho nội dung trong preview/create', () => {
       'Chỉ literal {link} 08/12/2026',
     )
     expect(fromDraftEscapedOnly[0]?.poolItemIds).toBeUndefined()
+  })
+})
+
+const UUID_CMT_IMG_1 = '11111111-1111-4111-8111-111111111111'
+const UUID_CMT_IMG_2 = '22222222-2222-4222-8222-222222222222'
+const UUID_CMT_ITEM_1 = '33333333-3333-4333-8333-333333333333'
+const UUID_CMT_ITEM_2 = '44444444-4444-4444-8444-444444444444'
+const UUID_LINK_ITEM_1 = '55555555-5555-4555-8555-555555555555'
+const UUID_IMG_ITEM_1 = '66666666-6666-4666-8666-666666666666'
+
+describe('comment nhiều tầng & ảnh comment trong preview/create', () => {
+  it('manual multi-comment + image: preview render từng tầng + {link}/{caption}, create cho phép text/link không bind media.postId và reject ảnh không hợp lệ', async () => {
+    const m = setup({
+      pages: [page('p1')],
+      media: [
+        { id: UUID_CMT_IMG_1, kind: 'image', postId: null, deletedAt: null },
+        { id: UUID_CMT_IMG_2, kind: 'image', postId: null, deletedAt: null },
+        { id: 'vid-1', kind: 'video', postId: null, deletedAt: null },
+        {
+          id: 'used-img',
+          kind: 'image',
+          postId: 'other-post',
+          deletedAt: null,
+        },
+        { id: 'del-img', kind: 'image', postId: null, deletedAt: NOW },
+      ],
+      pool: {
+        'p1:link': { id: UUID_LINK_ITEM_1, text: 'https://p1.vn/deal' },
+      },
+    })
+
+    const previewed = await m.svc.preview({
+      ...draft,
+      kind: 'text',
+      pageIds: ['p1'],
+      content: 'Bài hay #hot',
+      comments: [
+        { text: '{Chào|Hi} {caption} tại {link}', mediaId: UUID_CMT_IMG_1 },
+        { text: '', mediaId: UUID_CMT_IMG_2 },
+      ],
+    })
+
+    expect(previewed[0]?.renderedComment).toBe(
+      'Chào Bài hay tại https://p1.vn/deal',
+    )
+    expect(previewed[0]?.renderedComments).toEqual([
+      {
+        text: 'Chào Bài hay tại https://p1.vn/deal',
+        mediaId: UUID_CMT_IMG_1,
+        mediaUrl: `/api/media/${UUID_CMT_IMG_1}/file`,
+      },
+      {
+        text: '',
+        mediaId: UUID_CMT_IMG_2,
+        mediaUrl: `/api/media/${UUID_CMT_IMG_2}/file`,
+      },
+    ])
+    expect(previewed[0]?.poolItemIds).toEqual([UUID_LINK_ITEM_1])
+
+    await m.svc.create({
+      ...draft,
+      kind: 'text',
+      pageIds: ['p1'],
+      content: 'Bài hay #hot',
+      comments: [
+        { text: '{Chào|Hi} {caption} tại {link}', mediaId: UUID_CMT_IMG_1 },
+        { text: '', mediaId: UUID_CMT_IMG_2 },
+      ],
+      targets: previewed,
+    })
+
+    expect(m.created[0]?.mediaIds).toEqual([])
+    expect(m.created[0]?.post.comments).toEqual([
+      { text: '{Chào|Hi} {caption} tại {link}', mediaId: UUID_CMT_IMG_1 },
+      { text: '', mediaId: UUID_CMT_IMG_2 },
+    ])
+    expect(m.created[0]?.targets[0]?.renderedComments).toEqual(
+      previewed[0]?.renderedComments,
+    )
+    expect(m.consume).toHaveBeenCalledWith([UUID_LINK_ITEM_1])
+
+    // Link post cũng cho phép ảnh comment mà không lỗi mediaIds
+    await m.svc.create({
+      ...draft,
+      kind: 'link',
+      linkUrl: 'https://a.vn',
+      pageIds: ['p1'],
+      content: 'Xem link',
+      targets: [
+        {
+          pageId: 'p1',
+          scheduledAt: NOW.toISOString(),
+          renderedContent: 'Xem link',
+          renderedComment: '',
+          renderedComments: [{ text: '', mediaId: UUID_CMT_IMG_1 }],
+        },
+      ],
+    })
+    expect(m.created[1]?.mediaIds).toEqual([])
+
+    // Reject video, post-bound image, deleted image, missing image
+    for (const badId of ['vid-1', 'used-img', 'del-img', 'missing-id']) {
+      expect(
+        await status(
+          m.svc.create({
+            ...draft,
+            kind: 'text',
+            pageIds: ['p1'],
+            content: 'ok',
+            targets: [
+              {
+                pageId: 'p1',
+                scheduledAt: NOW.toISOString(),
+                renderedContent: 'ok',
+                renderedComment: 'hi',
+                renderedComments: [{ text: 'hi', mediaId: badId }],
+              },
+            ],
+          }),
+        ),
+      ).toMatchObject({ status: 400 })
+    }
+  })
+
+  it('auto resolve multi-comment random + {link} & folder_named qua resolvePageComments: gom đủ poolItemIds và tiêu thụ khi create', async () => {
+    const commentItems: PoolItemRow[] = [
+      { id: UUID_CMT_ITEM_1, text: 'Tầng 1 {link}', usedRound: 0 },
+      { id: UUID_CMT_ITEM_2, text: 'Tầng 2 {caption}', usedRound: 0 },
+    ]
+    const linkItems: PoolItemRow[] = [
+      { id: UUID_LINK_ITEM_1, text: 'https://cmt-link.vn/1', usedRound: 0 },
+    ]
+    const imgItems: PoolItemRow[] = [
+      {
+        id: UUID_IMG_ITEM_1,
+        text: '01_Anh_Dep.png',
+        usedRound: 0,
+        mediaId: UUID_CMT_IMG_1,
+      },
+    ]
+
+    const cmtPool: PoolDto = {
+      id: 'cp-1',
+      kind: 'comment',
+      name: 'Cmt',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 2,
+    }
+    const lnkPool: PoolDto = {
+      id: 'lp-1',
+      kind: 'link',
+      name: 'Link',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 1,
+    }
+    const imgPool: PoolDto = {
+      id: 'ip-1',
+      kind: 'comment_image',
+      name: 'Img',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 1,
+    }
+
+    const commentCfgByPage: Record<string, EffectiveCommentConfig> = {
+      p1: {
+        mode: 'random',
+        pool: cmtPool,
+        commentCount: 2,
+        imageMode: null,
+        imagePool: null,
+        imageCount: null,
+        linkedLinkPool: null,
+      },
+      p2: {
+        mode: null,
+        pool: null,
+        commentCount: null,
+        imageMode: 'folder_named',
+        imagePool: imgPool,
+        imageCount: 1,
+        linkedLinkPool: null,
+      },
+    }
+
+    const allItems = [...commentItems, ...linkItems, ...imgItems]
+    const poolsSvc = createPoolsService({
+      repo: {
+        getEffectiveContentConfig: async () => ({
+          mode: null,
+          pool: null,
+          linkPool: null,
+        }),
+        getEffectiveCommentConfig: async (pageId: string) =>
+          commentCfgByPage[pageId] as EffectiveCommentConfig,
+        getEffectivePool: async (_p: string, kind: PoolKind) =>
+          kind === 'link' ? lnkPool : null,
+        getEffectiveItems: async (_p: string, kind: PoolKind) =>
+          kind === 'link' ? linkItems : [],
+        getPoolItems: async (poolId: string) =>
+          poolId === 'cp-1'
+            ? commentItems
+            : poolId === 'lp-1'
+              ? linkItems
+              : poolId === 'ip-1'
+                ? imgItems
+                : [],
+        getItemBySeq: async () => null,
+        incrementUsed: vi.fn(async (ids: string[]) => {
+          for (const id of ids) {
+            const it = allItems.find((x) => x.id === id)
+            if (it) it.usedRound += 1
+          }
+        }),
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => ['p1', 'p2'],
+      rng: () => 0,
+    })
+
+    const created: Parameters<PostsRepository['createWithTargets']>[0][] = []
+    const svc = createPostsService({
+      posts: {
+        getMedia: async (ids) =>
+          [
+            {
+              id: UUID_CMT_IMG_1,
+              kind: 'image' as const,
+              postId: null,
+              deletedAt: null,
+            },
+          ].filter((m) => ids.includes(m.id)),
+        busyByPage: async () => ({}),
+        createWithTargets: async (input) => {
+          created.push(input)
+          return {
+            postId: 'post1',
+            targets: input.targets.map((t, i) => ({
+              id: `t${i + 1}`,
+              pageId: t.pageId,
+              scheduledAt: t.scheduledAt,
+            })),
+          }
+        },
+      },
+      pages: { list: async () => [page('p1'), page('p2')] },
+      rules: { getEffectiveRule: async () => null },
+      pools: poolsSvc,
+      settings: {
+        getSchedulingParams: async () => ({
+          spacingMinMinutes: 10,
+          spacingMaxMinutes: 10,
+          missedGraceHours: 6,
+          missedPolicy: 'shift_next_slot' as const,
+        }),
+      },
+      enqueue: async () => {},
+      now: () => NOW,
+      rng: () => 0,
+    })
+
+    const previewed = await svc.preview({
+      ...draft,
+      content: 'Cap gốc #tag',
+      pageIds: ['p1', 'p2'],
+    })
+
+    expect(previewed[0]).toMatchObject({
+      pageId: 'p1',
+      renderedComment: 'Tầng 1 https://cmt-link.vn/1',
+      renderedComments: [
+        { text: 'Tầng 1 https://cmt-link.vn/1', mediaId: null, mediaUrl: null },
+        { text: 'Tầng 2 Cap gốc', mediaId: null, mediaUrl: null },
+      ],
+      poolItemIds: [UUID_CMT_ITEM_1, UUID_CMT_ITEM_2, UUID_LINK_ITEM_1],
+    })
+    expect(previewed[1]).toMatchObject({
+      pageId: 'p2',
+      renderedComment: '01 Anh Dep',
+      renderedComments: [
+        {
+          text: '01 Anh Dep',
+          mediaId: UUID_CMT_IMG_1,
+          mediaUrl: `/api/media/${UUID_CMT_IMG_1}/file`,
+        },
+      ],
+      poolItemIds: [UUID_IMG_ITEM_1],
+    })
+    expect(allItems.every((i) => i.usedRound === 0)).toBe(true)
+
+    await svc.create({
+      ...draft,
+      content: 'Cap gốc #tag',
+      pageIds: ['p1', 'p2'],
+      targets: previewed,
+    })
+
+    expect(commentItems.every((i) => i.usedRound === 1)).toBe(true)
+    expect(linkItems[0]?.usedRound).toBe(1)
+    expect(imgItems[0]?.usedRound).toBe(1)
+    expect(created[0]?.targets[1]?.renderedComments).toEqual([
+      {
+        text: '01 Anh Dep',
+        mediaId: UUID_CMT_IMG_1,
+        mediaUrl: `/api/media/${UUID_CMT_IMG_1}/file`,
+      },
+    ])
   })
 })
