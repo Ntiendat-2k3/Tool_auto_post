@@ -24,7 +24,12 @@ function setup() {
     graph,
     pages,
     repo,
-    run: createBioBatchHandler({ graph, pages, repo: repo as never }),
+    run: createBioBatchHandler({
+      stepDelayMs: 0,
+      graph,
+      pages,
+      repo: repo as never,
+    }),
   }
 }
 it('skips unknown undo entirely but restores empty', async () => {
@@ -73,3 +78,37 @@ it('continues after missing tokens, applies without read permission, then ignore
   })
   expect(repo.finalizeBatchWithCounts).toHaveBeenCalledOnce()
 })
+
+it.each(['success', 'network', 'rate_limit'])(
+  'spaces attempts after %s without trailing waits',
+  async (outcome) => {
+    vi.useFakeTimers()
+    try {
+      const { graph, pages, repo } = setup()
+      graph.get.mockResolvedValue({})
+      if (outcome !== 'success')
+        graph.get.mockRejectedValueOnce(
+          new GraphError(
+            outcome === 'network' ? 'network' : 'rate_limit',
+            'error',
+          ),
+        )
+      const done = createBioBatchHandler({ graph, pages, repo: repo as never })(
+        { batchId: 'b', action: 'apply' },
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      expect(pages.getPageToken).toHaveBeenCalledTimes(1)
+      if (outcome !== 'rate_limit') {
+        await vi.advanceTimersByTimeAsync(2499)
+        expect(pages.getPageToken).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(pages.getPageToken).toHaveBeenCalledTimes(2)
+      }
+      expect(repo.finalizeBatchWithCounts).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+      await done
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)

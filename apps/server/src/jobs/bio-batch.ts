@@ -12,7 +12,9 @@ export function createBioBatchHandler({
   repo,
   pages,
   graph,
+  stepDelayMs = 2500,
 }: {
+  stepDelayMs?: number
   repo: BioRepository
   pages: Pick<PagesService, 'getPageToken' | 'markTokenInvalid'>
   graph: Pick<GraphClient, 'get' | 'post'>
@@ -21,7 +23,9 @@ export function createBioBatchHandler({
     const items = await repo.claimQueuedBatch(job)
     if (!items) return
     const undo = job.action === 'undo'
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
+      if (index > 0 && stepDelayMs > 0)
+        await new Promise<void>((resolve) => setTimeout(resolve, stepDelayMs))
       const about = undo ? item.previousAbout : item.nextAbout
       if (about === null) {
         await repo.updateItem(item, {
