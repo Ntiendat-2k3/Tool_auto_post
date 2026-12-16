@@ -113,6 +113,10 @@ export function createContainer(env: Env, jobs?: FbJobs) {
               console.warn(`[media] không xoá được ${abs}: ${String(err)}`)
             }
           }
+        } else {
+          console.warn(
+            `[media] bỏ qua đường dẫn ngoài thư mục media: ${row.path}`,
+          )
         }
       }
       if (canDeleteRow) {

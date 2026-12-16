@@ -404,7 +404,7 @@ describe('PoolAssign', () => {
     )
   })
 
-  it('khi tải assignment comment random không có commentCount (undefined) thì đánh dấu Rải hết toàn bộ kho và lưu commentCount: null', async () => {
+  it('phân biệt commentCount: null (Rải hết toàn bộ kho) với commentCount: undefined (legacy v1 mặc định 1)', async () => {
     const onAssign = vi.fn().mockResolvedValue(undefined)
     const commentPools: PoolDto[] = [
       ...allPools,
@@ -424,6 +424,7 @@ describe('PoolAssign', () => {
         kind: 'comment',
         poolId: 'c1',
         mode: 'random',
+        commentCount: null,
       },
       {
         ownerType: 'page',
@@ -445,6 +446,7 @@ describe('PoolAssign', () => {
       />,
     )
 
+    // p1: explicit commentCount: null -> đánh dấu Rải hết toàn bộ kho
     openSelect('Chọn trang')
     fireEvent.click(within(getLatestDropdown()).getByText('Trang Một'))
 
@@ -468,6 +470,7 @@ describe('PoolAssign', () => {
       }),
     )
 
+    // p2: legacy omitted commentCount (undefined) -> bỏ tick Rải hết toàn bộ kho, mặc định 1
     openSelect('Chọn trang')
     fireEvent.click(within(getLatestDropdown()).getByText('Trang Hai'))
     expect(
@@ -476,7 +479,27 @@ describe('PoolAssign', () => {
           name: /Rải hết toàn bộ kho/i,
         }) as HTMLInputElement
       ).checked,
-    ).toBe(true)
+    ).toBe(false)
+    const countInput = screen.getByRole('spinbutton', {
+      name: /Số comment mỗi bài/i,
+    }) as HTMLInputElement
+    expect(countInput.disabled).toBe(false)
+    expect(countInput.value).toBe('1')
+
+    fireEvent.click(screen.getByRole('button', { name: /Lưu gán kho/i }))
+    await waitFor(() =>
+      expect(onAssign).toHaveBeenLastCalledWith({
+        ownerType: 'page',
+        ownerId: 'p2',
+        kind: 'comment',
+        poolId: 'c1',
+        mode: 'random',
+        commentCount: 1,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }),
+    )
   })
 
   it('chọn imageMode stt tự khóa chữ sang sequential và cảnh báo nếu kho ảnh không khớp STT hoặc rỗng', async () => {

@@ -12,6 +12,10 @@ import {
   updateScheduled,
 } from '../facebook/publishers'
 import { clearShiftNote } from '../scheduling/shift-note'
+import {
+  filterNonEmptyComments,
+  syncTargetComments,
+} from './sync-target-comments'
 import type { TargetCommentsRepository } from './target-comments.repository'
 import type {
   TargetPatch,
@@ -71,32 +75,6 @@ export function createFbScheduleSync(deps: {
   const { graph, targets, pages, jobs, targetComments } = deps
   const now = deps.now ?? (() => new Date())
 
-  async function syncTargetComments(
-    targetId: string,
-    normalizedComments: CommentDraftItem[] | undefined,
-    legacyRenderedComment: string | null | undefined,
-  ): Promise<void> {
-    if (!targetComments) return
-    if (normalizedComments !== undefined) {
-      await targetComments.replacePending(
-        targetId,
-        normalizedComments.map((c) => ({
-          text: c.text,
-          mediaId: c.mediaId ?? null,
-        })),
-      )
-      return
-    }
-    if (legacyRenderedComment !== undefined) {
-      await targetComments.replacePending(
-        targetId,
-        legacyRenderedComment && legacyRenderedComment.trim() !== ''
-          ? [{ text: legacyRenderedComment, mediaId: null }]
-          : [],
-      )
-    }
-  }
-
   function inWindow(kind: TargetRow['kind'], at: Date): boolean {
     const lead = at.getTime() - now().getTime()
     const maxDays = FB_SCHEDULE_MAX_DAYS[kind]
@@ -136,9 +114,7 @@ export function createFbScheduleSync(deps: {
       const at = edit.scheduledAt
       const normalizedComments =
         edit.comments !== undefined
-          ? edit.comments.filter(
-              (c) => c.text.trim() !== '' || Boolean(c.mediaId),
-            )
+          ? filterNonEmptyComments(edit.comments)
           : undefined
       const nextRenderedComment =
         normalizedComments !== undefined
@@ -165,6 +141,7 @@ export function createFbScheduleSync(deps: {
           commentDueAt: null,
         })
         await syncTargetComments(
+          targetComments,
           row.id,
           normalizedComments,
           edit.renderedComment,
@@ -212,7 +189,12 @@ export function createFbScheduleSync(deps: {
           : {}),
         commentDueAt,
       })
-      await syncTargetComments(row.id, normalizedComments, edit.renderedComment)
+      await syncTargetComments(
+        targetComments,
+        row.id,
+        normalizedComments,
+        edit.renderedComment,
+      )
       // Job theo sau cho giờ mới; job cũ tự bỏ qua vì giờ chưa tới.
       const commentsEdited =
         normalizedComments !== undefined || edit.renderedComment !== undefined

@@ -60,6 +60,7 @@ export type TargetsRepository = {
   }): Promise<TargetRow[]>
   get(id: string): Promise<TargetRow | null>
   getMany?(ids: string[]): Promise<TargetRow[]>
+  lockTargetsForUpdate?(ids: string[]): Promise<TargetRow[]>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
   updateIf(
     id: string,
@@ -163,6 +164,15 @@ export function createTargetsRepository(
       const validIds = [...new Set(ids)].filter((id) => UUID.test(id))
       if (validIds.length === 0) return []
       const rows = await base().where(inArray(postTargets.id, validIds))
+      return attachComments(rows)
+    },
+    async lockTargetsForUpdate(ids) {
+      const validIds = [...new Set(ids)].filter((id) => UUID.test(id))
+      if (validIds.length === 0) return []
+      const rows = await base()
+        .where(inArray(postTargets.id, validIds))
+        .orderBy(asc(postTargets.id))
+        .for('update', { of: postTargets })
       return attachComments(rows)
     },
     async updateIf(id, statuses, patch) {

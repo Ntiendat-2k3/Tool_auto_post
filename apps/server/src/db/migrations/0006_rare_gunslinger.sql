@@ -27,7 +27,18 @@ CREATE INDEX "post_target_comments_media_idx" ON "post_target_comments" USING bt
 ALTER TABLE "pool_assignments" ADD CONSTRAINT "pool_assignments_image_pool_id_content_pools_id_fk" FOREIGN KEY ("image_pool_id") REFERENCES "public"."content_pools"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "pool_items" ADD CONSTRAINT "pool_items_media_id_media_id_fk" FOREIGN KEY ("media_id") REFERENCES "public"."media"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "pool_items_media_idx" ON "pool_items" USING btree ("media_id");--> statement-breakpoint
-UPDATE "pool_assignments" SET "mode" = 'random' WHERE "kind" = 'comment' AND "pool_id" IS NOT NULL AND "mode" IS NULL;--> statement-breakpoint
+UPDATE "pool_assignments" pa
+SET
+  "mode" = COALESCE(cp."strategy", 'random'),
+  "comment_count" = CASE
+    WHEN COALESCE(cp."strategy", 'random') = 'random' THEN COALESCE(pa."comment_count", 1)
+    ELSE pa."comment_count"
+  END
+FROM "content_pools" cp
+WHERE pa."pool_id" = cp."id"
+  AND pa."kind" = 'comment'
+  AND pa."pool_id" IS NOT NULL
+  AND pa."mode" IS NULL;--> statement-breakpoint
 INSERT INTO "post_target_comments" ("target_id", "order_index", "text", "status", "posted_at")
 SELECT
 	pt."id",

@@ -154,4 +154,49 @@ describe('QueueTable', () => {
       }),
     )
   })
+
+  it('loại bỏ selectedIds không còn trong danh sách và reset khi đổi lọc trang', async () => {
+    vi.spyOn(queueApi, 'fetchTargets').mockResolvedValue(sampleTargets)
+    vi.spyOn(pagesHook, 'usePages').mockReturnValue({
+      data: samplePages,
+    } as ReturnType<typeof pagesHook.usePages>)
+    vi.spyOn(groupsApi, 'useGroups').mockReturnValue({
+      data: [],
+    } as unknown as ReturnType<typeof groupsApi.useGroups>)
+
+    const onSelectedIdsChange = vi.fn()
+    const onFilterChange = vi.fn()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(
+      <QueryClientProvider client={qc}>
+        <QueueTable
+          filter={{}}
+          onFilterChange={onFilterChange}
+          selectedIds={['t-1', 't-stale']}
+          onSelectedIdsChange={onSelectedIdsChange}
+          showBackfillAction={false}
+        />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() =>
+      expect(onSelectedIdsChange).toHaveBeenCalledWith(['t-1']),
+    )
+
+    // Đổi bộ lọc trang -> reset selectedIds về []
+    const pageSelect = screen.getByRole('combobox', { name: 'Lọc theo trang' })
+    fireEvent.mouseDown(pageSelect.closest('.ant-select') ?? pageSelect)
+    const dropdown = document.querySelector(
+      '.ant-select-dropdown:not(.ant-select-dropdown-hidden)',
+    )
+    const option = dropdown?.querySelector('.ant-select-item-option')
+    expect(option).toBeTruthy()
+    if (option) fireEvent.click(option)
+
+    expect(onFilterChange).toHaveBeenCalledWith({ pageId: 'pg-1' })
+    expect(onSelectedIdsChange).toHaveBeenCalledWith([])
+  })
 })

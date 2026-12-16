@@ -317,12 +317,19 @@ export function createPoolsService(deps: {
 
     // imageMode === null
     if (input.mode === undefined && input.poolId !== null) {
-      await requirePoolOfKind(input.poolId, 'comment')
+      const pool = await requirePoolOfKind(input.poolId, 'comment')
+      const inferredMode: CommentMode =
+        pool.strategy === 'sequential' ? 'sequential' : 'random'
       return {
         poolId: input.poolId,
-        mode: 'random',
+        mode: inferredMode,
         linkPoolId: null,
-        commentCount,
+        commentCount:
+          inferredMode === 'random'
+            ? input.commentCount === undefined
+              ? 1
+              : commentCount
+            : null,
         imageMode: null,
         imagePoolId: null,
         imageCount: null,
@@ -868,14 +875,15 @@ export function createPoolsService(deps: {
         return repo.getEffectiveCommentConfig(pageId)
       }
       const pool = await repo.getEffectivePool(pageId, 'comment')
+      const mode: CommentMode | null = pool
+        ? pool.strategy === 'sequential'
+          ? 'sequential'
+          : 'random'
+        : null
       return {
-        mode: pool
-          ? pool.strategy === 'sequential'
-            ? 'sequential'
-            : 'random'
-          : null,
+        mode,
         pool,
-        commentCount: null,
+        commentCount: mode === 'random' ? 1 : null,
         imageMode: null,
         imagePool: null,
         imageCount: null,

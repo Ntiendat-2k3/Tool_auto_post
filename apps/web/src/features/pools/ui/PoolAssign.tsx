@@ -137,7 +137,7 @@ export function draftFromAssignment(
         commentMode: 'random',
         poolId: assignment.poolId ?? null,
         commentCount:
-          assignment.commentCount == null
+          assignment.commentCount === null
             ? null
             : clampCount(assignment.commentCount, 1),
       }
@@ -155,7 +155,7 @@ export function draftFromAssignment(
       commentCount:
         inferred === 'sequential'
           ? null
-          : assignment.commentCount == null
+          : assignment.commentCount === null
             ? null
             : clampCount(assignment.commentCount, 1),
     }

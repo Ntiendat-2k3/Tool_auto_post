@@ -1,6 +1,7 @@
 import type { PageDto, TargetStatus } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '../../lib/http-error'
+import type { TargetCommentRow } from './target-comments.repository'
 import type { TargetRow, TargetsRepository } from './targets.repository'
 import { createTargetsService } from './targets.service'
 
@@ -718,6 +719,13 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
       events.push(`enqueue:${id}:${at.getTime() - NOW.getTime()}`)
     })
 
+    const lockTargetsForUpdate = vi.fn(async (ids: string[]) => {
+      events.push(`lock:${ids.join(',')}`)
+      return ids
+        .map((id) => store.get(id))
+        .filter((x): x is TargetRow => x !== undefined)
+    })
+
     const targetsRepo: TargetsRepository = {
       list: async () => [...store.values()],
       get: async (id) => store.get(id) ?? null,
@@ -725,6 +733,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
         ids
           .map((id) => store.get(id))
           .filter((x): x is TargetRow => x !== undefined),
+      lockTargetsForUpdate,
       updateIf: async () => false,
       upcoming: async () => [],
       recentPublished: async () => [],
@@ -765,6 +774,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
     }
 
     const resolveComments = vi.fn(async (_deps, pageId, ctx) => {
+      events.push(`resolve:${pageId}:consume=${String(ctx.consume)}`)
       if (pageId === 'page-seq') {
         return {
           comments: [],
@@ -781,9 +791,13 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
             mediaUrl: `/api/media/${MEDIA_IMG_1}/file`,
           },
         ],
-        poolItemIds: [],
+        poolItemIds: [`pool-item-${ctx.sourceFilename ?? 'none'}`],
         warnings: [],
       }
+    })
+
+    const consume = vi.fn(async (ids: string[]) => {
+      events.push(`consume:${ids.join(',')}`)
     })
 
     const svc = createTargetsService({
@@ -857,8 +871,16 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
         }),
         getItemBySeq: async () => null,
         pickManyFromPool: async () => [],
-        peekManyFromPool: async () => [],
-        pickFromPool: async () => 'https://pool.vn/go',
+        peekManyFromPool: async () => [
+          {
+            id: 'link-item-1',
+            text: 'https://pool.vn/go',
+            mediaId: null,
+            mediaPath: null,
+            seq: null,
+          },
+        ],
+        consume,
       },
       resolvePageComments: resolveComments,
       now: () => NOW,
@@ -915,17 +937,29 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
       },
     ])
 
-    // Kiểm tra commit transaction trước khi enqueue và giãn cách 3s
+    // Kiểm tra resolve chạy với consume: false NGOÀI transaction, lockTargetsForUpdate chạy TRONG tx,
+    // và consume + enqueueBackfill chỉ chạy SAU tx:commit
+    const txStartIdx = events.indexOf('tx:start')
     const commitIdx = events.indexOf('tx:commit')
+    const resolveIdx = events.indexOf('resolve:page-1:consume=false')
+    const lockIdx = events.indexOf('lock:t-ok-1,t-ok-2')
+    const consumeIdx = events.indexOf(
+      'consume:pool-item-01_demo.mp4,pool-item-02_demo.mp4',
+    )
     const enq1Idx = events.indexOf('enqueue:t-ok-1:0')
     const enq2Idx = events.indexOf('enqueue:t-ok-2:3000')
-    expect(commitIdx).toBeGreaterThan(-1)
+    expect(resolveIdx).toBeGreaterThan(-1)
+    expect(resolveIdx).toBeLessThan(txStartIdx)
+    expect(lockIdx).toBeGreaterThan(txStartIdx)
+    expect(lockIdx).toBeLessThan(commitIdx)
+    expect(consumeIdx).toBeGreaterThan(commitIdx)
     expect(enq1Idx).toBeGreaterThan(commitIdx)
     expect(enq2Idx).toBeGreaterThan(enq1Idx)
 
-    // 2. manual mode: renderSpintax với {caption} và {link} (escaped \{link\} giữ nguyên)
+    // 2. manual mode: renderSpintax với {caption} và {link} (escaped \{link\} giữ nguyên) + peek link rồi consume sau commit
     insertMany.mockClear()
     enqueueBackfill.mockClear()
+    consume.mockClear()
     const res2 = await svc.backfillComments({
       targetIds: ['t-has-posted'],
       mode: 'manual',
@@ -941,6 +975,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
       skippedReasons: {},
       targetIds: ['t-has-posted'],
     })
+    expect(consume).toHaveBeenCalledWith(['link-item-1'])
     expect(insertMany).toHaveBeenCalledWith([
       {
         targetId: 't-has-posted',
@@ -968,5 +1003,149 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
         }),
       ),
     ).toBe('400:invalid_input')
+  })
+
+  it('backfillComments không consume/enqueue khi target bị skip trong race onlyIfEmpty hoặc transaction lỗi', async () => {
+    const store = new Map<string, TargetRow>([
+      [
+        't-race',
+        row('t-race', 'published', {
+          postId: 'p1',
+          pageId: 'page-1',
+          fbPostId: 'fb_race',
+        }),
+      ],
+    ])
+
+    let listCallCount = 0
+    let failTx = false
+    const consume = vi.fn(async () => {})
+    const enqueueBackfill = vi.fn(async () => {})
+    const insertMany = vi.fn(async () => {
+      if (failTx) throw new Error('tx_db_error')
+      return []
+    })
+
+    const targetsRepo: TargetsRepository = {
+      list: async () => [...store.values()],
+      get: async (id) => store.get(id) ?? null,
+      getMany: async (ids) =>
+        ids
+          .map((id) => store.get(id))
+          .filter((x): x is TargetRow => x !== undefined),
+      lockTargetsForUpdate: async (ids) =>
+        ids
+          .map((id) => store.get(id))
+          .filter((x): x is TargetRow => x !== undefined),
+      updateIf: async () => false,
+      upcoming: async () => [],
+      recentPublished: async () => [],
+      failedCount: async () => 0,
+      withTransaction: async (fn) =>
+        fn({ targets: targetsRepo, targetComments: targetCommentsRepo }),
+    }
+
+    const targetCommentsRepo = {
+      listForTarget: async () => [] as TargetCommentRow[],
+      listForTargets: async (): Promise<Record<string, TargetCommentRow[]>> => {
+        listCallCount++
+        // Lần 1 (ngoài tx): trống; Lần 2 (sau FOR UPDATE): request khác vừa chèn pending!
+        if (listCallCount === 1) return {}
+        return {
+          't-race': [
+            {
+              id: 'c-race',
+              targetId: 't-race',
+              orderIndex: 0,
+              text: 'đã có bởi request song song',
+              mediaId: null,
+              mediaPath: null,
+              status: 'pending' as const,
+              fbCommentId: null,
+              postedAt: null,
+              errorCode: null,
+              errorMessage: null,
+              createdAt: NOW,
+              updatedAt: NOW,
+            },
+          ],
+        }
+      },
+      insertMany,
+      replacePending: async () => [],
+      cancelPending: async () => 0,
+      hasPendingOrFailed: async () => false,
+      claimAndMark: async () => false,
+      maxOrderIndex: async () => -1,
+    }
+
+    const svc = createTargetsService({
+      targets: targetsRepo,
+      posts: {
+        get: async () => ({
+          content: '',
+          firstComment: null,
+          linkUrl: null,
+          sourceFilename: '01_demo.mp4',
+        }),
+      },
+      pages: { list: async () => [] },
+      enqueue: async () => {},
+      enqueueBackfill,
+      rules: { getEffectiveRule: async () => null },
+      busyByPage: async () => ({}),
+      targetComments: targetCommentsRepo,
+      pools: {
+        getEffectiveCommentConfig: async () => ({
+          mode: 'random',
+          pool: null,
+          commentCount: 1,
+          imageMode: null,
+          imagePool: null,
+          imageCount: null,
+          linkedLinkPool: null,
+        }),
+        getEffectivePool: async () => null,
+        getItemBySeq: async () => null,
+        pickManyFromPool: async () => [],
+        peekManyFromPool: async () => [],
+        consume,
+      },
+      resolvePageComments: async () => ({
+        comments: [{ text: 'Auto', mediaId: null, mediaUrl: null }],
+        poolItemIds: ['item-race-1'],
+        warnings: [],
+      }),
+      now: () => NOW,
+    })
+
+    // 1. Bị skip khi re-check onlyIfEmpty trong tx -> không insert, không consume, không enqueue
+    const raceRes = await svc.backfillComments({
+      targetIds: ['t-race'],
+      mode: 'use_page_config',
+      onlyIfEmpty: true,
+    })
+    expect(raceRes).toEqual({
+      queued: 0,
+      skipped: 1,
+      skippedReasons: { 't-race': 'already_has_comments' },
+      targetIds: [],
+    })
+    expect(insertMany).not.toHaveBeenCalled()
+    expect(consume).not.toHaveBeenCalled()
+    expect(enqueueBackfill).not.toHaveBeenCalled()
+
+    // 2. Transaction lỗi giữa chừng -> không consume, không enqueue
+    listCallCount = 0
+    failTx = true
+    await expect(
+      svc.backfillComments({
+        targetIds: ['t-race'],
+        mode: 'use_page_config',
+        onlyIfEmpty: false,
+      }),
+    ).rejects.toThrow('tx_db_error')
+    expect(consume).not.toHaveBeenCalled()
+    expect(enqueueBackfill).not.toHaveBeenCalled()
   })
 })

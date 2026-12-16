@@ -174,7 +174,6 @@ export function poolCoverage(
       }
       if (s.imageMode === 'folder_named' || s.imageMode === 'folder_silent') {
         if (s.imagePoolName) {
-          usable.add(s.imagePoolName)
           usableCount += 1
         }
         continue

@@ -1,5 +1,4 @@
 import {
-  type CommentDraftItem,
   type CreatePost,
   MAX_CONTENT_LENGTH,
   type PageDto,
@@ -14,7 +13,9 @@ import { describeError } from '../../lib/describe-error'
 import { HttpError } from '../../lib/http-error'
 import {
   type CommentResolverPools,
+  isCommentResolverPools,
   resolvePageComments,
+  toMediaUrl,
 } from '../pools/comment-resolver'
 import {
   hasUnescapedLinkPlaceholder,
@@ -23,33 +24,11 @@ import {
 import { planSchedule, ScheduleError } from '../scheduling/plan-schedule'
 import type { SettingsService } from '../settings/settings.service'
 import type { PostsRepository } from './posts.repository'
+import { filterNonEmptyComments } from './sync-target-comments'
 
 const PAST_GRACE_MS = 5 * 60_000
 
 const bad = (message: string) => new HttpError(400, 'invalid_input', message)
-
-function toMediaUrl(mediaId: string | null | undefined): string | null {
-  return mediaId ? `/api/media/${mediaId}/file` : null
-}
-
-function isCommentResolverPools(pools: unknown): pools is CommentResolverPools {
-  const p = pools as Partial<CommentResolverPools> | null | undefined
-  return (
-    typeof p?.getEffectiveCommentConfig === 'function' &&
-    typeof p?.getEffectivePool === 'function' &&
-    typeof p?.getItemBySeq === 'function' &&
-    typeof p?.pickManyFromPool === 'function' &&
-    typeof p?.peekManyFromPool === 'function'
-  )
-}
-
-function filterDraftComments(
-  comments?: CommentDraftItem[],
-): CommentDraftItem[] {
-  return (comments ?? []).filter(
-    (c) => c.text.trim() !== '' || Boolean(c.mediaId),
-  )
-}
 
 export function createPostsService(deps: {
   posts: PostsRepository
@@ -160,7 +139,7 @@ export function createPostsService(deps: {
   return {
     async preview(draft: PostDraft): Promise<PlannedTarget[]> {
       const all = await requireActivePages(draft.pageIds)
-      const manualComments = filterDraftComments(draft.comments)
+      const manualComments = filterNonEmptyComments(draft.comments)
       if (
         draft.mediaIds.length > 0 ||
         manualComments.some((c) => Boolean(c.mediaId))
@@ -454,7 +433,7 @@ export function createPostsService(deps: {
       await checkMedia(input, input.targets)
 
       const current = now()
-      const filteredComments = filterDraftComments(input.comments)
+      const filteredComments = filterNonEmptyComments(input.comments)
       for (const c of filteredComments) checkLength(c.text)
 
       // Dùng đúng chữ client gửi (đã xem ở preview); chỉ kiểm tra, không bốc lại.

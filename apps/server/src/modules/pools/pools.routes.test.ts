@@ -661,11 +661,23 @@ describe('pools routes (Task 6)', () => {
     ])
   })
 
-  it('GET /api/pools/:id/items gắn mediaUrl cho item có mediaId', async () => {
+  it('GET /api/pools/:id/items trả về danh sách item (bao gồm mediaUrl từ repository)', async () => {
     const { app, repoSpies } = createTestHarness()
     repoSpies.listItems.mockResolvedValueOnce([
-      { id: 'item-1', text: '01_anh.jpg', seq: 1, mediaId: MEDIA_ID_1 },
-      { id: 'item-2', text: 'text thuần', seq: null, mediaId: null },
+      {
+        id: 'item-1',
+        text: '01_anh.jpg',
+        seq: 1,
+        mediaId: MEDIA_ID_1,
+        mediaUrl: `/api/media/${MEDIA_ID_1}/file`,
+      },
+      {
+        id: 'item-2',
+        text: 'text thuần',
+        seq: null,
+        mediaId: null,
+        mediaUrl: null,
+      },
     ])
 
     const res = await app.request(`/api/pools/${IMAGE_POOL_ID}/items`, {

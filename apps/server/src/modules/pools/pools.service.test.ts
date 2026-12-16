@@ -1131,7 +1131,7 @@ describe('poolsService đợt 2: comment_image, addImageItems, normalizeAssignme
       imageCount: null,
     })
 
-    // V1 compatibility: poolId !== null && mode === undefined -> 'random'
+    // V1 compatibility: poolId !== null && mode === undefined -> suy ra theo pool.strategy, random mặc định commentCount = 1
     await svc.assign({
       ownerType: 'page',
       ownerId: 'p1',
@@ -1145,10 +1145,68 @@ describe('poolsService đợt 2: comment_image, addImageItems, normalizeAssignme
       poolId: ID_2,
       mode: 'random',
       linkPoolId: null,
+      commentCount: 1,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    })
+
+    // V1 compatibility với explicit commentCount: null -> giữ nguyên null (rải hết kho)
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_2,
+      commentCount: null,
+    })
+    expect(assignMock).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_2,
+      mode: 'random',
+      linkPoolId: null,
       commentCount: null,
       imageMode: null,
       imagePoolId: null,
       imageCount: null,
+    })
+
+    // V1 compatibility với kho sequential -> giữ mode = 'sequential', commentCount = null
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_1,
+    })
+    expect(assignMock).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_1,
+      mode: 'sequential',
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    })
+
+    // Fallback getEffectiveCommentConfig khi repo cũ không cài method này
+    const legacySvc = createPoolsService({
+      repo: {
+        getEffectivePool: async (pageId: string) =>
+          pageId === 'p1' ? poolsById[ID_2] : poolsById[ID_1],
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => ['p1', 'p2'],
+    })
+    expect(await legacySvc.getEffectiveCommentConfig('p1')).toMatchObject({
+      mode: 'random',
+      commentCount: 1,
+    })
+    expect(await legacySvc.getEffectiveCommentConfig('p2')).toMatchObject({
+      mode: 'sequential',
+      commentCount: null,
     })
   })
 

@@ -34,6 +34,13 @@ function QueuePage() {
   const n = pages.data?.length
   const outline = { ...pillStyle(p, 'outline'), fontFamily: 'inherit' }
 
+  const handleFilterChange = (next: TargetFilter) => {
+    if (next.pageId !== filter.pageId || next.groupId !== filter.groupId) {
+      setSelectedIds([])
+    }
+    setFilter(next)
+  }
+
   const confirmCleanup = () =>
     Modal.confirm({
       title: 'Dọn file của các bài đã đăng?',
@@ -116,7 +123,7 @@ function QueuePage() {
       />
       <QueueTable
         filter={filter}
-        onFilterChange={setFilter}
+        onFilterChange={handleFilterChange}
         selectedIds={selectedIds}
         onSelectedIdsChange={setSelectedIds}
         backfillOpen={backfillOpen}

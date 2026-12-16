@@ -19,6 +19,7 @@ import {
   poolAssignments,
   poolItems,
 } from '../../db/schema'
+import { toMediaUrl } from './comment-resolver'
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -359,7 +360,7 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
         )
       return rows.map((r) => ({
         ...r,
-        mediaUrl: r.mediaId ? `/api/media/${r.mediaId}/file` : null,
+        mediaUrl: toMediaUrl(r.mediaId),
       }))
     },
     getPoolItems,
@@ -506,7 +507,11 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
         poolId: r.poolId,
         ...(r.mode !== null ? { mode: r.mode } : {}),
         ...(r.linkPoolId !== null ? { linkPoolId: r.linkPoolId } : {}),
-        ...(r.commentCount !== null ? { commentCount: r.commentCount } : {}),
+        ...(r.kind === 'comment' && r.mode === 'random'
+          ? { commentCount: r.commentCount }
+          : r.commentCount !== null
+            ? { commentCount: r.commentCount }
+            : {}),
         ...(r.imageMode !== null ? { imageMode: r.imageMode } : {}),
         ...(r.imagePoolId !== null ? { imagePoolId: r.imagePoolId } : {}),
         ...(r.imageCount !== null ? { imageCount: r.imageCount } : {}),
@@ -602,7 +607,9 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
       return {
         mode,
         pool,
-        commentCount: row.commentCount ?? null,
+        commentCount:
+          row.commentCount ??
+          (row.mode === null && mode === 'random' ? 1 : null),
         imageMode: row.imageMode ?? null,
         imagePool,
         imageCount: row.imageCount ?? null,

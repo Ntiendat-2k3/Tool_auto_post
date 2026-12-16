@@ -131,16 +131,22 @@ export function createPostsRepository(
         const rows = await tx
           .insert(postTargets)
           .values(
-            targets.map((t) => ({
-              postId: p.id,
-              pageId: t.pageId,
-              scheduledAt: t.scheduledAt,
-              originalScheduledAt: t.scheduledAt,
-              renderedContent: t.renderedContent,
-              renderedComment:
-                t.renderedComments?.[0]?.text ?? t.renderedComment ?? null,
-              status: t.status ?? ('queued' as const),
-            })),
+            targets.map((t) => {
+              const hasExplicitComments = Boolean(
+                t.renderedComments && t.renderedComments.length > 0,
+              )
+              return {
+                postId: p.id,
+                pageId: t.pageId,
+                scheduledAt: t.scheduledAt,
+                originalScheduledAt: t.scheduledAt,
+                renderedContent: t.renderedContent,
+                renderedComment: hasExplicitComments
+                  ? (t.renderedComments?.[0]?.text ?? null)
+                  : (t.renderedComment ?? null),
+                status: t.status ?? ('queued' as const),
+              }
+            }),
           )
           .returning({
             id: postTargets.id,
@@ -158,12 +164,14 @@ export function createPostsRepository(
         for (const [idx, t] of targets.entries()) {
           const targetRow = rows[idx]
           if (!targetRow) continue
-          const items =
-            t.renderedComments !== undefined
-              ? t.renderedComments
-              : t.renderedComment && t.renderedComment.trim() !== ''
-                ? [{ text: t.renderedComment, mediaId: null }]
-                : []
+          const hasExplicitComments = Boolean(
+            t.renderedComments && t.renderedComments.length > 0,
+          )
+          const items = hasExplicitComments
+            ? (t.renderedComments ?? [])
+            : t.renderedComment && t.renderedComment.trim() !== ''
+              ? [{ text: t.renderedComment, mediaId: null }]
+              : []
           for (const [orderIndex, item] of items.entries()) {
             commentRows.push({
               targetId: targetRow.id,

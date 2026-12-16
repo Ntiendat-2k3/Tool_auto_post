@@ -25,6 +25,7 @@ import { checkMedia, extForMime, type MediaPurpose } from '../media/media-rules'
 import { readMp4Info } from '../media/mp4-info'
 import {
   type CommentResolverPools,
+  isCommentResolverPools,
   type ResolvedCommentItem,
   resolvePageComments,
 } from '../pools/comment-resolver'
@@ -60,17 +61,6 @@ const PURPOSE: Record<InboxKind, MediaPurpose> = {
   reel: 'reel',
   video: 'video',
   photos: 'image',
-}
-
-function isCommentResolverPools(pools: unknown): pools is CommentResolverPools {
-  const p = pools as Partial<CommentResolverPools> | null | undefined
-  return (
-    typeof p?.getEffectiveCommentConfig === 'function' &&
-    typeof p?.getEffectivePool === 'function' &&
-    typeof p?.getItemBySeq === 'function' &&
-    typeof p?.pickManyFromPool === 'function' &&
-    typeof p?.peekManyFromPool === 'function'
-  )
 }
 
 async function sha256Of(path: string): Promise<string> {

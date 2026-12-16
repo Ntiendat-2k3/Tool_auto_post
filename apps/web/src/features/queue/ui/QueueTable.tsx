@@ -12,7 +12,7 @@ import {
 } from 'antd'
 import dayjs from 'dayjs'
 import type { CSSProperties } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { KIND_LABEL } from '../../../shared/lib/labels'
 import { formatVn, TZ } from '../../../shared/lib/time'
 import { panelStyle, Tag, usePalette } from '../../../shared/ui/atoms/design'
@@ -106,6 +106,15 @@ export function QueueTable({
   const { cancel, retry, update, schedule, backfill } = useTargetMutations()
 
   const all = query.data ?? []
+  useEffect(() => {
+    if (!query.data || selectedIds.length === 0) return
+    const validIds = new Set(query.data.map((t) => t.id))
+    const next = selectedIds.filter((id) => validIds.has(id))
+    if (next.length !== selectedIds.length) {
+      setSelectedIds(next)
+    }
+  }, [query.data, selectedIds, setSelectedIds])
+
   const counts = new Map<TargetStatus, number>()
   for (const t of all) counts.set(t.status, (counts.get(t.status) ?? 0) + 1)
   const q = search.trim().toLowerCase()
@@ -303,7 +312,10 @@ export function QueueTable({
             size="large"
             style={{ width: 200 }}
             value={pageId}
-            onChange={(v) => onFilterChange({ ...filter, pageId: v })}
+            onChange={(v) => {
+              onFilterChange({ ...filter, pageId: v })
+              setSelectedIds([])
+            }}
             options={(pages.data ?? []).map((x) => ({
               value: x.id,
               label: x.name,
@@ -316,7 +328,10 @@ export function QueueTable({
             size="large"
             style={{ width: 180 }}
             value={groupId}
-            onChange={(v) => onFilterChange({ ...filter, groupId: v })}
+            onChange={(v) => {
+              onFilterChange({ ...filter, groupId: v })
+              setSelectedIds([])
+            }}
             options={(groups.data ?? []).map((g) => ({
               value: g.id,
               label: g.name,

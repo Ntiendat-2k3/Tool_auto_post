@@ -112,17 +112,9 @@ export function poolsRoutes(
         await svc.remove(c.req.param('id'))
         return c.body(null, 204)
       })
-      .get('/:id/items', async (c) => {
-        const items = await svc.listItems(c.req.param('id'))
-        return c.json(
-          items.map((item) => ({
-            ...item,
-            mediaUrl:
-              item.mediaUrl ??
-              (item.mediaId ? `/api/media/${item.mediaId}/file` : null),
-          })),
-        )
-      })
+      .get('/:id/items', async (c) =>
+        c.json(await svc.listItems(c.req.param('id'))),
+      )
       .post('/:id/image-items', async (c) => {
         const { items } = parse(addImagePoolItemsBody, await readJson(c))
         return c.json(await svc.addImageItems(c.req.param('id'), items), 201)

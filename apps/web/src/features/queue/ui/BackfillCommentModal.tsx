@@ -67,6 +67,7 @@ export function BackfillCommentModal({
       setError('Không có bài nào đủ điều kiện để rải bù comment.')
       return
     }
+    let body: BackfillCommentsBody
     if (mode === 'manual') {
       if (uploading) {
         setError('Đang tải ảnh bình luận, vui lòng chờ.')
@@ -81,30 +82,23 @@ export function BackfillCommentModal({
         setError('Cần ít nhất 1 comment có chữ hoặc ảnh đính kèm.')
         return
       }
-      setSubmitting(true)
-      try {
-        const res = await onSubmit({
-          targetIds: eligible.map((t) => t.id),
-          mode: 'manual',
-          onlyIfEmpty,
-          comments: normalized,
-        })
-        setResult(res)
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Không rải bù được comment')
-      } finally {
-        setSubmitting(false)
+      body = {
+        targetIds: eligible.map((t) => t.id),
+        mode: 'manual',
+        onlyIfEmpty,
+        comments: normalized,
       }
-      return
+    } else {
+      body = {
+        targetIds: eligible.map((t) => t.id),
+        mode: 'use_page_config',
+        onlyIfEmpty,
+      }
     }
 
     setSubmitting(true)
     try {
-      const res = await onSubmit({
-        targetIds: eligible.map((t) => t.id),
-        mode: 'use_page_config',
-        onlyIfEmpty,
-      })
+      const res = await onSubmit(body)
       setResult(res)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không rải bù được comment')

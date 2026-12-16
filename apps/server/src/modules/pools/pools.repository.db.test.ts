@@ -746,4 +746,109 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
       expect(eff2Inherited?.imageMode).toBe('stt')
       expect(eff2Inherited?.pool?.id).toBe(cmtPoolId)
     }))
+
+  it('listAssignments giữ commentCount: null cho comment random, không rò sang caption, và getEffectiveCommentConfig fallback v1 = 1', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      await db.insert(pages).values([
+        { id: 'tp_cc_all', name: 'tp_cc_all' },
+        { id: 'tp_cc_v1', name: 'tp_cc_v1' },
+        { id: 'tp_cc_seq', name: 'tp_cc_seq' },
+      ])
+
+      const capPool = await repo.create('caption', 'Cap Rnd', 'random')
+      const cmtRndPool = await repo.create('comment', 'Cmt Rnd', 'random')
+      const cmtSeqPool = await repo.create('comment', 'Cmt Seq', 'sequential')
+
+      await repo.assign({
+        ownerType: 'page',
+        ownerId: 'tp_cc_all',
+        kind: 'caption',
+        poolId: capPool,
+        mode: 'random',
+      })
+      await repo.assign({
+        ownerType: 'page',
+        ownerId: 'tp_cc_all',
+        kind: 'comment',
+        poolId: cmtRndPool,
+        mode: 'random',
+        commentCount: null,
+      })
+
+      // Dòng v1 legacy (mode = null, commentCount = null)
+      await db.insert(poolAssignments).values([
+        {
+          ownerType: 'page',
+          ownerId: 'tp_cc_v1',
+          kind: 'comment',
+          poolId: cmtRndPool,
+          mode: null,
+          commentCount: null,
+        },
+        {
+          ownerType: 'page',
+          ownerId: 'tp_cc_seq',
+          kind: 'comment',
+          poolId: cmtSeqPool,
+          mode: null,
+          commentCount: null,
+        },
+      ])
+
+      const listed = (await repo.listAssignments()).filter((a) =>
+        ['tp_cc_all', 'tp_cc_v1', 'tp_cc_seq'].includes(a.ownerId),
+      )
+
+      const capAll = listed.find(
+        (a) => a.ownerId === 'tp_cc_all' && a.kind === 'caption',
+      )
+      expect(capAll).toEqual({
+        ownerType: 'page',
+        ownerId: 'tp_cc_all',
+        kind: 'caption',
+        poolId: capPool,
+        mode: 'random',
+      })
+      expect('commentCount' in (capAll ?? {})).toBe(false)
+
+      const cmtAll = listed.find(
+        (a) => a.ownerId === 'tp_cc_all' && a.kind === 'comment',
+      )
+      expect(cmtAll).toEqual({
+        ownerType: 'page',
+        ownerId: 'tp_cc_all',
+        kind: 'comment',
+        poolId: cmtRndPool,
+        mode: 'random',
+        commentCount: null,
+      })
+      expect('commentCount' in (cmtAll ?? {})).toBe(true)
+
+      const cmtV1 = listed.find((a) => a.ownerId === 'tp_cc_v1')
+      expect(cmtV1).toEqual({
+        ownerType: 'page',
+        ownerId: 'tp_cc_v1',
+        kind: 'comment',
+        poolId: cmtRndPool,
+      })
+      expect('commentCount' in (cmtV1 ?? {})).toBe(false)
+
+      expect(await repo.getEffectiveCommentConfig?.('tp_cc_all')).toMatchObject(
+        {
+          mode: 'random',
+          commentCount: null,
+        },
+      )
+      expect(await repo.getEffectiveCommentConfig?.('tp_cc_v1')).toMatchObject({
+        mode: 'random',
+        commentCount: 1,
+      })
+      expect(await repo.getEffectiveCommentConfig?.('tp_cc_seq')).toMatchObject(
+        {
+          mode: 'sequential',
+          commentCount: null,
+        },
+      )
+    }))
 })

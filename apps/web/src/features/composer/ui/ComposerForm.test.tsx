@@ -361,5 +361,8 @@ describe('ComposerForm', () => {
         /Trang C: Ảnh: folder_named \(2 ảnh\) · Kho "Kho Ảnh Tên File"/,
       ),
     ).toBeTruthy()
+    expect(
+      screen.queryByText(/Để trống sẽ bốc từ kho.*Kho Ảnh Tên File/),
+    ).toBeNull()
   })
 })
