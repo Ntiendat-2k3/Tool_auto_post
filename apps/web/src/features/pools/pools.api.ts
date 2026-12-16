@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   type ContentMode,
-  contentModeSchema,
   type LinkFormatRule,
   linkFormatRuleSchema,
   type PoolAssignmentDto,
@@ -9,38 +8,30 @@ import {
   type PoolItemDto,
   type PoolKind,
   type PoolStrategy,
+  type PoolSummary,
   poolAssignmentDto,
   poolDto,
   poolItemDto,
+  poolSummarySchema,
 } from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
 
 const enc = encodeURIComponent
 
+export { type PoolSummary, poolSummarySchema }
+
 export const POOL_KIND_LABEL: Record<PoolKind, string> = {
   caption: 'Caption',
   comment: 'Comment',
   link: 'Link',
+  comment_image: 'Ảnh Comment',
 }
 
 export const POOL_STRATEGY_LABEL: Record<PoolStrategy, string> = {
   random: 'Ngẫu nhiên',
   sequential: 'Khớp STT',
 }
-
-const summaryEntry = z
-  .object({ poolName: z.string(), itemCount: z.number().int() })
-  .nullable()
-export const poolSummarySchema = z.object({
-  caption: summaryEntry,
-  comment: summaryEntry,
-  link: summaryEntry,
-  contentMode: contentModeSchema.nullable().optional(),
-  linkedLinkPoolName: z.string().nullable().optional(),
-})
-/** Kho sẽ bốc cho một trang theo từng loại (trang → nhóm); null = không có kho. */
-export type PoolSummary = z.infer<typeof poolSummarySchema>
 
 export function fetchPools(): Promise<PoolDto[]> {
   return http('/api/pools', { schema: z.array(poolDto) })

@@ -1,17 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import {
+  captionFromFilename,
+  commentTextFromFilename,
   composeCaptionWithLink,
+  imageLabelFromFilename,
   isValidHttpUrl,
   restoreLinksInText,
   suggestLinkRuleFromUrl,
 } from './link-format'
 import {
+  ASSIGNABLE_POOL_KINDS,
+  addImagePoolItemsBody,
+  assignBody,
+  assignBulkBody,
+  assignmentModeSchema,
+  COMMENT_IMAGE_MODES,
+  COMMENT_MODES,
   CONTENT_MODES,
   linkFormatRuleSchema,
+  POOL_KINDS,
   POOL_STRATEGIES,
   poolAssignmentDto,
   poolDto,
   poolItemDto,
+  poolSummarySchema,
 } from './pool.schema'
 
 describe('suggestLinkRuleFromUrl', () => {
@@ -326,5 +338,223 @@ describe('pool schemas (v1 backward compatibility + v2 fields)', () => {
       prefix: 'article',
       includeSubdomains: true,
     })
+  })
+})
+
+const VALID_UUID = '11111111-1111-4111-8111-111111111111'
+const VALID_UUID_2 = '22222222-2222-4222-8222-222222222222'
+
+describe('filename caption/comment/image helpers', () => {
+  it('captionFromFilename xử lý Unix/Windows path, file không đuôi, dotfile và giữ nguyên URL đã khôi phục', () => {
+    expect(captionFromFilename('/media/inbox/canh_chua_ngay_mua.mp4')).toBe(
+      'canh chua ngay mua',
+    )
+    expect(captionFromFilename('C:\\Videos\\tap-01_phim_hay.mkv')).toBe(
+      'tap 01 phim hay',
+    )
+    expect(captionFromFilename('phim_hay_nhat')).toBe('phim hay nhat')
+    expect(captionFromFilename('/dir/ten-file')).toBe('ten file')
+    expect(captionFromFilename('.gitignore')).toBe('.gitignore')
+    expect(captionFromFilename('.env.local')).toBe('.env')
+    expect(captionFromFilename('my.movie.2026_part-1.mp4')).toBe(
+      'my.movie.2026 part 1',
+    )
+
+    const rules = [
+      { domain: 'phim.sbs', prefix: 'article', includeSubdomains: true },
+    ]
+    expect(
+      captionFromFilename(
+        'Xem_httpsphim.sbsarticleco-gai-nam-ay_tap-1.mp4',
+        rules,
+      ),
+    ).toBe('Xem https://phim.sbs/article/co-gai-nam-ay tap 1')
+  })
+
+  it('commentTextFromFilename bỏ #hashtag và giữ nguyên URL khi khôi phục link', () => {
+    const rules = [
+      { domain: 'phim.sbs', prefix: 'article', includeSubdomains: true },
+    ]
+    expect(commentTextFromFilename('01_Phim_hay_#phimhay_#review.mp4')).toBe(
+      '01 Phim hay',
+    )
+    expect(
+      commentTextFromFilename(
+        'Xem_httpsphim.sbsarticleco-gai-nam-ay_#hot.mp4',
+        rules,
+      ),
+    ).toBe('Xem https://phim.sbs/article/co-gai-nam-ay')
+    expect(commentTextFromFilename('#only_#tags.mp4')).toBe('')
+  })
+
+  it('imageLabelFromFilename chuẩn hoá tên ảnh kèm bỏ thư mục và đuôi mở rộng', () => {
+    expect(imageLabelFromFilename('D:\\anh\\01_ao-thun-nam_XL.jpg')).toBe(
+      '01 ao thun nam XL',
+    )
+    expect(imageLabelFromFilename('/tmp/sp-123.png')).toBe('sp 123')
+  })
+})
+
+describe('pool v2 schemas (comment_image, comment modes, summary, image-items)', () => {
+  it('xuất đúng POOL_KINDS, ASSIGNABLE_POOL_KINDS, COMMENT_MODES, COMMENT_IMAGE_MODES và assignmentModeSchema', () => {
+    expect(POOL_KINDS).toEqual(['caption', 'comment', 'link', 'comment_image'])
+    expect(ASSIGNABLE_POOL_KINDS).toEqual(['caption', 'comment', 'link'])
+    expect(COMMENT_MODES).toEqual(['filename', 'random', 'sequential', 'none'])
+    expect(COMMENT_IMAGE_MODES).toEqual([
+      'stt',
+      'folder_named',
+      'folder_silent',
+    ])
+
+    for (const m of [...CONTENT_MODES, ...COMMENT_MODES]) {
+      expect(assignmentModeSchema.safeParse(m).success).toBe(true)
+    }
+    expect(assignmentModeSchema.safeParse('invalid').success).toBe(false)
+  })
+
+  it('poolItemDto, poolAssignmentDto, assignBody, assignBulkBody hỗ trợ trường comment nâng cao', () => {
+    expect(
+      poolItemDto.parse({
+        id: 'i1',
+        text: '01_anh.jpg',
+        seq: 1,
+        mediaId: VALID_UUID,
+        mediaUrl: `/api/media/${VALID_UUID}/file`,
+      }),
+    ).toEqual({
+      id: 'i1',
+      text: '01_anh.jpg',
+      seq: 1,
+      mediaId: VALID_UUID,
+      mediaUrl: `/api/media/${VALID_UUID}/file`,
+    })
+    expect(
+      poolItemDto.safeParse({ id: 'i1', text: 'x', mediaId: 'not-uuid' })
+        .success,
+    ).toBe(false)
+
+    expect(
+      poolAssignmentDto.parse({
+        ownerType: 'page',
+        ownerId: 'pg1',
+        kind: 'comment',
+        poolId: null,
+        mode: 'none',
+        commentCount: null,
+        imageMode: 'folder_named',
+        imagePoolId: VALID_UUID,
+        imageCount: 3,
+      }),
+    ).toEqual({
+      ownerType: 'page',
+      ownerId: 'pg1',
+      kind: 'comment',
+      poolId: null,
+      mode: 'none',
+      commentCount: null,
+      imageMode: 'folder_named',
+      imagePoolId: VALID_UUID,
+      imageCount: 3,
+    })
+
+    expect(
+      assignBody.safeParse({
+        ownerType: 'page',
+        ownerId: 'pg1',
+        kind: 'comment',
+        poolId: VALID_UUID,
+        mode: 'random',
+        commentCount: 5,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }).success,
+    ).toBe(true)
+    expect(
+      assignBody.safeParse({
+        ownerType: 'page',
+        ownerId: 'pg1',
+        kind: 'comment',
+        poolId: VALID_UUID,
+        mode: 'random',
+        commentCount: 21,
+      }).success,
+    ).toBe(false)
+    expect(
+      assignBulkBody.safeParse({
+        ownerType: 'group',
+        ownerIds: ['g1', 'g2'],
+        kind: 'comment',
+        poolId: null,
+        mode: 'none',
+        imageMode: 'folder_silent',
+        imagePoolId: VALID_UUID_2,
+        imageCount: 2,
+      }).success,
+    ).toBe(true)
+    expect(
+      assignBulkBody.safeParse({
+        ownerType: 'group',
+        ownerIds: ['g1'],
+        kind: 'comment',
+        poolId: null,
+        imageCount: 0,
+      }).success,
+    ).toBe(false)
+  })
+
+  it('poolSummarySchema và addImagePoolItemsBody validate đúng cả v1 và v2', () => {
+    expect(
+      poolSummarySchema.parse({
+        caption: null,
+        comment: { poolName: 'Cmt', itemCount: 5 },
+        link: null,
+        contentMode: 'random',
+        linkedLinkPoolName: null,
+      }),
+    ).toEqual({
+      caption: null,
+      comment: { poolName: 'Cmt', itemCount: 5 },
+      link: null,
+      contentMode: 'random',
+      linkedLinkPoolName: null,
+    })
+
+    expect(
+      poolSummarySchema.parse({
+        caption: null,
+        comment: null,
+        link: null,
+        commentMode: 'none',
+        commentCount: 3,
+        imageMode: 'stt',
+        imagePoolName: 'Kho Ảnh',
+        imageCount: 1,
+      }),
+    ).toEqual({
+      caption: null,
+      comment: null,
+      link: null,
+      commentMode: 'none',
+      commentCount: 3,
+      imageMode: 'stt',
+      imagePoolName: 'Kho Ảnh',
+      imageCount: 1,
+    })
+
+    expect(
+      addImagePoolItemsBody.safeParse({
+        items: [
+          { mediaId: VALID_UUID, filename: '01_anh.jpg', seq: 1 },
+          { mediaId: VALID_UUID_2, filename: 'anh2.png' },
+        ],
+      }).success,
+    ).toBe(true)
+    expect(addImagePoolItemsBody.safeParse({ items: [] }).success).toBe(false)
+    expect(
+      addImagePoolItemsBody.safeParse({
+        items: [{ mediaId: 'bad', filename: 'a.jpg' }],
+      }).success,
+    ).toBe(false)
   })
 })

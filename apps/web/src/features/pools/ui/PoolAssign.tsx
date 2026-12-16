@@ -1,8 +1,8 @@
 import {
+  ASSIGNABLE_POOL_KINDS,
   type ContentMode,
   type GroupDto,
   type PageDto,
-  POOL_KINDS,
   type PoolAssignmentDto,
   type PoolDto,
   type PoolKind,
@@ -587,7 +587,7 @@ export function PoolAssign({
             ) : !assignments ? (
               <li style={{ color: p.muted }}>Đang tải...</li>
             ) : (
-              POOL_KINDS.map((k) => (
+              ASSIGNABLE_POOL_KINDS.map((k) => (
                 <li
                   key={k}
                   style={{

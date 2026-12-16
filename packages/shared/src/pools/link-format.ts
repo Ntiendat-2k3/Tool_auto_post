@@ -1,3 +1,4 @@
+import { stripHashtags } from '../spintax/render-spintax'
 import type { LinkFormatRule } from './pool.schema'
 
 function escapeRegex(value: string): string {
@@ -276,4 +277,46 @@ export function composeCaptionWithLink(
 
   const head = body ? `${body}${inline ? ' ' : '\n'}${link}` : link
   return hashtags ? `${head}\n${hashtags}` : head
+}
+
+/**
+ * Chuẩn hoá tên tệp (hỗ trợ cả đường dẫn Unix `/` và Windows `\`, browser-safe)
+ * thành caption: bỏ thư mục, bỏ phần mở rộng cuối, đổi `_` và `-` ngoài URL thành khoảng trắng.
+ */
+export function captionFromFilename(
+  rawName: string,
+  rules: LinkFormatRule[] = [],
+): string {
+  const file = rawName.split(/[/\\]/).pop() ?? ''
+  const dotIndex = file.lastIndexOf('.')
+  const base =
+    file === '.' || file === '..'
+      ? file
+      : dotIndex > 0
+        ? file.slice(0, dotIndex)
+        : file
+  const spacedUnderscores = base.replace(/_+/g, ' ')
+  const restored =
+    rules.length > 0
+      ? restoreLinksInText(spacedUnderscores, rules)
+      : spacedUnderscores
+  return restored
+    .split(/(https?:\/\/\S+)/gi)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/-+/g, ' ')))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Lấy nội dung bình luận từ tên tệp (khôi phục link nếu có, rồi cắt bỏ `#hashtag`). */
+export function commentTextFromFilename(
+  rawName: string,
+  rules: LinkFormatRule[] = [],
+): string {
+  return stripHashtags(captionFromFilename(rawName, rules))
+}
+
+/** Chuẩn hoá tên tệp ảnh comment thành nhãn chữ (bỏ thư mục, đuôi mở rộng, chuẩn hoá `_`/`-`). */
+export function imageLabelFromFilename(rawName: string): string {
+  return captionFromFilename(rawName, [])
 }

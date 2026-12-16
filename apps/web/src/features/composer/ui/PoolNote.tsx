@@ -1,4 +1,4 @@
-import type { ContentMode, PageDto, PoolKind } from '@tap/shared'
+import type { AssignablePoolKind, ContentMode, PageDto } from '@tap/shared'
 import { usePalette } from '../../../shared/ui/atoms/design'
 import type { PoolSummary } from '../../pools/pools.api'
 
@@ -50,7 +50,7 @@ function isFolderOnlyMode(
 
 /** Kho sẽ bốc cho các trang đã chọn, theo một loại (caption/comment/link). */
 export function poolCoverage(
-  kind: PoolKind,
+  kind: AssignablePoolKind,
   pages: PageDto[],
   summaries: PoolSummaries,
 ): PoolCoverage {

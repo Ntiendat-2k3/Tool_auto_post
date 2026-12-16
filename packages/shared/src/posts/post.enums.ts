@@ -14,4 +14,12 @@ export const TARGET_STATUSES = [
 ] as const
 export type TargetStatus = (typeof TARGET_STATUSES)[number]
 
+export const COMMENT_STATUSES = [
+  'pending',
+  'posted',
+  'failed',
+  'cancelled',
+] as const
+export type CommentStatus = (typeof COMMENT_STATUSES)[number]
+
 export const MAX_CONTENT_LENGTH = 63206
