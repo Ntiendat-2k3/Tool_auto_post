@@ -5,7 +5,7 @@ import { publishReel } from './publish-reel'
 import { publishVideo } from './publish-video'
 import type { PublishInput, PublishOpts, PublishResult } from './types'
 
-export { postComment } from './post-comment'
+export { type PostCommentInput, postComment } from './post-comment'
 export { PublishError } from './publish-error'
 export {
   deleteScheduled,

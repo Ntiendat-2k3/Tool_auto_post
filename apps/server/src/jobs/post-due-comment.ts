@@ -1,6 +1,9 @@
 import type { GraphClient } from '../modules/facebook/graph-client'
 import { GraphError } from '../modules/facebook/graph-error'
+import type { PostCommentInput } from '../modules/facebook/publishers'
 import type { PublishRepository } from '../modules/posts/publish.repository'
+import type { TargetCommentsRepository } from '../modules/posts/target-comments.repository'
+import { deliverTargetComments } from './deliver-comments'
 
 const SKEW_MS = 30_000
 const STATUSES = ['scheduled_on_fb', 'published'] as const
@@ -18,8 +21,16 @@ export function createPostDueCommentHandler(deps: {
     graph: GraphClient,
     objectId: string,
     pageToken: string,
-    message: string,
-  ) => Promise<void>
+    input: PostCommentInput,
+  ) => Promise<{ id: string }>
+  targetComments?: Pick<
+    TargetCommentsRepository,
+    'listForTarget' | 'claimAndMark' | 'hasPendingOrFailed'
+  > &
+    Partial<Pick<TargetCommentsRepository, 'cancelPending'>>
+  resolveMediaPath?: (relative: string) => string
+  sleep?: (ms: number) => Promise<void>
+  commentGapMs?: number
   now: () => Date
   log: (msg: string) => void
 }) {
@@ -28,7 +39,11 @@ export function createPostDueCommentHandler(deps: {
   return async function handle(targetId: string): Promise<void> {
     const t = await targets.getTarget(targetId)
     if (!t || !STATUSES.some((s) => s === t.status)) return
-    if (!t.commentDueAt || !t.renderedComment || !t.fbPostId) return
+    if (!t.commentDueAt || !t.fbPostId) return
+    const hasComments =
+      Boolean(t.renderedComment) ||
+      ((await deps.targetComments?.hasPendingOrFailed(t.id)) ?? false)
+    if (!hasComments) return
     const t0 = now()
     // Giờ đăng đã đổi về sau: job mới sẽ lo.
     if (t.commentDueAt.getTime() > t0.getTime() + SKEW_MS) return
@@ -38,6 +53,7 @@ export function createPostDueCommentHandler(deps: {
       t0.getTime() - t.commentDueAt.getTime() >
       missedGraceHours * 3_600_000
     ) {
+      await deps.targetComments?.cancelPending?.(t.id)
       await targets.update(t.id, [...STATUSES], {
         commentDueAt: null,
         commentWarning: `Bỏ bình luận: đã quá ${missedGraceHours} giờ sau giờ đăng`,
@@ -46,9 +62,9 @@ export function createPostDueCommentHandler(deps: {
       return
     }
 
+    let token: string
     try {
-      const token = await deps.pages.getPageToken(t.pageId)
-      await deps.postComment(deps.graph, t.fbPostId, token, t.renderedComment)
+      token = await deps.pages.getPageToken(t.pageId)
     } catch (err) {
       const detail =
         err instanceof GraphError ? (err.fbMessage ?? err.kind) : 'lỗi không rõ'
@@ -59,7 +75,33 @@ export function createPostDueCommentHandler(deps: {
       log(`target ${t.id} comment lỗi`)
       return
     }
+
+    const result = await deliverTargetComments(
+      {
+        graph: deps.graph,
+        postComment: deps.postComment,
+        targetComments: deps.targetComments,
+        targets,
+        targetStatuses: [...STATUSES],
+        resolveMediaPath: deps.resolveMediaPath,
+        sleep: deps.sleep,
+        commentGapMs: deps.commentGapMs,
+        now,
+        log,
+      },
+      {
+        targetId: t.id,
+        pageId: t.pageId,
+        fbPostId: t.fbPostId,
+        pageToken: token,
+        legacyRenderedComment: t.renderedComment,
+      },
+    )
     await targets.update(t.id, [...STATUSES], { commentDueAt: null })
-    log(`target ${t.id} đã comment`)
+    log(
+      result.failed > 0
+        ? `target ${t.id} comment lỗi (${result.posted}/${result.total})`
+        : `target ${t.id} đã comment`,
+    )
   }
 }

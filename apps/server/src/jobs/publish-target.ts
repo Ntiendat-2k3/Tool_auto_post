@@ -10,6 +10,7 @@ import {
   FB_CONFIRM_DELAY_MS,
   FB_SCHEDULE_MAX_DAYS,
   FB_SCHEDULE_MIN_LEAD_MS,
+  type PostCommentInput,
   PublishError,
   ScheduleWindowError,
   UnsupportedScheduleError,
@@ -19,7 +20,9 @@ import {
   type PublishTarget,
   UNKNOWN_OUTCOME_CODE,
 } from '../modules/posts/publish.repository'
+import type { TargetCommentsRepository } from '../modules/posts/target-comments.repository'
 import type { RulesRepository } from '../modules/rules/rules.repository'
+import { deliverTargetComments } from './deliver-comments'
 import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
 import { isOverdue, rescheduleOverdueOfPage } from './reschedule-missed'
 
@@ -66,8 +69,14 @@ export type PublishTargetDeps = {
     graph: GraphClient,
     objectId: string,
     pageToken: string,
-    message: string,
-  ) => Promise<void>
+    input: PostCommentInput,
+  ) => Promise<{ id: string }>
+  targetComments?: Pick<
+    TargetCommentsRepository,
+    'listForTarget' | 'claimAndMark' | 'hasPendingOrFailed'
+  >
+  commentGapMs?: number
+  sleep?: (ms: number) => Promise<void>
   enqueue: (targetId: string, at: Date) => Promise<void>
   /** Báo Telegram khi target failed; không bao giờ ném lỗi. */
   notifyFailed?: (target: {
@@ -321,7 +330,10 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
 
     // Đã hẹn trên Facebook: lỗi từ đây không được dẫn tới đẩy lại.
     const scheduledAt = current.scheduledAt
-    const commentDueAt = current.renderedComment
+    const hasPendingComments =
+      Boolean(current.renderedComment) ||
+      ((await deps.targetComments?.hasPendingOrFailed(target.id)) ?? false)
+    const commentDueAt = hasPendingComments
       ? new Date(scheduledAt.getTime() + FB_COMMENT_DELAY_MS)
       : null
     await targets.update(target.id, ['publishing'], {
@@ -448,25 +460,27 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       errorMessage: null,
     })
     log(`target ${target.id} (trang ${target.pageId}) published`)
-    if (current.renderedComment) {
-      try {
-        await deps.postComment(
-          graph,
-          result.commentObjectId,
-          input.pageToken,
-          current.renderedComment,
-        )
-      } catch (err) {
-        const detail =
-          err instanceof GraphError
-            ? (err.fbMessage ?? err.kind)
-            : 'lỗi không rõ'
-        await targets.update(target.id, ['published'], {
-          commentWarning: `Không đăng được bình luận: ${detail}`,
-        })
-        log(`target ${target.id} comment lỗi`)
-      }
-    }
+    await deliverTargetComments(
+      {
+        graph,
+        postComment: deps.postComment,
+        targetComments: deps.targetComments,
+        targets,
+        targetStatuses: ['published'],
+        resolveMediaPath: deps.resolveMediaPath,
+        sleep: deps.sleep,
+        commentGapMs: deps.commentGapMs,
+        now,
+        log,
+      },
+      {
+        targetId: target.id,
+        pageId: target.pageId,
+        fbPostId: result.commentObjectId,
+        pageToken: input.pageToken,
+        legacyRenderedComment: current.renderedComment,
+      },
+    )
   }
 
   return async function run(targetId: string): Promise<void> {

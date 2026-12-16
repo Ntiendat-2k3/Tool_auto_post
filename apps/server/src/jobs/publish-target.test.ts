@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { PostKind, ScheduleRule, TargetStatus } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { GraphError } from '../modules/facebook/graph-client'
@@ -39,7 +42,7 @@ function setup(
     pageStatus?: 'active' | 'disabled' | 'token_invalid'
     last?: Date | null
     publish?: () => Promise<unknown>
-    postComment?: () => Promise<void>
+    postComment?: () => Promise<{ id: string }>
     check?: () => Promise<unknown>
     rule?: ScheduleRule | null
     missedPolicy?: 'shift_next_slot' | 'mark_missed'
@@ -107,7 +110,7 @@ function setup(
         commentObjectId: '1_2',
       })),
   )
-  const postComment = vi.fn(opts.postComment ?? (async () => {}))
+  const postComment = vi.fn(opts.postComment ?? (async () => ({ id: 'c1' })))
   const check = vi.fn(opts.check ?? (async () => ({})))
   const enqueue = vi.fn(async () => {})
   const scheduleOnFb = vi.fn(
@@ -677,5 +680,181 @@ describe('publish-target handler — trang chế độ facebook', () => {
     expect(s.row.errorMessage).toBe(UNKNOWN_OUTCOME_MESSAGE)
     expect(s.enqueue).not.toHaveBeenCalled()
     expect(s.fbJobs.confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('publish-target handler — nhiều comment & ảnh comment', () => {
+  it('tool mode: renderedComment=null nhưng có comment ảnh chờ thì vẫn gọi postComment', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'pt-c-'))
+    const imgFile = 'a.jpg'
+    writeFileSync(join(tmp, imgFile), 'img')
+    const fakeRows = [
+      {
+        id: 'c1',
+        targetId: 't1',
+        orderIndex: 0,
+        text: '',
+        mediaId: 'm1',
+        mediaPath: imgFile,
+        status: 'pending' as const,
+        fbCommentId: null,
+        postedAt: null,
+        errorCode: null,
+        errorMessage: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ]
+    const postComment = vi.fn(async () => ({ id: 'fb_c1' }))
+    const handler = createPublishTargetHandler({
+      targets: {
+        getTarget: async () => ({
+          id: 't1',
+          postId: 'post1',
+          pageId: 'p1',
+          kind: 'text',
+          linkUrl: null,
+          scheduledAt: new Date(NOW),
+          originalScheduledAt: new Date(NOW),
+          status: 'queued',
+          attempts: 0,
+          renderedContent: 'nội dung',
+          renderedComment: null,
+          note: null,
+          fbPostId: null,
+          commentDueAt: null,
+        }),
+        mediaOf: async () => [],
+        lastPublishedAt: async () => null,
+        scheduleRowsOfPage: async () => [],
+        update: async () => true,
+        failStuck: async () => [],
+        dueQueued: async () => [],
+        queuedForFbPush: async () => [],
+        staleScheduledOnFb: async () => [],
+      },
+      targetComments: {
+        listForTarget: async () => fakeRows,
+        claimAndMark: async (_id, expected, patch) => {
+          const item = fakeRows[0]
+          if (!item || !expected.includes(item.status)) return false
+          Object.assign(item, patch)
+          return true
+        },
+        hasPendingOrFailed: async () => true,
+      },
+      rules: { getEffectiveRule: async () => null },
+      pages: {
+        getStatus: async () => 'active',
+        getPublishMode: async () => 'tool',
+        getPageToken: async () => 'tok',
+        check: async () => ({}),
+      },
+      settings: {
+        getSchedulingParams: async () => ({
+          spacingMinMinutes: 3,
+          spacingMaxMinutes: 8,
+          missedGraceHours: 6,
+          missedPolicy: 'shift_next_slot',
+        }),
+      },
+      graph: {} as never,
+      publish: (async () => ({
+        fbPostId: '1_2',
+        permalink: null,
+        commentObjectId: '1_2',
+      })) as never,
+      scheduleOnFb: vi.fn() as never,
+      fbJobs: { dueComment: vi.fn(), confirm: vi.fn() },
+      postComment,
+      enqueue: vi.fn(async () => {}),
+      now: () => new Date(NOW),
+      rng: () => 0.5,
+      log: () => {},
+      resolveMediaPath: (p) => join(tmp, p),
+      commentGapMs: 0,
+    })
+
+    await handler('t1')
+    expect(postComment).toHaveBeenCalledWith(expect.anything(), '1_2', 'tok', {
+      message: '',
+      mediaPath: join(tmp, imgFile),
+    })
+    expect(fakeRows[0]?.status).toBe('posted')
+    expect(fakeRows[0]?.fbCommentId).toBe('fb_c1')
+  })
+
+  it('facebook mode: renderedComment=null nhưng hasPendingOrFailed=true vẫn đặt commentDueAt và gọi dueComment', async () => {
+    const dueComment = vi.fn(async () => {})
+    const confirm = vi.fn(async () => {})
+    let savedDueAt: Date | null = null
+    const handler = createPublishTargetHandler({
+      targets: {
+        getTarget: async () => ({
+          id: 't1',
+          postId: 'post1',
+          pageId: 'p1',
+          kind: 'text',
+          linkUrl: null,
+          scheduledAt: min(120),
+          originalScheduledAt: min(120),
+          status: 'queued',
+          attempts: 0,
+          renderedContent: 'nội dung',
+          renderedComment: null,
+          note: null,
+          fbPostId: null,
+          commentDueAt: null,
+        }),
+        mediaOf: async () => [],
+        lastPublishedAt: async () => null,
+        scheduleRowsOfPage: async () => [],
+        update: async (_id, _s, patch) => {
+          if ('commentDueAt' in patch) savedDueAt = patch.commentDueAt ?? null
+          return true
+        },
+        failStuck: async () => [],
+        dueQueued: async () => [],
+        queuedForFbPush: async () => [],
+        staleScheduledOnFb: async () => [],
+      },
+      targetComments: {
+        listForTarget: async () => [],
+        claimAndMark: async () => false,
+        hasPendingOrFailed: async () => true,
+      },
+      rules: { getEffectiveRule: async () => null },
+      pages: {
+        getStatus: async () => 'active',
+        getPublishMode: async () => 'facebook',
+        getPageToken: async () => 'tok',
+        check: async () => ({}),
+      },
+      settings: {
+        getSchedulingParams: async () => ({
+          spacingMinMinutes: 3,
+          spacingMaxMinutes: 8,
+          missedGraceHours: 6,
+          missedPolicy: 'shift_next_slot',
+        }),
+      },
+      graph: {} as never,
+      publish: vi.fn() as never,
+      scheduleOnFb: (async () => ({
+        fbPostId: 'P_9',
+        permalink: null,
+      })) as never,
+      fbJobs: { dueComment, confirm },
+      postComment: vi.fn(async () => ({ id: 'c' })),
+      enqueue: vi.fn(async () => {}),
+      now: () => new Date(NOW),
+      rng: () => 0.5,
+      log: () => {},
+      resolveMediaPath: (p) => `/media/${p}`,
+    })
+
+    await handler('t1')
+    expect(savedDueAt).toEqual(min(122))
+    expect(dueComment).toHaveBeenCalledWith('t1', min(122))
   })
 })
