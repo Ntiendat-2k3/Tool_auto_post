@@ -37,3 +37,5 @@ export function publish(
       return publishReel(graph, input, opts)
   }
 }
+
+export { fetchPageAbout, updatePageAbout } from './page-bio'

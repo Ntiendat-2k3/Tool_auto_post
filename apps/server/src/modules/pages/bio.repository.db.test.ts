@@ -11,6 +11,7 @@ import {
   pageGroups,
   pages,
 } from '../../db/schema'
+import { createBioService } from './bio.service'
 import { createPagesRepository } from './pages.repository'
 
 const envFile = resolve(import.meta.dirname, '../../../../../.env')
@@ -127,3 +128,104 @@ describe.skipIf(!url)('bio schema (Postgres)', () => {
       ).toEqual([])
     }))
 })
+
+it.skipIf(!url)(
+  'guards duplicate and stale actions, recounts and restores empty bio',
+  () =>
+    inTx(async (db) => {
+      const { createBioRepository } = await import('./bio.repository')
+      const repo = createBioRepository(db)
+      const pageId = randomUUID()
+      await db.insert(pages).values({ id: pageId, name: 'a' })
+      const { id } = await repo.createBatchWithItems(
+        { scope: 'page', mode: 'single', groupId: null, poolId: null },
+        [{ pageId, pageName: 'a', nextAbout: 'new' }],
+      )
+      const apply = { batchId: id, action: 'apply' } as const
+      const undo = { batchId: id, action: 'undo' } as const
+      expect(await repo.claimQueuedBatch(undo)).toBeNull()
+      const item = (await repo.claimQueuedBatch(apply))?.[0]
+      if (!item) throw Error('not claimed')
+      expect(await repo.claimQueuedBatch(apply)).toBeNull()
+      await repo.updateItem(item, { status: 'succeeded', previousAbout: '' })
+      await repo.finalizeBatchWithCounts(apply)
+      expect(await repo.getBatch(id)).toMatchObject({
+        doneCount: 1,
+        status: 'completed',
+      })
+      await repo.transitionToUndoQueued(id)
+      expect(await repo.claimQueuedBatch(apply)).toBeNull()
+      const restore = (await repo.claimQueuedBatch(undo))?.[0]
+      if (!restore) throw Error('not claimed')
+      await repo.updateItem(restore, { status: 'undone' })
+      await repo.finalizeBatchWithCounts(undo)
+      expect(await repo.getBatch(id)).toMatchObject({
+        doneCount: 1,
+        undoneCount: 1,
+        status: 'undone',
+      })
+      expect(await createPagesRepository(db).get(pageId)).toMatchObject({
+        about: '',
+      })
+    }),
+)
+
+it.skipIf(!url)(
+  'recovers rejected enqueue only while queued and allows undo retry',
+  () =>
+    inTx(async (db) => {
+      const { createBioRepository } = await import('./bio.repository')
+
+      const repo = createBioRepository(db)
+      const pageId = randomUUID()
+      await db.insert(pages).values({ id: pageId, name: 'a' })
+      let id = ''
+      let claim = false
+      const service = createBioService({
+        repo,
+        pools: {} as never,
+        enqueueBioBatch: async (job) => {
+          id = job.batchId
+          if (claim) await repo.claimQueuedBatch(job)
+          throw Error('sensitive')
+        },
+      })
+      const input = {
+        scope: 'page',
+        pageId,
+        mode: 'single',
+        about: 'test',
+      } as const
+      await expect(service.startBatch(input)).rejects.toMatchObject({
+        status: 503,
+      })
+      expect(await repo.getBatch(id)).toMatchObject({
+        status: 'completed',
+        failedCount: 1,
+        items: [{ status: 'failed' }],
+      })
+      expect(JSON.stringify(await repo.getBatch(id))).not.toContain('sensitive')
+      claim = true
+      await expect(service.startBatch(input)).rejects.toMatchObject({
+        status: 503,
+      })
+      const batch = await repo.getBatch(id)
+      expect(batch).toMatchObject({
+        status: 'running',
+        items: [{ status: 'pending' }],
+      })
+      await db
+        .update(bioBatchItems)
+        .set({ status: 'succeeded' })
+        .where(eq(bioBatchItems.batchId, id))
+      await repo.finalizeBatchWithCounts({ batchId: id, action: 'apply' })
+      claim = false
+      await expect(service.undoBatch(id)).rejects.toMatchObject({ status: 503 })
+      expect(await repo.getBatch(id)).toMatchObject({
+        status: 'completed',
+        doneCount: 1,
+        items: [{ status: 'succeeded' }],
+      })
+      expect(await repo.transitionToUndoQueued(id)).toBe(true)
+    }),
+)

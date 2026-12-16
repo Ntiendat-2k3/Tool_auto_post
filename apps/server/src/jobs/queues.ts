@@ -22,7 +22,9 @@ export const MEDIA_CLEANUP = 'media-cleanup'
 /** Cao hơn nhiều so với thời gian upload video/reel dài nhất (mặc định pg-boss chỉ 15 phút). */
 export const PUBLISH_EXPIRE_SECONDS = 2 * 60 * 60
 
+export const BIO_BATCH = 'bio-batch'
 const QUEUES = [
+  BIO_BATCH,
   PUBLISH_TARGET,
   PUSH_FB_SCHEDULE,
   POST_DUE_COMMENT,
@@ -97,4 +99,10 @@ export async function enqueueConfirm(
     { targetId, attempt } satisfies ConfirmJob,
     { startAfter: at, retryLimit: 0 },
   )
+}
+
+export type BioBatchJob = { batchId: string; action: 'apply' | 'undo' }
+export async function enqueueBioBatch(boss: PgBoss, job: BioBatchJob) {
+  const id = await boss.send(BIO_BATCH, job, { retryLimit: 0 })
+  if (id === null) throw new Error('Bio job was not queued')
 }

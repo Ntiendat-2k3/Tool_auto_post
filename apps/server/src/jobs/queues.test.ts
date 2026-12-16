@@ -60,3 +60,21 @@ describe('queues', () => {
     })
   })
 })
+
+it('queues bio without retries', async () => {
+  const { BIO_BATCH, enqueueBioBatch } = await import('./queues')
+  const send = vi.fn().mockResolvedValue('job')
+  const job = { batchId: 'b', action: 'apply' } as const
+  await enqueueBioBatch({ send } as unknown as PgBoss, job)
+  expect(send).toHaveBeenCalledWith(BIO_BATCH, job, { retryLimit: 0 })
+})
+
+it('rejects a null job id', async () => {
+  const { enqueueBioBatch } = await import('./queues')
+  await expect(
+    enqueueBioBatch(
+      { send: vi.fn().mockResolvedValue(null) } as unknown as PgBoss,
+      { batchId: 'b', action: 'apply' },
+    ),
+  ).rejects.toThrow()
+})
