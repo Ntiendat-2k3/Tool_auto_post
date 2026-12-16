@@ -1,11 +1,21 @@
+import { ExclamationCircleOutlined } from '@ant-design/icons'
 import { TARGET_STATUSES, type TargetDto, type TargetStatus } from '@tap/shared'
-import { Alert, Input, Modal, message, Select } from 'antd'
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Input,
+  Modal,
+  message,
+  Select,
+  Tooltip,
+} from 'antd'
 import dayjs from 'dayjs'
 import type { CSSProperties } from 'react'
 import { useState } from 'react'
 import { KIND_LABEL } from '../../../shared/lib/labels'
 import { formatVn, TZ } from '../../../shared/lib/time'
-import { panelStyle, usePalette } from '../../../shared/ui/atoms/design'
+import { panelStyle, Tag, usePalette } from '../../../shared/ui/atoms/design'
 import { TargetStatusBadge } from '../../../shared/ui/molecules/TargetStatusBadge'
 import { useGroups } from '../../pages/groups.api'
 import { usePages } from '../../pages/use-pages'
@@ -17,6 +27,10 @@ import {
   type TargetAction,
 } from '../target-actions'
 import { useTargetMutations, useTargets } from '../use-queue'
+import {
+  BackfillCommentModal,
+  isEligibleForBackfill,
+} from './BackfillCommentModal'
 import { EditTargetModal } from './EditTargetModal'
 import { RescheduleModal } from './RescheduleModal'
 
@@ -29,7 +43,7 @@ const MAIN_FILTERS: TargetStatus[] = [
   'failed',
   'missed',
 ]
-const GRID = '120px minmax(0, 1fr) 90px 150px 250px'
+const GRID = '36px 120px minmax(0, 1fr) 90px 150px 250px'
 
 function dayLabel(iso: string): string {
   const d = dayjs(iso).tz(TZ).startOf('day')
@@ -59,9 +73,19 @@ type Dialog =
 export function QueueTable({
   filter,
   onFilterChange,
+  selectedIds: controlledSelectedIds,
+  onSelectedIdsChange,
+  backfillOpen: controlledBackfillOpen,
+  onBackfillOpenChange,
+  showBackfillAction = true,
 }: {
   filter: TargetFilter
   onFilterChange: (f: TargetFilter) => void
+  selectedIds?: string[]
+  onSelectedIdsChange?: (ids: string[]) => void
+  backfillOpen?: boolean
+  onBackfillOpenChange?: (open: boolean) => void
+  showBackfillAction?: boolean
 }) {
   const p = usePalette()
   const [search, setSearch] = useState('')
@@ -69,11 +93,17 @@ export function QueueTable({
   const setStatus = (s: TargetStatus | undefined) =>
     onFilterChange({ ...filter, status: s })
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [internalSelectedIds, setInternalSelectedIds] = useState<string[]>([])
+  const [internalBackfillOpen, setInternalBackfillOpen] = useState(false)
+  const selectedIds = controlledSelectedIds ?? internalSelectedIds
+  const setSelectedIds = onSelectedIdsChange ?? setInternalSelectedIds
+  const backfillOpen = controlledBackfillOpen ?? internalBackfillOpen
+  const setBackfillOpen = onBackfillOpenChange ?? setInternalBackfillOpen
   const pages = usePages()
   const groups = useGroups()
   // Đếm theo danh sách đã tải (lọc trang/nhóm), lọc trạng thái ở client.
   const query = useTargets({ pageId, groupId })
-  const { cancel, retry, update, schedule } = useTargetMutations()
+  const { cancel, retry, update, schedule, backfill } = useTargetMutations()
 
   const all = query.data ?? []
   const counts = new Map<TargetStatus, number>()
@@ -86,6 +116,32 @@ export function QueueTable({
         t.renderedContent.toLowerCase().includes(q) ||
         t.pageName.toLowerCase().includes(q)),
   )
+
+  const selectedSet = new Set(selectedIds)
+  const selectedTargets = all.filter((t) => selectedSet.has(t.id))
+  const eligibleCount = selectedTargets.filter(isEligibleForBackfill).length
+  const visibleIds = rows.map((r) => r.id)
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedSet.has(id))
+  const someVisibleSelected = visibleIds.some((id) => selectedSet.has(id))
+
+  const toggleAllVisible = (checked: boolean) => {
+    if (checked) {
+      const merged = new Set([...selectedIds, ...visibleIds])
+      setSelectedIds([...merged])
+    } else {
+      const visible = new Set(visibleIds)
+      setSelectedIds(selectedIds.filter((id) => !visible.has(id)))
+    }
+  }
+
+  const toggleOne = (id: string, checked: boolean) => {
+    if (checked) {
+      if (!selectedSet.has(id)) setSelectedIds([...selectedIds, id])
+    } else {
+      setSelectedIds(selectedIds.filter((x) => x !== id))
+    }
+  }
 
   const run = async (job: Promise<unknown>, ok: string) => {
     try {
@@ -266,10 +322,46 @@ export function QueueTable({
               label: g.name,
             }))}
           />
+          {showBackfillAction && (
+            <Button
+              size="large"
+              shape="round"
+              type="primary"
+              disabled={selectedTargets.length === 0}
+              onClick={() => setBackfillOpen(true)}
+            >
+              {selectedTargets.length > 0
+                ? `Rải bù comment (${selectedTargets.length})`
+                : 'Rải bù comment'}
+            </Button>
+          )}
         </div>
       </div>
+      {selectedTargets.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 12,
+            padding: '10px 16px',
+            borderRadius: 10,
+            background: p.panel,
+            fontSize: 13,
+            color: p.text2,
+          }}
+        >
+          <span>
+            Đã chọn <strong>{selectedTargets.length}</strong> bài (
+            <strong>{eligibleCount}</strong> bài đủ điều kiện rải bù)
+          </span>
+          <Button size="small" shape="round" onClick={() => setSelectedIds([])}>
+            Bỏ chọn
+          </Button>
+        </div>
+      )}
       {query.isError && (
-        <Alert type="error" showIcon message={query.error.message} />
+        <Alert type="error" showIcon title={query.error.message} />
       )}
       <section
         aria-label="Danh sách bài"
@@ -295,6 +387,12 @@ export function QueueTable({
               color: p.dim,
             }}
           >
+            <Checkbox
+              aria-label="Chọn tất cả"
+              checked={allVisibleSelected}
+              indeterminate={someVisibleSelected && !allVisibleSelected}
+              onChange={(e) => toggleAllVisible(e.target.checked)}
+            />
             <span>Lịch</span>
             <span>Bài · trang</span>
             <span>Loại</span>
@@ -317,6 +415,33 @@ export function QueueTable({
           )}
           {rows.map((t) => {
             const actions = allowedActions(t.status)
+            const activeComments = (t.comments ?? []).filter(
+              (c) => c.status !== 'cancelled',
+            )
+            const totalComments =
+              activeComments.length > 0
+                ? activeComments.length
+                : t.renderedComment?.trim()
+                  ? 1
+                  : 0
+            const postedComments =
+              activeComments.length > 0
+                ? activeComments.filter((c) => c.status === 'posted').length
+                : t.renderedComment?.trim() &&
+                    t.status === 'published' &&
+                    !t.commentWarning
+                  ? 1
+                  : 0
+            const failedComments = activeComments.filter(
+              (c) => c.status === 'failed',
+            )
+            const commentImages = activeComments.filter((c) =>
+              Boolean(c.mediaId || c.mediaUrl),
+            ).length
+            const failedDetails = failedComments
+              .map((c) => c.errorMessage)
+              .filter((m): m is string => Boolean(m))
+              .join('; ')
             return (
               <div
                 key={t.id}
@@ -329,6 +454,11 @@ export function QueueTable({
                   borderTop: `1px solid ${p.rowLine}`,
                 }}
               >
+                <Checkbox
+                  aria-label={`Chọn ${t.pageName} - ${t.id}`}
+                  checked={selectedSet.has(t.id)}
+                  onChange={(e) => toggleOne(t.id, e.target.checked)}
+                />
                 <div>
                   <div
                     style={{
@@ -361,6 +491,52 @@ export function QueueTable({
                   <div style={{ fontSize: 13, color: p.muted, marginTop: 3 }}>
                     {t.pageName}
                   </div>
+                  {totalComments > 0 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                        alignItems: 'center',
+                        marginTop: 6,
+                      }}
+                    >
+                      <Tag
+                        color={
+                          postedComments === totalComments
+                            ? p.mint
+                            : failedComments.length > 0
+                              ? p.amber
+                              : p.sky
+                        }
+                        bg={p.badgeBg}
+                      >
+                        {postedComments}/{totalComments} đã comment
+                      </Tag>
+                      {commentImages > 0 && (
+                        <Tag color={p.lilac} bg="rgba(180,163,242,.16)">
+                          {commentImages} ảnh
+                        </Tag>
+                      )}
+                      {failedComments.length > 0 && (
+                        <Tooltip
+                          title={
+                            failedDetails ||
+                            `${failedComments.length} comment gửi lỗi`
+                          }
+                        >
+                          <span>
+                            <Tag color={p.rose} bg={p.badgeBg}>
+                              <ExclamationCircleOutlined
+                                style={{ marginRight: 4 }}
+                              />
+                              {failedComments.length} lỗi
+                            </Tag>
+                          </span>
+                        </Tooltip>
+                      )}
+                    </div>
+                  )}
                   {t.errorMessage && (
                     <div style={{ fontSize: 13, color: p.rose, marginTop: 6 }}>
                       {t.errorMessage}
@@ -484,6 +660,15 @@ export function QueueTable({
                   'Đã đổi giờ đăng',
                 ))
           }
+        />
+      )}
+      {backfillOpen && (
+        <BackfillCommentModal
+          open
+          targets={selectedTargets}
+          busy={backfill.isPending}
+          onClose={() => setBackfillOpen(false)}
+          onSubmit={(body) => backfill.mutateAsync(body)}
         />
       )}
     </div>

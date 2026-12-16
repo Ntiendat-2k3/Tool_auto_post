@@ -1,4 +1,10 @@
-import type { AssignablePoolKind, ContentMode, PageDto } from '@tap/shared'
+import type {
+  AssignablePoolKind,
+  CommentImageMode,
+  CommentMode,
+  ContentMode,
+  PageDto,
+} from '@tap/shared'
 import { usePalette } from '../../../shared/ui/atoms/design'
 import type { PoolSummary } from '../../pools/pools.api'
 
@@ -10,6 +16,13 @@ export type FolderModeNote = {
   mode: ContentMode
   poolName: string | null
   linkedLinkPoolName: string | null
+}
+
+export type CommentConfigNote = {
+  pageId: string
+  pageName: string
+  summaryText: string
+  tone: 'muted' | 'sky'
 }
 
 export type PoolCoverage = {
@@ -27,6 +40,8 @@ export type PoolCoverage = {
   linkedLinkPools: string[]
   /** Các trang đặt chế độ chỉ áp dụng cho thư mục nhập (filename*, sequential). */
   folderOnlyModes: FolderModeNote[]
+  /** Chi tiết cấu hình comment của từng trang (khi kind === 'comment'). */
+  commentConfigs: CommentConfigNote[]
 }
 
 const FOLDER_MODE_LABEL: Record<ContentMode, string> = {
@@ -48,6 +63,81 @@ function isFolderOnlyMode(
   )
 }
 
+function describeCommentConfig(
+  pageName: string,
+  s: PoolSummary,
+): CommentConfigNote | null {
+  const commentMode: CommentMode | null = s.commentMode ?? null
+  const commentCount = s.commentCount ?? null
+  const imageMode: CommentImageMode | null = s.imageMode ?? null
+  const imagePoolName = s.imagePoolName ?? null
+  const imageCount = s.imageCount ?? 1
+  const poolName = s.comment?.poolName ?? null
+
+  if (imageMode === 'folder_named' || imageMode === 'folder_silent') {
+    const poolPart = imagePoolName ? ` · Kho "${imagePoolName}"` : ''
+    return {
+      pageId: pageName,
+      pageName,
+      summaryText: `${pageName}: Ảnh: ${imageMode} (${imageCount} ảnh)${poolPart}`,
+      tone: 'muted',
+    }
+  }
+
+  if (imageMode === 'stt') {
+    const commentPart = poolName ? ` ("${poolName}")` : ''
+    const imagePart = imagePoolName ? ` ("${imagePoolName}")` : ''
+    return {
+      pageId: pageName,
+      pageName,
+      summaryText: `${pageName}: Khớp STT${commentPart} · Ảnh: stt${imagePart} (chỉ áp dụng cho thư mục nhập)`,
+      tone: 'sky',
+    }
+  }
+
+  if (commentMode === 'none') {
+    return {
+      pageId: pageName,
+      pageName,
+      summaryText: `${pageName}: Không tự động comment (none)`,
+      tone: 'muted',
+    }
+  }
+
+  if (commentMode === 'filename') {
+    return {
+      pageId: pageName,
+      pageName,
+      summaryText: `${pageName}: comment theo Tên tệp (filename) · chỉ áp dụng cho thư mục nhập`,
+      tone: 'sky',
+    }
+  }
+
+  if (commentMode === 'sequential') {
+    const poolPart = poolName ? ` ("${poolName}")` : ''
+    return {
+      pageId: pageName,
+      pageName,
+      summaryText: `${pageName}: comment Khớp STT (sequential)${poolPart} · chỉ áp dụng cho thư mục nhập`,
+      tone: 'sky',
+    }
+  }
+
+  if (commentMode === 'random' || (s.comment && commentCount !== null)) {
+    const countLabel =
+      commentCount !== null ? `${commentCount} comment/bài` : 'rải hết kho'
+    const poolPart = poolName ? ` · Kho "${poolName}"` : ''
+    return {
+      pageId: pageName,
+      pageName,
+      summaryText: `${pageName}: ${countLabel}${poolPart}`,
+      tone: 'muted',
+    }
+  }
+
+  return null
+}
+
 /** Kho sẽ bốc cho các trang đã chọn, theo một loại (caption/comment/link). */
 export function poolCoverage(
   kind: AssignablePoolKind,
@@ -59,6 +149,7 @@ export function poolCoverage(
   const missing: PageDto[] = []
   const linkedLinkPools = new Set<string>()
   const folderOnlyModes: FolderModeNote[] = []
+  const commentConfigs: CommentConfigNote[] = []
   let usableCount = 0
 
   for (const pg of pages) {
@@ -74,6 +165,31 @@ export function poolCoverage(
         linkedLinkPoolName: s.linkedLinkPoolName ?? null,
       })
       continue
+    }
+
+    if (kind === 'comment') {
+      const note = describeCommentConfig(pg.name, s)
+      if (note) {
+        commentConfigs.push({ ...note, pageId: pg.id })
+      }
+      if (s.imageMode === 'folder_named' || s.imageMode === 'folder_silent') {
+        if (s.imagePoolName) {
+          usable.add(s.imagePoolName)
+          usableCount += 1
+        }
+        continue
+      }
+      if (
+        s.commentMode === 'none' ||
+        s.commentMode === 'filename' ||
+        s.commentMode === 'sequential' ||
+        s.imageMode === 'stt'
+      ) {
+        if (s.comment && s.comment.itemCount === 0) {
+          empty.add(s.comment.poolName)
+        }
+        continue
+      }
     }
 
     const pool = s[kind]
@@ -96,13 +212,14 @@ export function poolCoverage(
     some: usableCount > 0,
     linkedLinkPools: [...linkedLinkPools],
     folderOnlyModes,
+    commentConfigs,
   }
 }
 
 /**
  * Ghi chú dưới ô nhập khi ô đang trống: kho nào sẽ được bốc, trang nào đang đặt
- * chế độ thư mục nhập (`filename*`, `sequential`), Link Pool đi kèm, trang nào
- * không có kho, và cảnh báo kho đã gán mà chưa có mục.
+ * chế độ thư mục nhập (`filename*`, `sequential`), cấu hình comment chi tiết,
+ * Link Pool đi kèm, trang nào không có kho, và cảnh báo kho đã gán mà chưa có mục.
  */
 export function PoolNote({
   coverage,
@@ -113,11 +230,19 @@ export function PoolNote({
   showMissing?: boolean
 }) {
   const p = usePalette()
-  const { usable, empty, missing, linkedLinkPools, folderOnlyModes } = coverage
+  const {
+    usable,
+    empty,
+    missing,
+    linkedLinkPools,
+    folderOnlyModes,
+    commentConfigs,
+  } = coverage
   if (
     usable.length === 0 &&
     empty.length === 0 &&
-    folderOnlyModes.length === 0
+    folderOnlyModes.length === 0 &&
+    commentConfigs.length === 0
   ) {
     return null
   }
@@ -145,6 +270,14 @@ export function PoolNote({
             : ''}
         </span>
       )}
+      {commentConfigs.map((item) => (
+        <span
+          key={item.pageId}
+          style={{ color: item.tone === 'sky' ? p.sky : p.muted }}
+        >
+          {item.summaryText}
+        </span>
+      ))}
       {folderOnlyModes.map((item) => {
         const poolPart = item.poolName ? ` ("${item.poolName}")` : ''
         const linkPart = item.linkedLinkPoolName

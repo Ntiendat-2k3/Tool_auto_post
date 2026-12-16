@@ -213,4 +213,153 @@ describe('ComposerForm', () => {
     const folderLine = screen.getByText(/Trang B: đang đặt chế độ/)
     expect(folderLine.textContent).toContain('Link Phim B')
   })
+
+  it('cho phép nhập nhiều tầng comment kèm upload ảnh và gửi comments + renderedComments preview', async () => {
+    const mediaUuid = '11111111-1111-4111-8111-111111111111'
+    const previewTargets: PlannedTarget[] = [
+      {
+        pageId: 'p1',
+        scheduledAt: '2026-12-09T01:00:00.000Z',
+        renderedContent: 'Bài viết test',
+        renderedComment: 'Tầng 1',
+        renderedComments: [
+          {
+            text: 'Tầng 1',
+            mediaId: mediaUuid,
+            mediaUrl: `/api/media/${mediaUuid}/file`,
+          },
+          { text: 'Tầng 2', mediaId: null, mediaUrl: null },
+        ],
+      },
+    ]
+    const onPreview = vi.fn().mockResolvedValue(previewTargets)
+    const onConfirm = vi.fn().mockResolvedValue(undefined)
+    const onUpload = vi.fn().mockResolvedValue({
+      id: mediaUuid,
+      kind: 'image',
+      warnings: [],
+    })
+
+    render(
+      <ComposerForm
+        pages={pages}
+        onPreview={onPreview}
+        onConfirm={onConfirm}
+        onUpload={onUpload}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText('Nội dung'), {
+      target: { value: 'Bài viết test' },
+    })
+    fireEvent.change(screen.getByLabelText('Nội dung comment tầng 1'), {
+      target: { value: 'Tầng 1' },
+    })
+
+    const fileInput = screen.getByTestId('comment-image-input-0')
+    const file = new File(['img'], 'comment1.jpg', { type: 'image/jpeg' })
+    fireEvent.change(fileInput, { target: { files: [file] } })
+
+    await waitFor(() => expect(onUpload).toHaveBeenCalledWith(file, 'image'))
+    await screen.findByAltText('Ảnh comment tầng 1')
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /\+ Thêm tầng comment/ }),
+    )
+    fireEvent.change(screen.getByLabelText('Nội dung comment tầng 2'), {
+      target: { value: 'Tầng 2' },
+    })
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('button', { name: /Xem trước lịch/ }))
+
+    await waitFor(() => expect(onPreview).toHaveBeenCalled())
+    expect(onPreview.mock.calls[0]?.[0]).toMatchObject({
+      firstComment: 'Tầng 1',
+      comments: [
+        { text: 'Tầng 1', mediaId: mediaUuid },
+        { text: 'Tầng 2', mediaId: null },
+      ],
+    })
+
+    expect(await screen.findByText(/2 comment/)).toBeTruthy()
+    expect(screen.getByText(/1 ảnh/)).toBeTruthy()
+  })
+
+  it('PoolNote hiển thị chi tiết commentMode, commentCount, rải hết kho và Ảnh kèm', () => {
+    const twoPages: PageDto[] = [
+      ...pages,
+      {
+        id: 'p2',
+        name: 'Trang B',
+        pictureUrl: null,
+        status: 'active',
+        publishMode: 'tool',
+        groupId: null,
+        rule: null,
+      },
+      {
+        id: 'p3',
+        name: 'Trang C',
+        pictureUrl: null,
+        status: 'active',
+        publishMode: 'tool',
+        groupId: null,
+        rule: null,
+      },
+    ]
+
+    render(
+      <ComposerForm
+        pages={twoPages}
+        poolSummaries={{
+          p1: {
+            caption: null,
+            comment: { poolName: 'Kho Cmt 5', itemCount: 10 },
+            link: null,
+            commentMode: 'random',
+            commentCount: 5,
+            imageMode: null,
+            imagePoolName: null,
+            imageCount: null,
+          },
+          p2: {
+            caption: null,
+            comment: { poolName: 'Kho Cmt All', itemCount: 8 },
+            link: null,
+            commentMode: 'random',
+            commentCount: null,
+            imageMode: null,
+            imagePoolName: null,
+            imageCount: null,
+          },
+          p3: {
+            caption: null,
+            comment: null,
+            link: null,
+            commentMode: null,
+            commentCount: null,
+            imageMode: 'folder_named',
+            imagePoolName: 'Kho Ảnh Tên File',
+            imageCount: 2,
+          },
+        }}
+        onPreview={vi.fn()}
+        onConfirm={vi.fn()}
+        onUpload={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang B' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang C' }))
+
+    expect(screen.getByText(/5 comment\/bài/)).toBeTruthy()
+    expect(screen.getByText(/rải hết kho/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Trang C: Ảnh: folder_named \(2 ảnh\) · Kho "Kho Ảnh Tên File"/,
+      ),
+    ).toBeTruthy()
+  })
 })

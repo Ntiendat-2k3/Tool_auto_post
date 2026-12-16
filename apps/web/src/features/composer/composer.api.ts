@@ -32,6 +32,10 @@ export function uploadMedia(
   })
 }
 
+export function uploadCommentImage(file: File): Promise<MediaUpload> {
+  return uploadMedia(file, 'image')
+}
+
 export function previewPost(draft: PostDraft): Promise<PlannedTarget[]> {
   return http('/api/posts/preview', {
     method: 'POST',

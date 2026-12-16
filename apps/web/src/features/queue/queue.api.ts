@@ -1,4 +1,6 @@
 import {
+  type BackfillCommentsBody,
+  renderedCommentItemSchema,
   type TargetDto,
   type TargetStatus,
   targetDto,
@@ -12,8 +14,19 @@ import { CONFLICT_MESSAGE } from './target-actions'
 const variantSchema = z.object({
   renderedContent: z.string(),
   renderedComment: z.string().nullable(),
+  renderedComments: z.array(renderedCommentItemSchema).optional(),
 })
 export type Variant = z.infer<typeof variantSchema>
+
+export const backfillCommentsResultSchema = z.object({
+  queued: z.number().int(),
+  skipped: z.number().int(),
+  skippedReasons: z.record(z.string(), z.string()),
+  targetIds: z.array(z.string()),
+})
+export type BackfillCommentsResult = z.infer<
+  typeof backfillCommentsResultSchema
+>
 
 export type TargetFilter = {
   pageId?: string
@@ -113,4 +126,14 @@ export function fetchVariant(id: string): Promise<Variant> {
   return guard(
     http(`/api/targets/${enc(id)}/variant`, { schema: variantSchema }),
   )
+}
+
+export function backfillComments(
+  body: BackfillCommentsBody,
+): Promise<BackfillCommentsResult> {
+  return http('/api/targets/backfill-comment', {
+    method: 'POST',
+    json: body,
+    schema: backfillCommentsResultSchema,
+  })
 }

@@ -19,6 +19,12 @@ import {
   Segmented,
   usePalette,
 } from '../../../shared/ui/atoms/design'
+import {
+  CommentDraftList,
+  type CommentDraftRow,
+  createCommentRow,
+  toCommentDraftItems,
+} from '../../../shared/ui/molecules/CommentDraftList'
 import type { MediaPurpose, MediaUpload } from '../composer.api'
 import { type MediaItem, MediaPicker } from './MediaPicker'
 import { PoolNote, type PoolSummaries, poolCoverage } from './PoolNote'
@@ -85,7 +91,9 @@ export function ComposerForm({
   const [kind, setKind] = useState<PostKind>('text')
   const [content, setContent] = useState('')
   const [linkUrl, setLinkUrl] = useState('')
-  const [firstComment, setFirstComment] = useState('')
+  const [comments, setComments] = useState<CommentDraftRow[]>(() => [
+    createCommentRow(),
+  ])
   const [media, setMedia] = useState<MediaItem[]>([])
   const [pageIds, setPageIds] = useState<string[]>([])
   const [scheduleMode, setScheduleMode] = useState<ScheduleMode>('now')
@@ -105,10 +113,14 @@ export function ComposerForm({
   }
 
   const hasMedia = kind === 'photos' || kind === 'video' || kind === 'reel'
-  const uploading = media.some((m) => m.status === 'uploading')
+  const uploading =
+    media.some((m) => m.status === 'uploading') ||
+    comments.some((c) => Boolean(c.uploading))
   const mediaIds = media.flatMap((m) =>
     m.status === 'done' && m.mediaId ? [m.mediaId] : [],
   )
+  const normalizedComments = toCommentDraftItems(comments)
+  const commentsHaveError = comments.some((c) => Boolean(c.uploadError))
 
   const selectedPages = activePages.filter((x) => pageIds.includes(x.id))
   const captionPool = poolCoverage('caption', selectedPages, poolSummaries)
@@ -119,7 +131,10 @@ export function ComposerForm({
     kind,
     content,
     linkUrl: kind === 'link' ? linkUrl.trim() || undefined : undefined,
-    firstComment: firstComment.trim() ? firstComment : undefined,
+    firstComment: normalizedComments[0]?.text.trim()
+      ? normalizedComments[0].text
+      : undefined,
+    comments: normalizedComments.length > 0 ? normalizedComments : undefined,
     mediaIds: hasMedia ? mediaIds : [],
     pageIds,
     schedule:
@@ -136,6 +151,8 @@ export function ComposerForm({
     validationError = 'Chọn thời điểm đăng'
   } else if (media.some((m) => m.status === 'error')) {
     validationError = 'Có tệp tải lên lỗi, hãy xoá tệp đó'
+  } else if (commentsHaveError) {
+    validationError = 'Có ảnh bình luận tải lên lỗi, hãy thử lại hoặc gỡ ảnh'
   } else if (kind === 'link' && !draftInput.linkUrl && !linkPool.some) {
     // Trống link chỉ hợp lệ khi có trang được chọn có kho link (bốc một lần cho cả bài).
     validationError = 'Bài link cần linkUrl'
@@ -354,15 +371,17 @@ export function ComposerForm({
           </Field>
         )}
 
-        <Field label="Comment đầu bài" htmlFor="composer-comment">
-          <Input
-            id="composer-comment"
-            size="large"
-            value={firstComment}
-            placeholder="Không bắt buộc, cũng hỗ trợ spintax"
-            onChange={(e) => edit(() => setFirstComment(e.target.value))}
+        <Field label="Comment đầu bài" htmlFor="composer-comment-0">
+          <CommentDraftList
+            items={comments}
+            firstInputId="composer-comment-0"
+            placeholder="Không bắt buộc, hỗ trợ spintax, {caption}, {link}"
+            onUpload={(file) => onUpload(file, 'image')}
+            onChange={(updater) => edit(() => setComments(updater))}
           />
-          {firstComment.trim() === '' && <PoolNote coverage={commentPool} />}
+          {normalizedComments.length === 0 && (
+            <PoolNote coverage={commentPool} />
+          )}
         </Field>
 
         <Field label="Đăng lên trang">
@@ -476,7 +495,7 @@ export function ComposerForm({
               style={{ margin: '8px 0 12px' }}
               type="error"
               showIcon
-              message={error}
+              title={error}
             />
           )}
           {targets ? (

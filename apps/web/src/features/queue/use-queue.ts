@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { UpdateTarget } from '@tap/shared'
+import type { BackfillCommentsBody, UpdateTarget } from '@tap/shared'
 import { ApiError } from '../../shared/lib/http'
 import {
+  backfillComments,
   cancelTarget,
   cleanupPublishedMedia,
   fetchTargets,
@@ -46,6 +47,10 @@ export function useTargetMutations() {
     update: useMutation({
       mutationFn: (v: { id: string; body: UpdateTarget }) =>
         updateTarget(v.id, v.body),
+      ...opts,
+    }),
+    backfill: useMutation({
+      mutationFn: (body: BackfillCommentsBody) => backfillComments(body),
       ...opts,
     }),
   }

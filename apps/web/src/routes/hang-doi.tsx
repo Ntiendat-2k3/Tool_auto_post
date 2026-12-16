@@ -28,6 +28,8 @@ function QueuePage() {
   const p = usePalette()
   const pages = usePages()
   const [filter, setFilter] = useState<TargetFilter>({})
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [backfillOpen, setBackfillOpen] = useState(false)
   const { cleanup } = useTargetMutations()
   const n = pages.data?.length
   const outline = { ...pillStyle(p, 'outline'), fontFamily: 'inherit' }
@@ -88,6 +90,20 @@ function QueuePage() {
             </button>
             <button
               type="button"
+              disabled={selectedIds.length === 0}
+              onClick={() => setBackfillOpen(true)}
+              style={{
+                ...outline,
+                opacity: selectedIds.length === 0 ? 0.5 : 1,
+                cursor: selectedIds.length === 0 ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {selectedIds.length > 0
+                ? `Rải bù comment (${selectedIds.length})`
+                : 'Rải bù comment'}
+            </button>
+            <button
+              type="button"
               disabled={cleanup.isPending}
               onClick={confirmCleanup}
               style={outline}
@@ -98,7 +114,15 @@ function QueuePage() {
           </>
         }
       />
-      <QueueTable filter={filter} onFilterChange={setFilter} />
+      <QueueTable
+        filter={filter}
+        onFilterChange={setFilter}
+        selectedIds={selectedIds}
+        onSelectedIdsChange={setSelectedIds}
+        backfillOpen={backfillOpen}
+        onBackfillOpenChange={setBackfillOpen}
+        showBackfillAction={false}
+      />
     </div>
   )
 }
