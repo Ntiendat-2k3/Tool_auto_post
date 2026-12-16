@@ -1,4 +1,7 @@
 import type {
+  AssignmentMode,
+  CommentImageMode,
+  CommentMode,
   ContentMode,
   PoolAssignmentDto,
   PoolDto,
@@ -11,6 +14,7 @@ import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import {
   contentPools,
+  media,
   pages,
   poolAssignments,
   poolItems,
@@ -25,38 +29,65 @@ export type PoolItemRow = {
   text: string
   usedRound: number
   seq?: number | null
+  mediaId?: string | null
+  mediaPath?: string | null
 }
 export type AssignPoolInput = {
   ownerType: PoolOwnerType
   ownerId: string
   kind: PoolKind
   poolId: string | null
-  mode?: ContentMode | null
+  mode?: AssignmentMode | null
   linkPoolId?: string | null
+  commentCount?: number | null
+  imageMode?: CommentImageMode | null
+  imagePoolId?: string | null
+  imageCount?: number | null
 }
 export type AssignBulkInput = {
   ownerType: PoolOwnerType
   ownerIds: string[]
   kind: PoolKind
   poolId: string | null
-  mode?: ContentMode | null
+  mode?: AssignmentMode | null
   linkPoolId?: string | null
+  commentCount?: number | null
+  imageMode?: CommentImageMode | null
+  imagePoolId?: string | null
+  imageCount?: number | null
 }
 export type EffectiveContentConfig = {
   mode: ContentMode | null
   pool: PoolDto | null
   linkPool: PoolDto | null
 }
+export type EffectiveCommentConfig = {
+  mode: CommentMode | null
+  pool: PoolDto | null
+  commentCount: number | null
+  imageMode: CommentImageMode | null
+  imagePool: PoolDto | null
+  imageCount: number | null
+  linkedLinkPool: PoolDto | null
+}
 
 type DbClient = ReturnType<typeof createDb>['db']
 type DbExecutor = Pick<DbClient, 'select' | 'insert' | 'update' | 'delete'>
+
+function uniqueMediaIds(rows: { mediaId: string | null }[]): string[] {
+  return [
+    ...new Set(
+      rows.map((r) => r.mediaId).filter((id): id is string => id !== null),
+    ),
+  ]
+}
 
 function parseAssignArgs(
   ownerTypeOrInput: PoolOwnerType | AssignPoolInput,
   ownerId?: string,
   kind?: PoolKind,
   poolId?: string | null,
-  mode?: ContentMode | null,
+  mode?: AssignmentMode | null,
   linkPoolId?: string | null,
 ): AssignPoolInput {
   if (typeof ownerTypeOrInput === 'object') return ownerTypeOrInput
@@ -83,19 +114,28 @@ export type PoolsRepository = {
       linkedLinkPoolId?: string | null
     },
   ): Promise<void>
-  remove(id: string): Promise<void>
+  remove(id: string): Promise<string[]>
   listItems(poolId: string): Promise<PoolItemDto[]>
   getPoolItems(poolId: string): Promise<PoolItemRow[]>
   getItemBySeq(poolId: string, seq: number): Promise<PoolItemRow | null>
   addItems(poolId: string, texts: string[]): Promise<number>
   replaceItems(poolId: string, texts: string[]): Promise<number>
+  insertImageItems?(
+    poolId: string,
+    items: Array<{ mediaId: string; text: string; seq: number | null }>,
+  ): Promise<number>
+  checkMedia?(
+    ids: string[],
+  ): Promise<
+    Array<{ id: string; kind: 'image' | 'video'; deletedAt: Date | null }>
+  >
   importSequential(
     poolId: string,
     items: SequentialItemInput[],
     mode: 'append' | 'replace',
   ): Promise<{ added: number; updated: number; total: number }>
-  clearItems(poolId: string): Promise<void>
-  removeItem(poolId: string, itemId: string): Promise<void>
+  clearItems(poolId: string): Promise<string[]>
+  removeItem(poolId: string, itemId: string): Promise<string[]>
   /** poolId = null && mode = null ⇒ bỏ gán (xoá dòng gán). */
   assign(input: AssignPoolInput): Promise<void>
   assign(
@@ -103,7 +143,7 @@ export type PoolsRepository = {
     ownerId: string,
     kind: PoolKind,
     poolId: string | null,
-    mode?: ContentMode | null,
+    mode?: AssignmentMode | null,
     linkPoolId?: string | null,
   ): Promise<void>
   assignBulk(input: AssignBulkInput): Promise<void>
@@ -111,6 +151,8 @@ export type PoolsRepository = {
   listAssignments(): Promise<PoolAssignmentDto[]>
   /** Cấu hình lấy nội dung hiệu lực của trang (trang → nhóm). */
   getEffectiveContentConfig(pageId: string): Promise<EffectiveContentConfig>
+  /** Cấu hình bình luận hiệu lực của trang (trang → nhóm). */
+  getEffectiveCommentConfig?(pageId: string): Promise<EffectiveCommentConfig>
   /** Các mục của kho hiệu lực (trang, rồi nhóm). Không có kho ⇒ mảng rỗng. */
   getEffectiveItems(pageId: string, kind: PoolKind): Promise<PoolItemRow[]>
   /** Kho hiệu lực của trang theo loại (trang, rồi nhóm). Không có ⇒ null. */
@@ -151,6 +193,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
         poolId: poolAssignments.poolId,
         mode: poolAssignments.mode,
         linkPoolId: poolAssignments.linkPoolId,
+        commentCount: poolAssignments.commentCount,
+        imageMode: poolAssignments.imageMode,
+        imagePoolId: poolAssignments.imagePoolId,
+        imageCount: poolAssignments.imageCount,
       })
       .from(poolAssignments)
       .where(
@@ -191,7 +237,11 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
   ): Promise<void> {
     const mode = input.mode ?? null
     const linkPoolId = input.linkPoolId ?? null
-    if (input.poolId === null && mode === null) {
+    const commentCount = input.commentCount ?? null
+    const imageMode = input.imageMode ?? null
+    const imagePoolId = input.imagePoolId ?? null
+    const imageCount = input.imageCount ?? null
+    if (input.poolId === null && mode === null && imageMode === null) {
       await executor
         .delete(poolAssignments)
         .where(
@@ -212,6 +262,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
         poolId: input.poolId,
         mode,
         linkPoolId,
+        commentCount,
+        imageMode,
+        imagePoolId,
+        imageCount,
       })
       .onConflictDoUpdate({
         target: [
@@ -223,6 +277,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
           poolId: input.poolId,
           mode,
           linkPoolId,
+          commentCount,
+          imageMode,
+          imagePoolId,
+          imageCount,
         },
       })
   }
@@ -235,8 +293,11 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
         text: poolItems.text,
         usedRound: poolItems.usedRound,
         seq: poolItems.seq,
+        mediaId: poolItems.mediaId,
+        mediaPath: media.path,
       })
       .from(poolItems)
+      .leftJoin(media, eq(media.id, poolItems.mediaId))
       .where(eq(poolItems.poolId, poolId))
   }
 
@@ -270,16 +331,24 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
       await db.update(contentPools).set(set).where(eq(contentPools.id, id))
     },
     async remove(id) {
-      // Mục và gán bị xoá theo FK cascade.
-      await db.delete(contentPools).where(eq(contentPools.id, id))
+      if (!UUID_RE.test(id)) return []
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .delete(poolItems)
+          .where(eq(poolItems.poolId, id))
+          .returning({ mediaId: poolItems.mediaId })
+        await tx.delete(contentPools).where(eq(contentPools.id, id))
+        return uniqueMediaIds(rows)
+      })
     },
     async listItems(poolId) {
       if (!UUID_RE.test(poolId)) return []
-      return db
+      const rows = await db
         .select({
           id: poolItems.id,
           text: poolItems.text,
           seq: poolItems.seq,
+          mediaId: poolItems.mediaId,
         })
         .from(poolItems)
         .where(eq(poolItems.poolId, poolId))
@@ -288,6 +357,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
           poolItems.createdAt,
           poolItems.id,
         )
+      return rows.map((r) => ({
+        ...r,
+        mediaUrl: r.mediaId ? `/api/media/${r.mediaId}/file` : null,
+      }))
     },
     getPoolItems,
     async getItemBySeq(poolId, seq) {
@@ -300,8 +373,11 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
           text: poolItems.text,
           usedRound: poolItems.usedRound,
           seq: poolItems.seq,
+          mediaId: poolItems.mediaId,
+          mediaPath: media.path,
         })
         .from(poolItems)
+        .leftJoin(media, eq(media.id, poolItems.mediaId))
         .where(and(eq(poolItems.poolId, poolId), eq(poolItems.seq, seq)))
       return rows[0] ?? null
     },
@@ -320,6 +396,30 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
         }
       })
       return texts.length
+    },
+    async insertImageItems(poolId, items) {
+      if (items.length === 0) return 0
+      await db.insert(poolItems).values(
+        items.map((item) => ({
+          poolId,
+          text: item.text,
+          mediaId: item.mediaId,
+          seq: item.seq,
+        })),
+      )
+      return items.length
+    },
+    async checkMedia(ids) {
+      const validIds = [...new Set(ids)].filter((id) => UUID_RE.test(id))
+      if (validIds.length === 0) return []
+      return db
+        .select({
+          id: media.id,
+          kind: media.kind,
+          deletedAt: media.deletedAt,
+        })
+        .from(media)
+        .where(inArray(media.id, validIds))
     },
     async importSequential(poolId, items, mode) {
       return db.transaction(async (tx) => {
@@ -364,12 +464,20 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
       })
     },
     async clearItems(poolId) {
-      await db.delete(poolItems).where(eq(poolItems.poolId, poolId))
+      if (!UUID_RE.test(poolId)) return []
+      const rows = await db
+        .delete(poolItems)
+        .where(eq(poolItems.poolId, poolId))
+        .returning({ mediaId: poolItems.mediaId })
+      return uniqueMediaIds(rows)
     },
     async removeItem(poolId, itemId) {
-      await db
+      if (!UUID_RE.test(poolId) || !UUID_RE.test(itemId)) return []
+      const rows = await db
         .delete(poolItems)
         .where(and(eq(poolItems.poolId, poolId), eq(poolItems.id, itemId)))
+        .returning({ mediaId: poolItems.mediaId })
+      return uniqueMediaIds(rows)
     },
     async listAssignments() {
       const rows = await db
@@ -380,6 +488,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
           poolId: poolAssignments.poolId,
           mode: poolAssignments.mode,
           linkPoolId: poolAssignments.linkPoolId,
+          commentCount: poolAssignments.commentCount,
+          imageMode: poolAssignments.imageMode,
+          imagePoolId: poolAssignments.imagePoolId,
+          imageCount: poolAssignments.imageCount,
         })
         .from(poolAssignments)
         .orderBy(
@@ -394,6 +506,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
         poolId: r.poolId,
         ...(r.mode !== null ? { mode: r.mode } : {}),
         ...(r.linkPoolId !== null ? { linkPoolId: r.linkPoolId } : {}),
+        ...(r.commentCount !== null ? { commentCount: r.commentCount } : {}),
+        ...(r.imageMode !== null ? { imageMode: r.imageMode } : {}),
+        ...(r.imagePoolId !== null ? { imagePoolId: r.imagePoolId } : {}),
+        ...(r.imageCount !== null ? { imageCount: r.imageCount } : {}),
       }))
     },
     async assign(
@@ -401,7 +517,7 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
       ownerId?: string,
       kind?: PoolKind,
       poolId?: string | null,
-      mode?: ContentMode | null,
+      mode?: AssignmentMode | null,
       linkPoolId?: string | null,
     ) {
       await applyAssignment(
@@ -428,6 +544,10 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
             poolId: input.poolId,
             mode: input.mode,
             linkPoolId: input.linkPoolId,
+            commentCount: input.commentCount,
+            imageMode: input.imageMode,
+            imagePoolId: input.imagePoolId,
+            imageCount: input.imageCount,
           })
         }
       })
@@ -443,6 +563,51 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
       const mode: ContentMode | null =
         rowMode ?? (pool ? (pool.strategy ?? 'random') : null)
       return { mode, pool, linkPool }
+    },
+    async getEffectiveCommentConfig(pageId) {
+      const row = await effectiveAssignment(pageId, 'comment')
+      if (!row) {
+        return {
+          mode: null,
+          pool: null,
+          commentCount: null,
+          imageMode: null,
+          imagePool: null,
+          imageCount: null,
+          linkedLinkPool: null,
+        }
+      }
+      const pool = row.poolId ? ((await load(row.poolId))[0] ?? null) : null
+      const imagePool = row.imagePoolId
+        ? ((await load(row.imagePoolId))[0] ?? null)
+        : null
+      const linkedLinkPool = pool?.linkedLinkPoolId
+        ? ((await load(pool.linkedLinkPoolId))[0] ?? null)
+        : null
+      const rowMode: CommentMode | null =
+        row.mode &&
+        row.mode !== 'filename_link' &&
+        row.mode !== 'filename_link_inline'
+          ? row.mode
+          : null
+      const mode: CommentMode | null =
+        row.imageMode === 'folder_named' || row.imageMode === 'folder_silent'
+          ? null
+          : (rowMode ??
+            (pool
+              ? pool.strategy === 'sequential'
+                ? 'sequential'
+                : 'random'
+              : null))
+      return {
+        mode,
+        pool,
+        commentCount: row.commentCount ?? null,
+        imageMode: row.imageMode ?? null,
+        imagePool,
+        imageCount: row.imageCount ?? null,
+        linkedLinkPool,
+      }
     },
     async getEffectivePool(pageId, kind) {
       const poolId = await effectivePoolId(pageId, kind)

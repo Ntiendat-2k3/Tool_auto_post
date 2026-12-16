@@ -101,7 +101,7 @@ function createTestHarness() {
       const cur = poolsData.get(id)
       if (cur) poolsData.set(id, { ...cur, ...patch })
     }),
-    remove: vi.fn(async () => {}),
+    remove: vi.fn(async () => [] as string[]),
     listItems: vi.fn(async () => []),
     getPoolItems: vi.fn(async () => []),
     getItemBySeq: vi.fn(async () => null),
@@ -114,8 +114,8 @@ function createTestHarness() {
         total: items.length,
       }),
     ),
-    clearItems: vi.fn(async () => {}),
-    removeItem: vi.fn(async () => {}),
+    clearItems: vi.fn(async () => [] as string[]),
+    removeItem: vi.fn(async () => [] as string[]),
     assign: vi.fn(async () => {}),
     assignBulk: vi.fn(async () => {}),
     listAssignments: vi.fn(async () => []),
@@ -563,6 +563,11 @@ describe('pools routes (Task 6)', () => {
       link: null,
       contentMode: 'filename_link',
       linkedLinkPoolName: 'Kho Link',
+      commentMode: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolName: null,
+      imageCount: null,
     })
   })
 })

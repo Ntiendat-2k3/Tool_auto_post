@@ -425,6 +425,11 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
         link: null,
         contentMode: 'random',
         linkedLinkPoolName: 'Link E2E',
+        commentMode: null,
+        commentCount: null,
+        imageMode: null,
+        imagePoolName: null,
+        imageCount: null,
       })
 
       const seqPoolId = await repo.create('caption', 'Seq E2E', 'sequential')
@@ -582,5 +587,163 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
         .from(postTargetComments)
         .where(eq(postTargetComments.targetId, targetId))
       expect(remainingComments).toEqual([])
+    }))
+
+  it('repository đợt 2: insertImageItems, listItems/getItemBySeq kèm media, remove RETURNING mediaId, applyAssignment & getEffectiveCommentConfig', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      const groups = createGroupsRepository(db)
+      await db.insert(pages).values([
+        { id: 'tp_w2_repo_1', name: 'tp_w2_repo_1' },
+        { id: 'tp_w2_repo_2', name: 'tp_w2_repo_2' },
+      ])
+      const groupId = await groups.create('Nhóm W2 Repo')
+      await groups.assignPages(groupId, ['tp_w2_repo_1', 'tp_w2_repo_2'])
+
+      const imgPoolId = await repo.create(
+        'comment_image',
+        'Ảnh Cmt STT',
+        'sequential',
+      )
+      const cmtPoolId = await repo.create('comment', 'Cmt Seq', 'sequential')
+      const linkPoolId = await repo.create('link', 'Link Cmt')
+      await repo.update(cmtPoolId, { linkedLinkPoolId: linkPoolId })
+
+      const [m1, m2, m3] = await db
+        .insert(media)
+        .values([
+          {
+            postId: null,
+            path: '2026-12/a.jpg',
+            mime: 'image/jpeg',
+            size: 100,
+            kind: 'image',
+          },
+          {
+            postId: null,
+            path: '2026-12/b.jpg',
+            mime: 'image/jpeg',
+            size: 200,
+            kind: 'image',
+          },
+          {
+            postId: null,
+            path: '2026-12/c.jpg',
+            mime: 'image/jpeg',
+            size: 300,
+            kind: 'image',
+          },
+        ])
+        .returning()
+      const m1Id = m1?.id ?? ''
+      const m2Id = m2?.id ?? ''
+      const m3Id = m3?.id ?? ''
+
+      const insertedCount = await repo.insertImageItems?.(imgPoolId, [
+        { mediaId: m1Id, text: '01_a.jpg', seq: 1 },
+        { mediaId: m2Id, text: '02_b.jpg', seq: 2 },
+        { mediaId: m3Id, text: '03_c.jpg', seq: 3 },
+      ])
+      expect(insertedCount).toBe(3)
+
+      const listed = await repo.listItems(imgPoolId)
+      expect(listed).toHaveLength(3)
+      expect(listed[0]).toMatchObject({
+        text: '01_a.jpg',
+        seq: 1,
+        mediaId: m1Id,
+        mediaUrl: `/api/media/${m1Id}/file`,
+      })
+
+      const bySeq = await repo.getItemBySeq(imgPoolId, 2)
+      expect(bySeq).toMatchObject({
+        text: '02_b.jpg',
+        seq: 2,
+        mediaId: m2Id,
+        mediaPath: '2026-12/b.jpg',
+      })
+
+      // removeItem trả về mediaId bị gỡ
+      const removedOne = await repo.removeItem(imgPoolId, listed[0]?.id ?? '')
+      expect(removedOne).toEqual([m1Id])
+
+      // clearItems trả về danh sách mediaId còn lại
+      const cleared = await repo.clearItems(imgPoolId)
+      expect(new Set(cleared)).toEqual(new Set([m2Id, m3Id]))
+
+      // Thêm lại 1 ảnh rồi remove pool -> trả về mediaId bị gỡ trước cascade
+      await repo.insertImageItems?.(imgPoolId, [
+        { mediaId: m1Id, text: '01_a.jpg', seq: 1 },
+      ])
+      const imgPool2 = await repo.create(
+        'comment_image',
+        'Ảnh Cmt 2',
+        'sequential',
+      )
+      await repo.insertImageItems?.(imgPool2, [
+        { mediaId: m2Id, text: '02_b.jpg', seq: 2 },
+      ])
+      const removedPoolMedia = await repo.remove(imgPool2)
+      expect(removedPoolMedia).toEqual([m2Id])
+
+      // Gán nhóm = stt, trang 1 kế thừa, trang 2 ghi đè folder_named (clear poolId), rồi kế thừa lại
+      await repo.assign({
+        ownerType: 'group',
+        ownerId: groupId,
+        kind: 'comment',
+        poolId: cmtPoolId,
+        mode: 'sequential',
+        commentCount: null,
+        imageMode: 'stt',
+        imagePoolId: imgPoolId,
+        imageCount: null,
+      })
+
+      const eff1 = await repo.getEffectiveCommentConfig?.('tp_w2_repo_1')
+      expect(eff1).toMatchObject({
+        mode: 'sequential',
+        commentCount: null,
+        imageMode: 'stt',
+        imageCount: null,
+      })
+      expect(eff1?.pool?.id).toBe(cmtPoolId)
+      expect(eff1?.imagePool?.id).toBe(imgPoolId)
+      expect(eff1?.linkedLinkPool?.id).toBe(linkPoolId)
+
+      await repo.assign({
+        ownerType: 'page',
+        ownerId: 'tp_w2_repo_2',
+        kind: 'comment',
+        poolId: null,
+        mode: null,
+        commentCount: null,
+        imageMode: 'folder_named',
+        imagePoolId: imgPoolId,
+        imageCount: 4,
+      })
+      const eff2 = await repo.getEffectiveCommentConfig?.('tp_w2_repo_2')
+      expect(eff2).toMatchObject({
+        mode: null,
+        pool: null,
+        commentCount: null,
+        imageMode: 'folder_named',
+        imageCount: 4,
+        linkedLinkPool: null,
+      })
+      expect(eff2?.imagePool?.id).toBe(imgPoolId)
+
+      // Chọn kế thừa -> DELETE dòng Page -> nhận lại stt của nhóm
+      await repo.assign({
+        ownerType: 'page',
+        ownerId: 'tp_w2_repo_2',
+        kind: 'comment',
+        poolId: null,
+        mode: null,
+        imageMode: null,
+      })
+      const eff2Inherited =
+        await repo.getEffectiveCommentConfig?.('tp_w2_repo_2')
+      expect(eff2Inherited?.imageMode).toBe('stt')
+      expect(eff2Inherited?.pool?.id).toBe(cmtPoolId)
     }))
 })

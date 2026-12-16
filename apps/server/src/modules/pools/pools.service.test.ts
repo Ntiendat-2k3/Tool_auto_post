@@ -1,6 +1,7 @@
 import type { ContentMode, PoolDto } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import type {
+  EffectiveCommentConfig,
   EffectiveContentConfig,
   PoolItemRow,
   PoolsRepository,
@@ -140,6 +141,11 @@ describe('poolsService.summaryForPage', () => {
       link: null,
       contentMode: null,
       linkedLinkPoolName: null,
+      commentMode: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolName: null,
+      imageCount: null,
     })
   })
 
@@ -187,6 +193,11 @@ describe('poolsService.summaryForPage', () => {
       link: null,
       contentMode: 'filename_link',
       linkedLinkPoolName: 'Kho Link Chính',
+      commentMode: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolName: null,
+      imageCount: null,
     })
 
     const svcRandomLinked = createPoolsService({
@@ -202,6 +213,56 @@ describe('poolsService.summaryForPage', () => {
       link: null,
       contentMode: 'random',
       linkedLinkPoolName: 'Kho Link Chính',
+      commentMode: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolName: null,
+      imageCount: null,
+    })
+
+    const imgPool: PoolDto = {
+      id: 'ip1',
+      kind: 'comment_image',
+      name: 'Kho Ảnh Cmt',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 8,
+    }
+    const cmtCfg: EffectiveCommentConfig = {
+      mode: 'random',
+      pool: {
+        id: 'cm1',
+        kind: 'comment',
+        name: 'Kho Cmt',
+        strategy: 'random',
+        linkedLinkPoolId: null,
+        itemCount: 6,
+      },
+      commentCount: 3,
+      imageMode: 'folder_named',
+      imagePool: imgPool,
+      imageCount: 2,
+      linkedLinkPool: null,
+    }
+    const svcCommentSummary = createPoolsService({
+      repo: {
+        getEffectiveContentConfig: async () => cfg(null, null, null),
+        getEffectiveCommentConfig: async () => cmtCfg,
+        getEffectivePool: async () => null,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => ['p1'],
+    })
+    expect(await svcCommentSummary.summaryForPage('p1')).toEqual({
+      caption: null,
+      comment: { poolName: 'Kho Cmt', itemCount: 6 },
+      link: null,
+      contentMode: null,
+      linkedLinkPoolName: null,
+      commentMode: 'random',
+      commentCount: 3,
+      imageMode: 'folder_named',
+      imagePoolName: 'Kho Ảnh Cmt',
+      imageCount: 2,
     })
   })
 })
@@ -671,5 +732,472 @@ describe('poolsService mở rộng (create, update, items, assign, sequential)',
       p2: { id: 'ml2', text: 'https://cmt.vn/2' },
     })
     expect(cmtLinkItems.every((i) => i.usedRound === 0)).toBe(true)
+  })
+})
+
+const ID_4 = '44444444-4444-4444-8444-444444444444'
+const MEDIA_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const MEDIA_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+describe('poolsService đợt 2: comment_image, addImageItems, normalizeAssignment comment & pickManyFromPool', () => {
+  it('chặn linkedLinkPoolId trên link/comment_image và chặn addItems/replaceItems/importSequential trên comment_image', async () => {
+    const imgPool: PoolDto = {
+      id: ID_1,
+      kind: 'comment_image',
+      name: 'Ảnh Cmt',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 0,
+    }
+    const linkPool: PoolDto = {
+      id: ID_3,
+      kind: 'link',
+      name: 'Link',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 0,
+    }
+    const svc = createPoolsService({
+      repo: {
+        get: async (id: string) =>
+          id === ID_1 ? imgPool : id === ID_3 ? linkPool : null,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+    })
+
+    await expect(
+      svc.update(ID_1, { linkedLinkPoolId: ID_3 }),
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(
+      svc.update(ID_3, { linkedLinkPoolId: ID_3 }),
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(svc.addItems(ID_1, ['text'])).rejects.toMatchObject({
+      status: 400,
+    })
+    await expect(svc.replaceItems(ID_1, ['text'])).rejects.toMatchObject({
+      status: 400,
+    })
+    await expect(
+      svc.importSequential(ID_1, [{ seq: 1, text: 'text' }], 'append'),
+    ).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('addImageItems kiểm tra loại kho, media hợp lệ, tự trích STT khi sequential, bắt 409 duplicate_seq, và xoá seq khi random', async () => {
+    const inserted: Array<{
+      mediaId: string
+      text: string
+      seq: number | null
+    }> = []
+    const seqImgPool: PoolDto = {
+      id: ID_1,
+      kind: 'comment_image',
+      name: 'Ảnh STT',
+      strategy: 'sequential',
+      linkedLinkPoolId: null,
+      itemCount: 0,
+    }
+    const rndImgPool: PoolDto = {
+      id: ID_2,
+      kind: 'comment_image',
+      name: 'Ảnh Random',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 0,
+    }
+    const cmtPool: PoolDto = {
+      id: ID_3,
+      kind: 'comment',
+      name: 'Cmt',
+      strategy: 'random',
+      linkedLinkPoolId: null,
+      itemCount: 0,
+    }
+    let simulatePg23505 = false
+    const svc = createPoolsService({
+      repo: {
+        get: async (id: string) =>
+          id === ID_1
+            ? seqImgPool
+            : id === ID_2
+              ? rndImgPool
+              : id === ID_3
+                ? cmtPool
+                : null,
+        insertImageItems: async (
+          _poolId: string,
+          items: Array<{ mediaId: string; text: string; seq: number | null }>,
+        ) => {
+          if (simulatePg23505) {
+            throw { code: '23505' }
+          }
+          inserted.push(...items)
+          return items.length
+        },
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+      checkMedia: async () => [
+        { id: MEDIA_1, kind: 'image', deletedAt: null },
+        { id: MEDIA_2, kind: 'image', deletedAt: null },
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          kind: 'video',
+          deletedAt: null,
+        },
+        {
+          id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+          kind: 'image',
+          deletedAt: new Date(),
+        },
+      ],
+    })
+
+    // Không phải kho comment_image -> 400
+    await expect(
+      svc.addImageItems(ID_3, [{ mediaId: MEDIA_1, filename: '01_a.jpg' }]),
+    ).rejects.toMatchObject({ status: 400 })
+
+    // Media video hoặc đã xoá hoặc không tồn tại -> 400
+    await expect(
+      svc.addImageItems(ID_1, [
+        {
+          mediaId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          filename: '01_vid.jpg',
+        },
+      ]),
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(
+      svc.addImageItems(ID_1, [
+        {
+          mediaId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+          filename: '01_del.jpg',
+        },
+      ]),
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(
+      svc.addImageItems(ID_1, [
+        {
+          mediaId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          filename: '01_missing.jpg',
+        },
+      ]),
+    ).rejects.toMatchObject({ status: 400 })
+
+    // Sequential thiếu STT -> 400
+    await expect(
+      svc.addImageItems(ID_1, [{ mediaId: MEDIA_1, filename: 'no_seq.jpg' }]),
+    ).rejects.toMatchObject({ status: 400 })
+
+    // Trùng STT trong batch -> 409 duplicate_seq
+    await expect(
+      svc.addImageItems(ID_1, [
+        { mediaId: MEDIA_1, filename: '01_a.jpg' },
+        { mediaId: MEDIA_2, filename: '01_b.jpg' },
+      ]),
+    ).rejects.toMatchObject({ status: 409, code: 'duplicate_seq' })
+
+    // Sequential thành công (tự trích STT + nhận explicit seq)
+    const okSeq = await svc.addImageItems(ID_1, [
+      { mediaId: MEDIA_1, filename: '03_anh_ba.jpg' },
+      { mediaId: MEDIA_2, filename: 'anh_bon.jpg', seq: 4 },
+    ])
+    expect(okSeq).toEqual({ added: 2 })
+    expect(inserted).toEqual([
+      { mediaId: MEDIA_1, text: '03_anh_ba.jpg', seq: 3 },
+      { mediaId: MEDIA_2, text: 'anh_bon.jpg', seq: 4 },
+    ])
+
+    // Trùng STT trong DB (23505) -> 409 duplicate_seq
+    simulatePg23505 = true
+    await expect(
+      svc.addImageItems(ID_1, [{ mediaId: MEDIA_1, filename: '03_dup.jpg' }]),
+    ).rejects.toMatchObject({ status: 409, code: 'duplicate_seq' })
+    simulatePg23505 = false
+
+    // Random ép seq = null dù tên có số hoặc truyền seq
+    inserted.length = 0
+    const okRnd = await svc.addImageItems(ID_2, [
+      { mediaId: MEDIA_1, filename: '05_anh_nam.jpg', seq: 5 },
+    ])
+    expect(okRnd).toEqual({ added: 1 })
+    expect(inserted).toEqual([
+      { mediaId: MEDIA_1, text: '05_anh_nam.jpg', seq: null },
+    ])
+  })
+
+  it('removeItem, clearItems, remove gọi deleteUnreferencedMedia với mediaIds trả về từ repo', async () => {
+    const cleanupMock = vi.fn(async () => {})
+    const svc = createPoolsService({
+      repo: {
+        get: async () => ({
+          id: ID_1,
+          kind: 'comment_image',
+          name: 'Ảnh',
+          itemCount: 2,
+        }),
+        removeItem: async () => [MEDIA_1],
+        clearItems: async () => [MEDIA_1, MEDIA_2],
+        remove: async () => [MEDIA_2],
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+      deleteUnreferencedMedia: cleanupMock,
+    })
+
+    await svc.removeItem(ID_1, ID_2)
+    expect(cleanupMock).toHaveBeenLastCalledWith([MEDIA_1])
+
+    await svc.clearItems(ID_1)
+    expect(cleanupMock).toHaveBeenLastCalledWith([MEDIA_1, MEDIA_2])
+
+    await svc.remove(ID_1)
+    expect(cleanupMock).toHaveBeenLastCalledWith([MEDIA_2])
+  })
+
+  it('normalizeAssignment: cấm comment_image; validate đầy đủ cấu hình comment & tương thích v1', async () => {
+    const assignMock = vi.fn(async () => {})
+    const poolsById: Record<string, PoolDto> = {
+      [ID_1]: {
+        id: ID_1,
+        kind: 'comment',
+        name: 'Cmt Seq',
+        strategy: 'sequential',
+        linkedLinkPoolId: null,
+        itemCount: 2,
+      },
+      [ID_2]: {
+        id: ID_2,
+        kind: 'comment',
+        name: 'Cmt Rnd',
+        strategy: 'random',
+        linkedLinkPoolId: null,
+        itemCount: 2,
+      },
+      [ID_3]: {
+        id: ID_3,
+        kind: 'comment_image',
+        name: 'Img Pool',
+        strategy: 'sequential',
+        linkedLinkPoolId: null,
+        itemCount: 2,
+      },
+      [ID_4]: {
+        id: ID_4,
+        kind: 'caption',
+        name: 'Cap Pool',
+        strategy: 'random',
+        linkedLinkPoolId: null,
+        itemCount: 2,
+      },
+    }
+    const svc = createPoolsService({
+      repo: {
+        get: async (id: string) => poolsById[id] ?? null,
+        assign: assignMock,
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => ['p1', 'g1'],
+    })
+
+    // Cấm gán trực tiếp kind = 'comment_image'
+    await expect(
+      svc.assign({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment_image',
+        poolId: ID_3,
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+
+    // inherit (mode = null, poolId = null, imageMode = null) -> gửi xuống repo để DELETE
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: null,
+      mode: null,
+      imageMode: null,
+    })
+    expect(assignMock).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: null,
+      mode: null,
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    })
+
+    // imageMode = 'stt' bắt buộc mode = 'sequential' + poolId (comment) + imagePoolId (comment_image)
+    await expect(
+      svc.assign({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: ID_2,
+        mode: 'random',
+        imageMode: 'stt',
+        imagePoolId: ID_3,
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(
+      svc.assign({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: ID_1,
+        mode: 'sequential',
+        imageMode: 'stt',
+        imagePoolId: ID_4,
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_1,
+      mode: 'sequential',
+      imageMode: 'stt',
+      imagePoolId: ID_3,
+    })
+    expect(assignMock).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_1,
+      mode: 'sequential',
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: 'stt',
+      imagePoolId: ID_3,
+      imageCount: null,
+    })
+
+    // folder_named & folder_silent: bắt buộc imagePoolId (comment_image), xoá poolId & commentCount, mặc định imageCount = 1
+    await expect(
+      svc.assign({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: null,
+        imageMode: 'folder_named',
+        imagePoolId: null,
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_2,
+      mode: 'random',
+      commentCount: 4,
+      imageMode: 'folder_silent',
+      imagePoolId: ID_3,
+    })
+    expect(assignMock).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: null,
+      mode: null,
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: 'folder_silent',
+      imagePoolId: ID_3,
+      imageCount: 1,
+    })
+
+    // none & filename: xoá poolId & commentCount
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_2,
+      mode: 'none',
+      commentCount: 5,
+    })
+    expect(assignMock).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: null,
+      mode: 'none',
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    })
+
+    // V1 compatibility: poolId !== null && mode === undefined -> 'random'
+    await svc.assign({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_2,
+    })
+    expect(assignMock).toHaveBeenLastCalledWith({
+      ownerType: 'page',
+      ownerId: 'p1',
+      kind: 'comment',
+      poolId: ID_2,
+      mode: 'random',
+      linkPoolId: null,
+      commentCount: null,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    })
+  })
+
+  it('pickManyFromPool & peekManyFromPool hỗ trợ count = N (quay vòng) và count = null (tối đa 50 không trùng)', async () => {
+    const twoItems: PoolItemRow[] = [
+      { id: 'i1', text: '{A|B}', usedRound: 0 },
+      { id: 'i2', text: 'C', usedRound: 1 },
+    ]
+    const manyItems: PoolItemRow[] = Array.from({ length: 55 }, (_, i) => ({
+      id: `m-${i}`,
+      text: `Mục ${i}`,
+      usedRound: i % 3,
+    }))
+    const svc = createPoolsService({
+      repo: {
+        getPoolItems: async (poolId: string) =>
+          poolId === ID_1 ? twoItems : manyItems,
+        markUsed: async (id: string, oldRound: number, newRound: number) => {
+          const it = [...twoItems, ...manyItems].find((x) => x.id === id)
+          if (it && it.usedRound === oldRound) {
+            it.usedRound = newRound
+            return true
+          }
+          return false
+        },
+      } as unknown as PoolsRepository,
+      existingOwnerIds: async () => [],
+      rng: () => 0,
+    })
+
+    // peekManyFromPool count = 4: quay vòng không đổi DB
+    const peekedN = await svc.peekManyFromPool(ID_1, 4)
+    expect(peekedN.map((x) => x.text)).toEqual(['A', 'A', 'C', 'A'])
+    expect(twoItems.map((x) => x.usedRound)).toEqual([0, 1])
+
+    // pickManyFromPool count = 3: quay vòng và ghi nhận usedRound
+    const pickedN = await svc.pickManyFromPool(ID_1, 3, { raw: true })
+    expect(pickedN.map((x) => x.text)).toEqual(['{A|B}', '{A|B}', 'C'])
+    expect(twoItems.map((x) => x.usedRound)).toEqual([2, 2])
+
+    // peekManyFromPool count = null trên 55 mục -> trần 50 mục không trùng
+    const peekedAll = await svc.peekManyFromPool(ID_2, null)
+    expect(peekedAll).toHaveLength(50)
+    expect(new Set(peekedAll.map((x) => x.id)).size).toBe(50)
+    expect(manyItems.every((x, idx) => x.usedRound === idx % 3)).toBe(true)
+
+    // pickManyFromPool count = null -> tối đa 50 mục không trùng, tăng usedRound
+    const pickedAll = await svc.pickManyFromPool(ID_2, null)
+    expect(pickedAll).toHaveLength(50)
+    expect(new Set(pickedAll.map((x) => x.id)).size).toBe(50)
   })
 })

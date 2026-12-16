@@ -1,7 +1,13 @@
 import {
+  type AssignmentMode,
+  COMMENT_IMAGE_MODES,
+  COMMENT_MODES,
   CONTENT_MODES,
+  type CommentImageMode,
+  type CommentMode,
   type ContentMode,
   composeCaptionWithLink,
+  extractSeqFromFilename,
   POOL_KINDS,
   POOL_STRATEGIES,
   type PoolDto,
@@ -18,6 +24,7 @@ import { pickRotating } from './pick-rotating'
 import type {
   AssignBulkInput,
   AssignPoolInput,
+  EffectiveCommentConfig,
   EffectiveContentConfig,
   PoolItemRow,
   PoolOwnerType,
@@ -26,6 +33,7 @@ import type {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_TRIES = 3
+const MAX_ALL_POOL_ITEMS = 50
 
 /**
  * Kiểm tra chuỗi template thô có chứa placeholder `{link}` chưa bị escape bằng `\` hay không
@@ -48,6 +56,26 @@ export type PeekedPoolItem = {
   baseText?: string
   linkItemId?: string | null
   linkedLinkPoolId?: string | null
+}
+
+export type PickedPoolItem = {
+  id: string
+  text: string
+  mediaId: string | null
+  mediaPath: string | null
+  seq: number | null
+}
+
+export type MediaCheckRow = {
+  id: string
+  kind: 'image' | 'video'
+  deletedAt: Date | null
+}
+
+export type ImagePoolItemInput = {
+  mediaId: string
+  filename: string
+  seq?: number | null
 }
 
 function cleanName(name: string): string {
@@ -126,14 +154,40 @@ export function createPoolsService(deps: {
   /** Trả về các id (trong danh sách) đang tồn tại, theo loại chủ sở hữu. */
   existingOwnerIds(type: PoolOwnerType, ids: string[]): Promise<string[]>
   rng?: () => number
+  checkMedia?: (ids: string[]) => Promise<MediaCheckRow[]>
+  deleteUnreferencedMedia?: (mediaIds: string[]) => Promise<void>
 }) {
   const { repo } = deps
   const rng = deps.rng ?? Math.random
+
+  async function cleanRemovedMedia(
+    removed: string[] | undefined,
+  ): Promise<void> {
+    if (
+      Array.isArray(removed) &&
+      removed.length > 0 &&
+      deps.deleteUnreferencedMedia
+    ) {
+      await deps.deleteUnreferencedMedia(removed)
+    }
+  }
 
   async function requirePool(id: string): Promise<PoolDto> {
     const p = UUID.test(id) ? await repo.get(id) : null
     if (!p) throw new HttpError(404, 'not_found', 'Không tìm thấy kho')
     return p
+  }
+
+  async function requirePoolOfKind(
+    id: string,
+    kind: PoolKind,
+    mismatchMessage = 'Loại kho không khớp',
+  ): Promise<PoolDto> {
+    const pool = await requirePool(id)
+    if (pool.kind !== kind) {
+      throw new HttpError(400, 'invalid_input', mismatchMessage)
+    }
+    return pool
   }
 
   async function requireOwners(ownerType: PoolOwnerType, ownerIds: string[]) {
@@ -149,31 +203,222 @@ export function createPoolsService(deps: {
     }
   }
 
-  async function normalizeAssignment(input: {
-    kind: PoolKind
+  function validateCount(
+    value: number | null | undefined,
+    label: string,
+  ): number | null {
+    if (value === undefined || value === null) return null
+    if (!Number.isSafeInteger(value) || value < 1 || value > 20) {
+      throw new HttpError(400, 'invalid_input', `${label} phải từ 1 đến 20`)
+    }
+    return value
+  }
+
+  type NormalizedAssignment = {
     poolId: string | null
-    mode?: ContentMode | null
-    linkPoolId?: string | null
-  }): Promise<{
-    poolId: string | null
-    mode: ContentMode | null
+    mode: AssignmentMode | null
     linkPoolId: string | null
-  }> {
+    commentCount?: number | null
+    imageMode?: CommentImageMode | null
+    imagePoolId?: string | null
+    imageCount?: number | null
+  }
+
+  async function normalizeCommentAssignment(input: {
+    poolId: string | null
+    mode?: AssignmentMode | null
+    linkPoolId?: string | null
+    commentCount?: number | null
+    imageMode?: CommentImageMode | null
+    imagePoolId?: string | null
+    imageCount?: number | null
+  }): Promise<NormalizedAssignment> {
+    if (input.linkPoolId !== undefined && input.linkPoolId !== null) {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        'Kho comment không hỗ trợ gắn kho link trực tiếp',
+      )
+    }
+    const imageMode = input.imageMode ?? null
+    if (imageMode !== null && !COMMENT_IMAGE_MODES.includes(imageMode)) {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        'Chế độ ảnh comment không hợp lệ',
+      )
+    }
+    if (
+      input.mode !== undefined &&
+      input.mode !== null &&
+      !COMMENT_MODES.includes(input.mode as CommentMode)
+    ) {
+      throw new HttpError(400, 'invalid_input', 'Chế độ bình luận không hợp lệ')
+    }
+    const commentCount = validateCount(input.commentCount, 'Số comment/bài')
+    const imageCount = validateCount(input.imageCount, 'Số ảnh/bài')
+    const imagePoolId = input.imagePoolId ?? null
+
+    if (imageMode === 'stt') {
+      if (!imagePoolId) {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          'Chế độ ảnh khớp STT cần chọn kho ảnh comment',
+        )
+      }
+      await requirePoolOfKind(
+        imagePoolId,
+        'comment_image',
+        'Kho ảnh đính kèm phải là kho ảnh comment',
+      )
+      if (input.mode !== 'sequential' || !input.poolId) {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          'Chế độ ảnh khớp STT bắt buộc chế độ chữ sequential và chọn kho comment',
+        )
+      }
+      await requirePoolOfKind(input.poolId, 'comment')
+      return {
+        poolId: input.poolId,
+        mode: 'sequential',
+        linkPoolId: null,
+        commentCount: null,
+        imageMode: 'stt',
+        imagePoolId,
+        imageCount: null,
+      }
+    }
+
+    if (imageMode === 'folder_named' || imageMode === 'folder_silent') {
+      if (!imagePoolId) {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          'Chế độ ảnh theo thư mục cần chọn kho ảnh comment',
+        )
+      }
+      await requirePoolOfKind(
+        imagePoolId,
+        'comment_image',
+        'Kho ảnh đính kèm phải là kho ảnh comment',
+      )
+      return {
+        poolId: null,
+        mode: null,
+        linkPoolId: null,
+        commentCount: null,
+        imageMode,
+        imagePoolId,
+        imageCount: imageCount ?? 1,
+      }
+    }
+
+    // imageMode === null
+    if (input.mode === undefined && input.poolId !== null) {
+      await requirePoolOfKind(input.poolId, 'comment')
+      return {
+        poolId: input.poolId,
+        mode: 'random',
+        linkPoolId: null,
+        commentCount,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }
+    }
+
+    const mode = input.mode ?? null
+    if (mode === null) {
+      if (input.poolId !== null) {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          'Chế độ kế thừa không được chọn kèm kho',
+        )
+      }
+      return {
+        poolId: null,
+        mode: null,
+        linkPoolId: null,
+        commentCount: null,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }
+    }
+
+    if (mode === 'none' || mode === 'filename') {
+      return {
+        poolId: null,
+        mode,
+        linkPoolId: null,
+        commentCount: null,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }
+    }
+
+    if (!input.poolId) {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        'Chế độ này cần chọn một kho comment',
+      )
+    }
+    await requirePoolOfKind(input.poolId, 'comment')
+    return {
+      poolId: input.poolId,
+      mode,
+      linkPoolId: null,
+      commentCount: mode === 'random' ? commentCount : null,
+      imageMode: null,
+      imagePoolId: null,
+      imageCount: null,
+    }
+  }
+
+  async function normalizeAssignment(
+    input: Omit<AssignPoolInput, 'ownerType' | 'ownerId'>,
+  ): Promise<NormalizedAssignment> {
     if (!POOL_KINDS.includes(input.kind)) {
       throw new HttpError(400, 'invalid_input', 'Loại kho không hợp lệ')
     }
-    const mode = input.mode ?? null
-    if (mode !== null && !CONTENT_MODES.includes(mode)) {
-      throw new HttpError(400, 'invalid_input', 'Chế độ nội dung không hợp lệ')
+    if (input.kind === 'comment_image') {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        'Không thể gán trực tiếp kho ảnh comment; hãy chọn trong cấu hình Comment',
+      )
     }
+    if (input.kind === 'comment') {
+      return normalizeCommentAssignment(input)
+    }
+
+    const hasCommentFields =
+      input.commentCount != null ||
+      input.imageMode != null ||
+      input.imagePoolId != null ||
+      input.imageCount != null
+    if (hasCommentFields) {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        'Chỉ kho comment hỗ trợ cấu hình nhiều tầng và ảnh kèm',
+      )
+    }
+
+    const mode = input.mode ?? null
     const linkPoolId = input.linkPoolId ?? null
 
-    if (input.kind !== 'caption') {
+    if (input.kind === 'link') {
       if (mode !== null) {
         throw new HttpError(
           400,
           'invalid_input',
-          'Chỉ kho caption hỗ trợ chế độ nội dung',
+          'Chỉ kho caption/comment hỗ trợ chế độ nội dung',
         )
       }
       if (linkPoolId !== null) {
@@ -184,12 +429,14 @@ export function createPoolsService(deps: {
         )
       }
       if (input.poolId !== null) {
-        const pool = await requirePool(input.poolId)
-        if (pool.kind !== input.kind) {
-          throw new HttpError(400, 'invalid_input', 'Loại kho không khớp')
-        }
+        await requirePoolOfKind(input.poolId, 'link')
       }
       return { poolId: input.poolId, mode: null, linkPoolId: null }
+    }
+
+    // kind === 'caption'
+    if (mode !== null && !CONTENT_MODES.includes(mode as ContentMode)) {
+      throw new HttpError(400, 'invalid_input', 'Chế độ nội dung không hợp lệ')
     }
 
     if (mode === null) {
@@ -210,10 +457,7 @@ export function createPoolsService(deps: {
           'Chế độ kế thừa không được chọn kèm kho',
         )
       }
-      const pool = await requirePool(input.poolId)
-      if (pool.kind !== 'caption') {
-        throw new HttpError(400, 'invalid_input', 'Loại kho không khớp')
-      }
+      const pool = await requirePoolOfKind(input.poolId, 'caption')
       return {
         poolId: input.poolId,
         mode: pool.strategy === 'sequential' ? 'sequential' : 'random',
@@ -254,14 +498,11 @@ export function createPoolsService(deps: {
           'Chế độ tên tệp + link cần chọn kho link',
         )
       }
-      const lp = await requirePool(linkPoolId)
-      if (lp.kind !== 'link') {
-        throw new HttpError(
-          400,
-          'invalid_input',
-          'Kho liên kết phải là kho link',
-        )
-      }
+      await requirePoolOfKind(
+        linkPoolId,
+        'link',
+        'Kho liên kết phải là kho link',
+      )
       return { poolId: null, mode, linkPoolId }
     }
 
@@ -279,10 +520,7 @@ export function createPoolsService(deps: {
         'Chế độ này cần chọn một kho caption',
       )
     }
-    const pool = await requirePool(input.poolId)
-    if (pool.kind !== 'caption') {
-      throw new HttpError(400, 'invalid_input', 'Loại kho không khớp')
-    }
+    await requirePoolOfKind(input.poolId, 'caption')
     return { poolId: input.poolId, mode, linkPoolId: null }
   }
 
@@ -302,14 +540,28 @@ export function createPoolsService(deps: {
     return null
   }
 
-  function createInMemoryPicker() {
+  function toPickedItem(
+    item: PoolItemRow,
+    raw: boolean,
+    useRng: () => number,
+  ): PickedPoolItem {
+    return {
+      id: item.id,
+      text: raw ? item.text : renderSpintax(item.text, useRng),
+      mediaId: item.mediaId ?? null,
+      mediaPath: item.mediaPath ?? null,
+      seq: item.seq ?? null,
+    }
+  }
+
+  function createInMemoryPicker(useRng: () => number = rng) {
     const rounds = new Map<string, number>()
     return (poolItems: PoolItemRow[]) => {
       const adjusted = poolItems.map((i) => ({
         ...i,
         usedRound: rounds.get(i.id) ?? i.usedRound,
       }))
-      const picked = pickRotating(adjusted, rng)
+      const picked = pickRotating(adjusted, useRng)
       const item = picked && adjusted.find((i) => i.id === picked.id)
       if (!picked || !item) return null
       rounds.set(item.id, picked.newRound)
@@ -364,11 +616,11 @@ export function createPoolsService(deps: {
       }
       if (patch.linkedLinkPoolId !== undefined) {
         if (patch.linkedLinkPoolId !== null) {
-          if (pool.kind === 'link') {
+          if (pool.kind === 'link' || pool.kind === 'comment_image') {
             throw new HttpError(
               400,
               'invalid_input',
-              'Kho link không thể gắn thêm kho link khác',
+              'Loại kho này không thể gắn thêm kho link',
             )
           }
           const target = await requirePool(patch.linkedLinkPoolId)
@@ -389,7 +641,7 @@ export function createPoolsService(deps: {
 
     async remove(id: string): Promise<void> {
       await requirePool(id)
-      await repo.remove(id)
+      await cleanRemovedMedia(await repo.remove(id))
     },
 
     async listItems(id: string): Promise<PoolItemDto[]> {
@@ -402,7 +654,14 @@ export function createPoolsService(deps: {
       id: string,
       texts: string[] | string,
     ): Promise<{ added: number }> {
-      await requirePool(id)
+      const pool = await requirePool(id)
+      if (pool.kind === 'comment_image') {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          'Kho ảnh comment không hỗ trợ thêm mục chữ',
+        )
+      }
       return { added: await repo.addItems(id, cleanTexts(texts)) }
     },
 
@@ -410,10 +669,126 @@ export function createPoolsService(deps: {
       id: string,
       texts: string[] | string,
     ): Promise<{ added: number; total: number }> {
-      await requirePool(id)
+      const pool = await requirePool(id)
+      if (pool.kind === 'comment_image') {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          'Kho ảnh comment không hỗ trợ thay thế mục chữ',
+        )
+      }
       const clean = cleanTexts(texts)
       const added = await repo.replaceItems(id, clean)
       return { added, total: added }
+    },
+
+    async addImageItems(
+      id: string,
+      items: ImagePoolItemInput[],
+      checkMediaOverride?: (ids: string[]) => Promise<MediaCheckRow[]>,
+    ): Promise<{ added: number }> {
+      const pool = await requirePoolOfKind(
+        id,
+        'comment_image',
+        'Chỉ kho ảnh comment mới hỗ trợ thêm mục ảnh',
+      )
+      if (items.length === 0) return { added: 0 }
+
+      for (const item of items) {
+        if (!UUID.test(item.mediaId)) {
+          throw new HttpError(400, 'invalid_input', 'mediaId không hợp lệ')
+        }
+        if (!item.filename.trim()) {
+          throw new HttpError(
+            400,
+            'invalid_input',
+            'Tên tệp ảnh không được trống',
+          )
+        }
+      }
+
+      const repoCheckMedia = repo.checkMedia
+      const checker =
+        checkMediaOverride ??
+        deps.checkMedia ??
+        (repoCheckMedia ? (ids: string[]) => repoCheckMedia(ids) : null)
+      if (checker) {
+        const rows = await checker(items.map((i) => i.mediaId))
+        const byId = new Map(rows.map((r) => [r.id, r]))
+        for (const item of items) {
+          const m = byId.get(item.mediaId)
+          if (!m) {
+            throw new HttpError(
+              400,
+              'invalid_input',
+              `Không tìm thấy media ${item.mediaId}`,
+            )
+          }
+          if (m.kind !== 'image') {
+            throw new HttpError(
+              400,
+              'invalid_input',
+              'Ảnh comment chỉ hỗ trợ media loại image',
+            )
+          }
+          if (m.deletedAt !== null) {
+            throw new HttpError(
+              400,
+              'invalid_input',
+              `Media ${item.mediaId} đã bị xóa`,
+            )
+          }
+        }
+      }
+
+      const isSequential = pool.strategy === 'sequential'
+      const seenSeq = new Set<number>()
+      const prepared: Array<{
+        mediaId: string
+        text: string
+        seq: number | null
+      }> = []
+
+      for (const item of items) {
+        const text = item.filename.trim()
+        if (!isSequential) {
+          prepared.push({ mediaId: item.mediaId, text, seq: null })
+          continue
+        }
+        const seq =
+          item.seq !== undefined && item.seq !== null
+            ? item.seq
+            : extractSeqFromFilename(text)
+        if (seq === null || !Number.isSafeInteger(seq) || seq < 1) {
+          throw new HttpError(
+            400,
+            'invalid_input',
+            `Thiếu STT nguyên dương ở đầu tên tệp ảnh "${text}"`,
+          )
+        }
+        if (seenSeq.has(seq)) {
+          throw new HttpError(
+            409,
+            'duplicate_seq',
+            `Trùng STT trong danh sách ảnh: ${seq}`,
+          )
+        }
+        seenSeq.add(seq)
+        prepared.push({ mediaId: item.mediaId, text, seq })
+      }
+
+      if (!repo.insertImageItems) {
+        throw new Error('Repository không hỗ trợ insertImageItems')
+      }
+      try {
+        const added = await repo.insertImageItems(id, prepared)
+        return { added }
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new HttpError(409, 'duplicate_seq', 'Trùng STT trong cùng kho')
+        }
+        throw err
+      }
     },
 
     async importSequential(
@@ -422,11 +797,11 @@ export function createPoolsService(deps: {
       mode: 'append' | 'replace',
     ): Promise<{ added: number; updated: number; total: number }> {
       const pool = await requirePool(id)
-      if (pool.kind === 'link') {
+      if (pool.kind === 'link' || pool.kind === 'comment_image') {
         throw new HttpError(
           400,
           'invalid_input',
-          'Kho link không hỗ trợ import theo STT',
+          'Loại kho này không hỗ trợ import theo STT',
         )
       }
       if (mode !== 'append' && mode !== 'replace') {
@@ -449,12 +824,14 @@ export function createPoolsService(deps: {
 
     async clearItems(id: string): Promise<void> {
       await requirePool(id)
-      await repo.clearItems(id)
+      await cleanRemovedMedia(await repo.clearItems(id))
     },
 
     async removeItem(id: string, itemId: string): Promise<void> {
       await requirePool(id)
-      if (UUID.test(itemId)) await repo.removeItem(id, itemId)
+      if (UUID.test(itemId)) {
+        await cleanRemovedMedia(await repo.removeItem(id, itemId))
+      }
     },
 
     async assign(input: AssignPoolInput): Promise<void> {
@@ -484,6 +861,28 @@ export function createPoolsService(deps: {
       return repo.getEffectiveContentConfig(pageId)
     },
 
+    async getEffectiveCommentConfig(
+      pageId: string,
+    ): Promise<EffectiveCommentConfig> {
+      if (typeof repo.getEffectiveCommentConfig === 'function') {
+        return repo.getEffectiveCommentConfig(pageId)
+      }
+      const pool = await repo.getEffectivePool(pageId, 'comment')
+      return {
+        mode: pool
+          ? pool.strategy === 'sequential'
+            ? 'sequential'
+            : 'random'
+          : null,
+        pool,
+        commentCount: null,
+        imageMode: null,
+        imagePool: null,
+        imageCount: null,
+        linkedLinkPool: null,
+      }
+    },
+
     getEffectivePool(pageId: string, kind: PoolKind): Promise<PoolDto | null> {
       return repo.getEffectivePool(pageId, kind)
     },
@@ -491,6 +890,22 @@ export function createPoolsService(deps: {
     getItemBySeq(poolId: string, seq: number): Promise<PoolItemRow | null> {
       if (!Number.isSafeInteger(seq) || seq < 1) return Promise.resolve(null)
       return repo.getItemBySeq(poolId, seq)
+    },
+
+    /** Bốc đúng mục có seq khớp (không fallback random), tăng used_round và trả bản ghi thô. */
+    async pickSequentialItem(
+      poolId: string,
+      seq: number,
+    ): Promise<PickedPoolItem | null> {
+      if (!Number.isSafeInteger(seq) || seq < 1) return null
+      for (let i = 0; i < MAX_TRIES; i++) {
+        const item = await repo.getItemBySeq(poolId, seq)
+        if (!item) return null
+        if (await repo.markUsed(item.id, item.usedRound, item.usedRound + 1)) {
+          return toPickedItem(item, true, rng)
+        }
+      }
+      return null
     },
 
     /** Bốc đúng mục có seq khớp (không fallback random) và tăng used_round. */
@@ -509,6 +924,99 @@ export function createPoolsService(deps: {
     /** Bốc xoay vòng trực tiếp từ một kho cụ thể (ví dụ Link Pool gắn kèm). */
     async pickFromPool(poolId: string): Promise<string | null> {
       return pickRotatingFrom(() => repo.getPoolItems(poolId))
+    },
+
+    /**
+     * Bốc nhiều mục từ một kho và tăng `used_round`.
+     * - `count === null`: bốc tối đa `Math.min(items.length, 50)` mục không trùng theo thứ tự `usedRound`.
+     * - `count = N`: bốc `N` lượt xoay vòng (có thể lặp lại sau khi hết vòng nếu `N > items.length`).
+     */
+    async pickManyFromPool(
+      poolId: string,
+      count: number | null,
+      opts?: { raw?: boolean },
+    ): Promise<PickedPoolItem[]> {
+      const raw = opts?.raw ?? false
+      if (count !== null && count <= 0) return []
+      const initial = await repo.getPoolItems(poolId)
+      if (initial.length === 0) return []
+
+      const out: PickedPoolItem[] = []
+      if (count === null) {
+        const limit = Math.min(initial.length, MAX_ALL_POOL_ITEMS)
+        const chosenIds = new Set<string>()
+        for (let step = 0; step < limit; step++) {
+          for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
+            const current = await repo.getPoolItems(poolId)
+            const remaining = current.filter((x) => !chosenIds.has(x.id))
+            const picked = pickRotating(remaining, rng)
+            const item = picked && remaining.find((x) => x.id === picked.id)
+            if (!picked || !item) break
+            if (await repo.markUsed(item.id, item.usedRound, picked.newRound)) {
+              chosenIds.add(item.id)
+              out.push(toPickedItem(item, raw, rng))
+              break
+            }
+          }
+        }
+        return out
+      }
+
+      for (let step = 0; step < count; step++) {
+        for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
+          const current = await repo.getPoolItems(poolId)
+          const picked = pickRotating(current, rng)
+          const item = picked && current.find((x) => x.id === picked.id)
+          if (!picked || !item) break
+          if (await repo.markUsed(item.id, item.usedRound, picked.newRound)) {
+            out.push(toPickedItem(item, raw, rng))
+            break
+          }
+        }
+      }
+      return out
+    },
+
+    /**
+     * Xem trước nhiều mục sẽ bốc từ một kho mà không ghi DB.
+     * - `count === null`: tối đa `Math.min(items.length, 50)` mục không trùng theo thứ tự `usedRound`.
+     * - `count = N`: `N` lượt xoay vòng mô phỏng trong bộ nhớ.
+     */
+    async peekManyFromPool(
+      poolId: string,
+      count: number | null,
+      rngOrOpts?: (() => number) | { raw?: boolean },
+      maybeOpts?: { raw?: boolean },
+    ): Promise<PickedPoolItem[]> {
+      const useRng = typeof rngOrOpts === 'function' ? rngOrOpts : rng
+      const opts = typeof rngOrOpts === 'function' ? maybeOpts : rngOrOpts
+      const raw = opts?.raw ?? false
+      if (count !== null && count <= 0) return []
+      const items = await repo.getPoolItems(poolId)
+      if (items.length === 0) return []
+
+      const out: PickedPoolItem[] = []
+      if (count === null) {
+        const limit = Math.min(items.length, MAX_ALL_POOL_ITEMS)
+        const chosenIds = new Set<string>()
+        for (let step = 0; step < limit; step++) {
+          const remaining = items.filter((x) => !chosenIds.has(x.id))
+          const picked = pickRotating(remaining, useRng)
+          const item = picked && remaining.find((x) => x.id === picked.id)
+          if (!picked || !item) break
+          chosenIds.add(item.id)
+          out.push(toPickedItem(item, raw, useRng))
+        }
+        return out
+      }
+
+      const pickInMemory = createInMemoryPicker(useRng)
+      for (let step = 0; step < count; step++) {
+        const item = pickInMemory(items)
+        if (!item) break
+        out.push(toPickedItem(item, raw, useRng))
+      }
+      return out
     },
 
     /**
@@ -607,6 +1115,11 @@ export function createPoolsService(deps: {
       link: { poolName: string; itemCount: number } | null
       contentMode: ContentMode | null
       linkedLinkPoolName: string | null
+      commentMode: CommentMode | null
+      commentCount: number | null
+      imageMode: CommentImageMode | null
+      imagePoolName: string | null
+      imageCount: number | null
     }> {
       const found = await deps.existingOwnerIds('page', [pageId])
       if (!found.includes(pageId)) {
@@ -617,11 +1130,17 @@ export function createPoolsService(deps: {
         typeof repo.getEffectiveContentConfig === 'function'
           ? await repo.getEffectiveContentConfig(pageId)
           : null
+      const commentConfig =
+        typeof repo.getEffectiveCommentConfig === 'function'
+          ? await repo.getEffectiveCommentConfig(pageId)
+          : null
 
       const captionPool = config
         ? config.pool
         : await repo.getEffectivePool(pageId, 'caption')
-      const commentPool = await repo.getEffectivePool(pageId, 'comment')
+      const commentPool = commentConfig
+        ? commentConfig.pool
+        : await repo.getEffectivePool(pageId, 'comment')
       const linkPool = await repo.getEffectivePool(pageId, 'link')
 
       return {
@@ -636,6 +1155,11 @@ export function createPoolsService(deps: {
           : null,
         contentMode: config?.mode ?? null,
         linkedLinkPoolName: config?.linkPool?.name ?? null,
+        commentMode: commentConfig?.mode ?? null,
+        commentCount: commentConfig?.commentCount ?? null,
+        imageMode: commentConfig?.imageMode ?? null,
+        imagePoolName: commentConfig?.imagePool?.name ?? null,
+        imageCount: commentConfig?.imageCount ?? null,
       }
     },
 
