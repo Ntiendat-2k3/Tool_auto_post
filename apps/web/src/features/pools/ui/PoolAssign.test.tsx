@@ -404,6 +404,81 @@ describe('PoolAssign', () => {
     )
   })
 
+  it('khi tải assignment comment random không có commentCount (undefined) thì đánh dấu Rải hết toàn bộ kho và lưu commentCount: null', async () => {
+    const onAssign = vi.fn().mockResolvedValue(undefined)
+    const commentPools: PoolDto[] = [
+      ...allPools,
+      {
+        id: 'c1',
+        kind: 'comment',
+        name: 'Comment Rải Hết',
+        strategy: 'random',
+        linkedLinkPoolId: null,
+        itemCount: 5,
+      },
+    ]
+    const assignments: PoolAssignmentDto[] = [
+      {
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: 'c1',
+        mode: 'random',
+      },
+      {
+        ownerType: 'page',
+        ownerId: 'p2',
+        kind: 'comment',
+        poolId: 'c1',
+      },
+    ]
+
+    render(
+      <PoolAssign
+        kind="comment"
+        allPools={commentPools}
+        assignments={assignments}
+        pages={pages}
+        groups={groups}
+        saving={false}
+        onAssign={onAssign}
+      />,
+    )
+
+    openSelect('Chọn trang')
+    fireEvent.click(within(getLatestDropdown()).getByText('Trang Một'))
+
+    const spreadCheckbox = screen.getByRole('checkbox', {
+      name: /Rải hết toàn bộ kho/i,
+    }) as HTMLInputElement
+    expect(spreadCheckbox.checked).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Lưu gán kho/i }))
+    await waitFor(() =>
+      expect(onAssign).toHaveBeenLastCalledWith({
+        ownerType: 'page',
+        ownerId: 'p1',
+        kind: 'comment',
+        poolId: 'c1',
+        mode: 'random',
+        commentCount: null,
+        imageMode: null,
+        imagePoolId: null,
+        imageCount: null,
+      }),
+    )
+
+    openSelect('Chọn trang')
+    fireEvent.click(within(getLatestDropdown()).getByText('Trang Hai'))
+    expect(
+      (
+        screen.getByRole('checkbox', {
+          name: /Rải hết toàn bộ kho/i,
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true)
+  })
+
   it('chọn imageMode stt tự khóa chữ sang sequential và cảnh báo nếu kho ảnh không khớp STT hoặc rỗng', async () => {
     const onAssign = vi.fn().mockResolvedValue(undefined)
     const poolsWithImages: PoolDto[] = [

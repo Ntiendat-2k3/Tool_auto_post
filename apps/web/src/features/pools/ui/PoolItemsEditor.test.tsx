@@ -351,4 +351,82 @@ describe('PoolItemsEditor', () => {
       process.off('unhandledRejection', onUnhandled)
     }
   })
+
+  it('kho comment_image sequential chặn upload khi các tệp chọn trùng STT', async () => {
+    const uploadImage = vi.fn()
+    const onAddImageItems = vi.fn()
+
+    render(
+      <PoolItemsEditor
+        items={[]}
+        kind="comment_image"
+        strategy="sequential"
+        poolId="img-pool-1"
+        onAdd={vi.fn()}
+        onRemove={vi.fn()}
+        uploadImage={uploadImage}
+        onAddImageItems={onAddImageItems}
+      />,
+    )
+
+    const fileInput = screen.getByLabelText(
+      /Chọn ảnh tải lên/i,
+    ) as HTMLInputElement
+    const f1 = new File(['a'], '1_a.jpg', { type: 'image/jpeg' })
+    const f2 = new File(['b'], '1_b.jpg', { type: 'image/jpeg' })
+    fireEvent.change(fileInput, { target: { files: [f1, f2] } })
+
+    expect(await screen.findByText(/Trùng STT.*1/i)).toBeTruthy()
+    expect(uploadImage).not.toHaveBeenCalled()
+    expect(onAddImageItems).not.toHaveBeenCalled()
+  })
+
+  it('kho comment_image vẫn lưu các ảnh upload thành công và nêu tên tệp lỗi khi upload thất bại một phần', async () => {
+    const uploadImage = vi
+      .fn()
+      .mockResolvedValueOnce({ id: '00000000-0000-4000-8000-000000000011' })
+      .mockRejectedValueOnce(new Error('Network timeout'))
+      .mockResolvedValueOnce({ id: '00000000-0000-4000-8000-000000000013' })
+    const onAddImageItems = vi.fn().mockResolvedValue({ added: 2 })
+
+    render(
+      <PoolItemsEditor
+        items={[]}
+        kind="comment_image"
+        strategy="random"
+        poolId="img-pool-1"
+        onAdd={vi.fn()}
+        onRemove={vi.fn()}
+        uploadImage={uploadImage}
+        onAddImageItems={onAddImageItems}
+      />,
+    )
+
+    const fileInput = screen.getByLabelText(
+      /Chọn ảnh tải lên/i,
+    ) as HTMLInputElement
+    const f1 = new File(['a'], '01_mot.jpg', { type: 'image/jpeg' })
+    const f2 = new File(['b'], '02_hai.jpg', { type: 'image/jpeg' })
+    const f3 = new File(['c'], '03_ba.jpg', { type: 'image/jpeg' })
+    fireEvent.change(fileInput, { target: { files: [f1, f2, f3] } })
+
+    await waitFor(() =>
+      expect(onAddImageItems).toHaveBeenCalledWith([
+        {
+          mediaId: '00000000-0000-4000-8000-000000000011',
+          filename: '01_mot.jpg',
+        },
+        {
+          mediaId: '00000000-0000-4000-8000-000000000013',
+          filename: '03_ba.jpg',
+        },
+      ]),
+    )
+    expect(uploadImage).toHaveBeenCalledTimes(3)
+    expect(
+      await screen.findByText(
+        /Đã tải 2\/3 ảnh; lỗi 1 tệp: 02_hai\.jpg \(Network timeout\)/i,
+      ),
+    ).toBeTruthy()
+  })
 })

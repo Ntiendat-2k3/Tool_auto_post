@@ -116,24 +116,41 @@ export function CommentImageItemsEditor({
 
       setUploadState({ done: 0, total: files.length })
       const prepared: AddImagePoolItemsBody['items'] = []
+      const failed: Array<{ filename: string; message: string }> = []
       for (const [index, file] of files.entries()) {
-        const media = await uploadImage(file)
-        const seq = seqs[index] ?? null
-        prepared.push({
-          mediaId: media.id,
-          filename: file.name,
-          ...(seq !== null ? { seq } : {}),
-        })
+        try {
+          const media = await uploadImage(file)
+          const seq = seqs[index] ?? null
+          prepared.push({
+            mediaId: media.id,
+            filename: file.name,
+            ...(seq !== null ? { seq } : {}),
+          })
+        } catch (err) {
+          failed.push({
+            filename: file.name,
+            message:
+              err instanceof Error && err.message
+                ? err.message
+                : 'Không tải được ảnh lên kho.',
+          })
+        }
         setUploadState({ done: index + 1, total: files.length })
       }
 
-      await onAddImageItems(prepared)
-    } catch (err) {
-      setUploadError(
-        err instanceof Error && err.message
-          ? err.message
-          : 'Không tải được ảnh lên kho.',
-      )
+      if (prepared.length > 0) {
+        try {
+          await onAddImageItems(prepared)
+        } catch {
+          // Lỗi API lưu mục do trang cha (actionError) hiển thị để tránh trùng Alert.
+        }
+      }
+
+      if (failed.length > 0) {
+        setUploadError(
+          `Đã tải ${prepared.length}/${files.length} ảnh; lỗi ${failed.length} tệp: ${failed.map((f) => `${f.filename} (${f.message})`).join(', ')}`,
+        )
+      }
     } finally {
       setUploadState(null)
       input.value = ''
