@@ -6,6 +6,7 @@ import { pages } from '../../db/schema'
 export type PageRow = {
   id: string
   name: string
+  about?: string | null
   pictureUrl: string | null
   accessToken: string | null
   status: PageStatus
@@ -29,11 +30,13 @@ export type PagesRepository = {
   upsertMany(rows: PageUpsert[]): Promise<void>
   setStatus(id: string, status: PageStatus): Promise<void>
   setPublishMode(id: string, mode: PublishMode): Promise<void>
+  setAbout?(id: string, about: string | null): Promise<void>
 }
 
 const columns = {
   id: pages.id,
   name: pages.name,
+  about: pages.about,
   pictureUrl: pages.pictureUrl,
   accessToken: pages.accessToken,
   status: pages.status,
@@ -87,6 +90,12 @@ export function createPagesRepository(
       await db
         .update(pages)
         .set({ status, updatedAt: new Date() })
+        .where(eq(pages.id, id))
+    },
+    async setAbout(id, about) {
+      await db
+        .update(pages)
+        .set({ about, updatedAt: new Date() })
         .where(eq(pages.id, id))
     },
   }

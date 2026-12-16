@@ -5,6 +5,7 @@ import { pageGroups } from './page-groups'
 export const pages = pgTable('pages', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  about: text('about'),
   pictureUrl: text('picture_url'),
   accessToken: text('access_token'),
   status: text('status').$type<PageStatus>().notNull().default('active'),

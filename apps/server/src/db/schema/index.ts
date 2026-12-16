@@ -1,4 +1,6 @@
 export * from './alerts'
+export * from './bio-batch-items'
+export * from './bio-batches'
 export * from './content-pools'
 export * from './inbox-recent'
 export * from './media'
