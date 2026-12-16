@@ -1,7 +1,15 @@
-import type { PostKind, TargetStatus } from '@tap/shared'
+import type { PostKind, TargetCommentDto, TargetStatus } from '@tap/shared'
 import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { pages, posts, postTargets } from '../../db/schema'
+import { toMediaUrl } from '../pools/comment-resolver'
+import {
+  createTargetCommentsRepository,
+  type TargetCommentRow,
+  type TargetCommentsRepository,
+} from './target-comments.repository'
+
+type DbClient = ReturnType<typeof createDb>['db']
 
 export type TargetRow = {
   id: string
@@ -15,6 +23,7 @@ export type TargetRow = {
   attempts: number
   renderedContent: string | null
   renderedComment: string | null
+  comments?: TargetCommentDto[]
   fbPostId: string | null
   permalink: string | null
   errorCode: string | null
@@ -50,6 +59,7 @@ export type TargetsRepository = {
     limit?: number
   }): Promise<TargetRow[]>
   get(id: string): Promise<TargetRow | null>
+  getMany?(ids: string[]): Promise<TargetRow[]>
   /** UPDATE ... WHERE id AND status IN (...). false nếu không dòng nào đổi. */
   updateIf(
     id: string,
@@ -59,6 +69,12 @@ export type TargetsRepository = {
   upcoming(from: Date, to: Date): Promise<TargetRow[]>
   recentPublished(limit: number): Promise<TargetRow[]>
   failedCount(): Promise<number>
+  withTransaction?<T>(
+    fn: (repos: {
+      targets: TargetsRepository
+      targetComments?: TargetCommentsRepository
+    }) => Promise<T>,
+  ): Promise<T>
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -84,9 +100,30 @@ const columns = {
   note: postTargets.note,
 }
 
+function toCommentDto(row: TargetCommentRow): TargetCommentDto {
+  return {
+    id: row.id,
+    targetId: row.targetId,
+    orderIndex: row.orderIndex,
+    text: row.text,
+    mediaId: row.mediaId,
+    mediaUrl: toMediaUrl(row.mediaId),
+    status: row.status,
+    fbCommentId: row.fbCommentId,
+    postedAt: row.postedAt?.toISOString() ?? null,
+    errorCode: row.errorCode,
+    errorMessage: row.errorMessage,
+  }
+}
+
 export function createTargetsRepository(
-  db: ReturnType<typeof createDb>['db'],
+  db: DbClient,
+  deps?: {
+    targetComments?: Pick<TargetCommentsRepository, 'listForTargets'>
+  },
 ): TargetsRepository {
+  const targetComments = deps?.targetComments
+
   const base = () =>
     db
       .select(columns)
@@ -94,22 +131,39 @@ export function createTargetsRepository(
       .innerJoin(pages, eq(pages.id, postTargets.pageId))
       .innerJoin(posts, eq(posts.id, postTargets.postId))
 
+  async function attachComments(rows: TargetRow[]): Promise<TargetRow[]> {
+    if (!targetComments || rows.length === 0) return rows
+    const byTarget = await targetComments.listForTargets(rows.map((r) => r.id))
+    return rows.map((r) => ({
+      ...r,
+      comments: (byTarget[r.id] ?? []).map(toCommentDto),
+    }))
+  }
+
   return {
-    list({ pageId, status, groupId, limit = 500 }) {
+    async list({ pageId, status, groupId, limit = 500 }) {
       const conds = [
         pageId ? eq(postTargets.pageId, pageId) : undefined,
         status ? eq(postTargets.status, status) : undefined,
         groupId ? eq(pages.groupId, groupId) : undefined,
       ]
-      return base()
+      const rows = await base()
         .where(and(...conds))
         .orderBy(desc(postTargets.scheduledAt))
         .limit(limit)
+      return attachComments(rows)
     },
     async get(id) {
       if (!UUID.test(id)) return null
       const rows = await base().where(eq(postTargets.id, id))
-      return rows[0] ?? null
+      const withComments = await attachComments(rows)
+      return withComments[0] ?? null
+    },
+    async getMany(ids) {
+      const validIds = [...new Set(ids)].filter((id) => UUID.test(id))
+      if (validIds.length === 0) return []
+      const rows = await base().where(inArray(postTargets.id, validIds))
+      return attachComments(rows)
     },
     async updateIf(id, statuses, patch) {
       if (!UUID.test(id)) return false
@@ -122,8 +176,8 @@ export function createTargetsRepository(
         .returning({ id: postTargets.id })
       return rows.length > 0
     },
-    upcoming(from, to) {
-      return base()
+    async upcoming(from, to) {
+      const rows = await base()
         .where(
           and(
             // Cả bài Tool sẽ đăng lẫn bài đã hẹn trên Facebook.
@@ -133,15 +187,32 @@ export function createTargetsRepository(
           ),
         )
         .orderBy(asc(postTargets.scheduledAt))
+      return attachComments(rows)
     },
-    recentPublished(limit) {
-      return base()
+    async recentPublished(limit) {
+      const rows = await base()
         .where(eq(postTargets.status, 'published'))
         .orderBy(desc(postTargets.publishedAt))
         .limit(limit)
+      return attachComments(rows)
     },
     async failedCount() {
       return db.$count(postTargets, eq(postTargets.status, 'failed'))
+    },
+    async withTransaction<T>(
+      fn: (repos: {
+        targets: TargetsRepository
+        targetComments?: TargetCommentsRepository
+      }) => Promise<T>,
+    ): Promise<T> {
+      return db.transaction(async (tx) => {
+        const txClient = tx as unknown as DbClient
+        const txTargetComments = createTargetCommentsRepository(txClient)
+        const txTargets = createTargetsRepository(txClient, {
+          targetComments: txTargetComments,
+        })
+        return fn({ targets: txTargets, targetComments: txTargetComments })
+      })
     },
   }
 }

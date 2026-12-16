@@ -4,6 +4,7 @@ import type { PgBoss } from 'pg-boss'
 import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { ALERTS_CHECK_CRON, alertsCheck } from './jobs/alerts-check'
+import { createBackfillCommentHandler } from './jobs/backfill-comment'
 import { createBoss } from './jobs/boss'
 import {
   createConfirmFbPublishedHandler,
@@ -21,6 +22,8 @@ import { createPublishTargetHandler } from './jobs/publish-target'
 import { PUSH_FB_SCHEDULE_CRON, pushFbSchedule } from './jobs/push-fb-schedule'
 import {
   ALERTS_CHECK,
+  BACKFILL_COMMENT,
+  type BackfillCommentJob,
   CONFIRM_FB_PUBLISHED,
   type ConfirmJob,
   DAILY_SUMMARY,
@@ -44,7 +47,7 @@ import {
 } from './modules/facebook/publishers'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
-import { createCleanupRepo, createMediaCleanup } from './modules/media/cleanup'
+import { createMediaCleanup } from './modules/media/cleanup'
 import { createPostsService } from './modules/posts/posts.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
@@ -88,6 +91,7 @@ async function startWithBackoff(): Promise<{
           confirm: (id, at) => enqueueConfirm(started, id, at),
         },
         postComment,
+        targetComments: c.targetComments,
         enqueue,
         notifyFailed: c.notifier.notifyFailed,
         now,
@@ -135,6 +139,8 @@ async function startWithBackoff(): Promise<{
         settings: c.settings,
         graph: c.graph,
         postComment,
+        targetComments: c.targetComments,
+        resolveMediaPath: (p) => resolve(c.mediaDir, p),
         now,
         log,
       })
@@ -147,6 +153,32 @@ async function startWithBackoff(): Promise<{
               await handleComment(job.data.targetId)
             } catch (err) {
               console.error('[worker] comment lỗi:', describeError(err))
+            }
+          }
+        },
+      )
+      const handleBackfillComment = createBackfillCommentHandler({
+        targets: c.publishRepo,
+        pages: c.pages,
+        graph: c.graph,
+        postComment,
+        targetComments: c.targetComments,
+        resolveMediaPath: (p) => resolve(c.mediaDir, p),
+        now,
+        log,
+      })
+      await started.work<BackfillCommentJob>(
+        BACKFILL_COMMENT,
+        { batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            try {
+              await handleBackfillComment(job.data.targetId)
+            } catch (err) {
+              console.error(
+                '[worker] backfill-comment lỗi:',
+                describeError(err),
+              )
             }
           }
         },
@@ -214,7 +246,7 @@ async function startWithBackoff(): Promise<{
         tz: 'Asia/Ho_Chi_Minh',
       })
       const cleanup = createMediaCleanup({
-        repo: createCleanupRepo(c.db),
+        repo: c.cleanupRepo,
         mediaDir: c.mediaDir,
         settings: c.settings,
         log,

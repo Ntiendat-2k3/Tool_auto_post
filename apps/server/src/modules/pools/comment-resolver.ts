@@ -68,7 +68,20 @@ export type ResolveCommentResult = {
   skippedReason?: 'missing_seq' | 'missing_comment_seq'
 }
 
-function toMediaUrl(mediaId: string | null): string | null {
+export function isCommentResolverPools(
+  pools: unknown,
+): pools is CommentResolverPools {
+  const p = pools as Partial<CommentResolverPools> | null | undefined
+  return (
+    typeof p?.getEffectiveCommentConfig === 'function' &&
+    typeof p?.getEffectivePool === 'function' &&
+    typeof p?.getItemBySeq === 'function' &&
+    typeof p?.pickManyFromPool === 'function' &&
+    typeof p?.peekManyFromPool === 'function'
+  )
+}
+
+export function toMediaUrl(mediaId: string | null | undefined): string | null {
   return mediaId ? `/api/media/${mediaId}/file` : null
 }
 

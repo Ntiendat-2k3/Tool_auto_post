@@ -1,4 +1,8 @@
-import { TARGET_STATUSES, updateTargetSchema } from '@tap/shared'
+import {
+  backfillCommentsBody,
+  TARGET_STATUSES,
+  updateTargetSchema,
+} from '@tap/shared'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { parse, readJson } from '../../lib/route-input'
@@ -32,6 +36,13 @@ export function targetsRoutes(svc: TargetsService) {
         },
       })
     })
+    .post('/backfill-comment', async (c) =>
+      c.json(
+        await svc.backfillComments(
+          parse(backfillCommentsBody, await readJson(c)),
+        ),
+      ),
+    )
     .post('/:id/cancel', async (c) =>
       c.json(await svc.cancel(c.req.param('id'))),
     )

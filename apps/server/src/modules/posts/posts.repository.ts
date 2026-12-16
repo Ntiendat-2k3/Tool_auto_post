@@ -49,10 +49,13 @@ export type PostContent = {
   content: string
   firstComment: string | null
   linkUrl?: string | null
+  comments?: CommentDraftItem[] | null
+  sourceFilename?: string | null
 }
 
 export type PostLookup = {
   get(id: string): Promise<PostContent | null>
+  getMedia?(ids: string[]): Promise<MediaInfo[]>
 }
 
 export function createPostsRepository(
@@ -186,6 +189,8 @@ export function createPostsRepository(
           content: posts.content,
           firstComment: posts.firstComment,
           linkUrl: posts.linkUrl,
+          comments: posts.comments,
+          sourceFilename: posts.sourceFilename,
         })
         .from(posts)
         .where(eq(posts.id, id))

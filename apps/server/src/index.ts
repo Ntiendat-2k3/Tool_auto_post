@@ -6,6 +6,7 @@ import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
 import {
+  enqueueBackfillComment,
   enqueueConfirm,
   enqueueDueComment,
   enqueueTarget,
@@ -53,6 +54,7 @@ const {
   makeTelegramClient,
   rulesRepo,
   postsRepo,
+  targetComments,
   targetsRepo,
   fbSync,
   mediaRepo,
@@ -114,9 +116,13 @@ const app = createApp({
     posts: postsRepo,
     pages,
     enqueue,
+    enqueueBackfill: (id, at) => enqueueBackfillComment(boss, id, at),
     rules: rulesRepo,
     busyByPage: postsRepo.busyByPage,
     fbSync,
+    targetComments,
+    pools,
+    linkFormat,
   }),
   allowedHosts,
   webDistDir: resolve(import.meta.dirname, '../../web/dist'),

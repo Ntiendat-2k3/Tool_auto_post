@@ -32,6 +32,7 @@ import {
 } from './modules/posts/fb-schedule-sync'
 import { createPostsRepository } from './modules/posts/posts.repository'
 import { createPublishRepository } from './modules/posts/publish.repository'
+import { createTargetCommentsRepository } from './modules/posts/target-comments.repository'
 import { createTargetsRepository } from './modules/posts/targets.repository'
 import { createRulesRepository } from './modules/rules/rules.repository'
 import { createRulesService } from './modules/rules/rules.service'
@@ -60,7 +61,8 @@ export function createContainer(env: Env, jobs?: FbJobs) {
   const rulesRepo = createRulesRepository(db)
   const pagesRepo = createPagesRepository(db)
   const groupsRepo = createGroupsRepository(db)
-  const targetsRepo = createTargetsRepository(db)
+  const targetComments = createTargetCommentsRepository(db)
+  const targetsRepo = createTargetsRepository(db, { targetComments })
   const fbSync = jobs
     ? createFbScheduleSync({
         graph,
@@ -70,6 +72,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
           getPublishMode: (id) => pages.getPublishMode(id),
         },
         jobs,
+        targetComments,
       })
     : undefined
   const pages = createPagesService({
@@ -162,6 +165,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     pages,
     postsRepo: createPostsRepository(db),
     publishRepo: createPublishRepository(db),
+    targetComments,
     targetsRepo,
     fbSync,
     alerts,

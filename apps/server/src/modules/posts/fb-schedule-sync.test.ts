@@ -115,4 +115,131 @@ describe('fb-schedule-sync', () => {
     expect(s.calls).toEqual([{ method: 'delete', path: '/fb_a', token: 'tok' }])
     expect(out.status).toBe('cancelled')
   })
+
+  it('fbSync.update với comment chỉ ảnh vẫn tính commentDueAt, gọi jobs.dueComment và replacePending', async () => {
+    const replacePending = vi.fn(async () => [])
+    const cancelPending = vi.fn(async () => 0)
+    const hasPendingOrFailed = vi.fn(async () => true)
+    const targetRow = row('a', 'scheduled_on_fb')
+    const store = new Map([['a', targetRow]])
+    const targets: TargetsRepository & {
+      commentDueAt?: Date | null
+    } = {
+      list: async () => [...store.values()],
+      get: async (id) => store.get(id) ?? null,
+      updateIf: async (id, statuses, patch) => {
+        const r = store.get(id)
+        if (!r || !statuses.includes(r.status)) return false
+        Object.assign(r, patch)
+        return true
+      },
+      upcoming: async () => [],
+      recentPublished: async () => [],
+      failedCount: async () => 0,
+    }
+    const { graph } = fakeGraph(() => ({ success: true }))
+    const jobs = {
+      enqueue: vi.fn(async () => {}),
+      dueComment: vi.fn(async () => {}),
+      confirm: vi.fn(async () => {}),
+    }
+    const sync = createFbScheduleSync({
+      graph,
+      targets,
+      pages: {
+        getPageToken: async () => 'tok',
+        getPublishMode: async () => 'facebook',
+      },
+      jobs,
+      targetComments: {
+        replacePending,
+        cancelPending,
+        hasPendingOrFailed,
+      },
+      now: () => new Date(NOW),
+    })
+
+    await sync.update(targetRow, {
+      comments: [{ text: '', mediaId: 'm1' }],
+    })
+    expect(replacePending).toHaveBeenCalledWith('a', [
+      { text: '', mediaId: 'm1' },
+    ])
+    expect(targetRow.renderedComment).toBe('')
+    expect(jobs.dueComment).toHaveBeenCalledTimes(1)
+    expect(
+      (targetRow as TargetRow & { commentDueAt?: Date | null }).commentDueAt,
+    ).toBeInstanceOf(Date)
+
+    // Đổi giờ bài hẹn có comment ảnh-chỉ (renderedComment = '') vẫn recompute commentDueAt
+    const newAt = min(180)
+    await sync.update(targetRow, { scheduledAt: newAt })
+    expect(jobs.dueComment).toHaveBeenCalledTimes(2)
+    expect(jobs.confirm).toHaveBeenCalledTimes(1)
+
+    // Xoá hết comments thì commentDueAt = null và không gọi thêm dueComment
+    await sync.update(targetRow, { comments: [] })
+    expect(replacePending).toHaveBeenLastCalledWith('a', [])
+    expect(targetRow.renderedComment).toBeNull()
+    expect(
+      (targetRow as TargetRow & { commentDueAt?: Date | null }).commentDueAt,
+    ).toBeNull()
+    expect(jobs.dueComment).toHaveBeenCalledTimes(2)
+  })
+
+  it('fbSync.cancel gọi cancelPending sau khi xoá trên Facebook; xoá lỗi thì không huỷ comments', async () => {
+    const replacePending = vi.fn(async () => [])
+    const cancelPending = vi.fn(async () => 1)
+    const hasPendingOrFailed = vi.fn(async () => true)
+    const rowA = row('a', 'scheduled_on_fb')
+    const rowB = row('b', 'scheduled_on_fb')
+    const store = new Map([
+      ['a', rowA],
+      ['b', rowB],
+    ])
+    const targets: TargetsRepository = {
+      list: async () => [...store.values()],
+      get: async (id) => store.get(id) ?? null,
+      updateIf: async (id, statuses, patch) => {
+        const r = store.get(id)
+        if (!r || !statuses.includes(r.status)) return false
+        Object.assign(r, patch)
+        return true
+      },
+      upcoming: async () => [],
+      recentPublished: async () => [],
+      failedCount: async () => 0,
+    }
+    const { graph } = fakeGraph((c) => {
+      if (c.method === 'delete' && c.path === '/fb_b') {
+        throw new GraphError('other', 'x', { fbMessage: 'fb err' })
+      }
+      return { success: true }
+    })
+    const sync = createFbScheduleSync({
+      graph,
+      targets,
+      pages: {
+        getPageToken: async () => 'tok',
+        getPublishMode: async () => 'facebook',
+      },
+      jobs: {
+        enqueue: vi.fn(async () => {}),
+        dueComment: vi.fn(async () => {}),
+        confirm: vi.fn(async () => {}),
+      },
+      targetComments: {
+        replacePending,
+        cancelPending,
+        hasPendingOrFailed,
+      },
+      now: () => new Date(NOW),
+    })
+
+    await expect(sync.cancel(rowB)).rejects.toThrow()
+    expect(cancelPending).not.toHaveBeenCalled()
+
+    await sync.cancel(rowA)
+    expect(cancelPending).toHaveBeenCalledWith('a')
+  })
 })

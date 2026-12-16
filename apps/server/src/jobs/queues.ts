@@ -5,6 +5,8 @@ export const PUBLISH_TARGET = 'publish-target'
 export const PUSH_FB_SCHEDULE = 'push-fb-schedule'
 /** Đăng comment đầu bài sau giờ Facebook tự đăng. */
 export const POST_DUE_COMMENT = 'post-due-comment'
+/** Rải bù bình luận cho bài đã đăng. */
+export const BACKFILL_COMMENT = 'backfill-comment'
 /** Kiểm tra bài hẹn trên Facebook đã lên chưa. */
 export const CONFIRM_FB_PUBLISHED = 'confirm-fb-published'
 
@@ -24,6 +26,7 @@ const QUEUES = [
   PUBLISH_TARGET,
   PUSH_FB_SCHEDULE,
   POST_DUE_COMMENT,
+  BACKFILL_COMMENT,
   CONFIRM_FB_PUBLISHED,
   ALERTS_CHECK,
   DAILY_SUMMARY,
@@ -58,6 +61,7 @@ export async function enqueueTarget(
 }
 
 export type DueCommentJob = { targetId: string }
+export type BackfillCommentJob = { targetId: string }
 export type ConfirmJob = { targetId: string; attempt: number }
 
 export async function enqueueDueComment(
@@ -66,6 +70,17 @@ export async function enqueueDueComment(
   at: Date,
 ): Promise<void> {
   await boss.send(POST_DUE_COMMENT, { targetId } satisfies DueCommentJob, {
+    startAfter: at,
+    retryLimit: 0,
+  })
+}
+
+export async function enqueueBackfillComment(
+  boss: PgBoss,
+  targetId: string,
+  at: Date,
+): Promise<void> {
+  await boss.send(BACKFILL_COMMENT, { targetId } satisfies BackfillCommentJob, {
     startAfter: at,
     retryLimit: 0,
   })

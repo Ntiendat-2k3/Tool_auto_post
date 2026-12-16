@@ -1,4 +1,4 @@
-import type { PublishMode } from '@tap/shared'
+import type { CommentDraftItem, PublishMode } from '@tap/shared'
 import { describeError } from '../../lib/describe-error'
 import { HttpError } from '../../lib/http-error'
 import type { GraphClient } from '../facebook/graph-client'
@@ -12,6 +12,7 @@ import {
   updateScheduled,
 } from '../facebook/publishers'
 import { clearShiftNote } from '../scheduling/shift-note'
+import type { TargetCommentsRepository } from './target-comments.repository'
 import type {
   TargetPatch,
   TargetRow,
@@ -35,6 +36,7 @@ export type ModeChangeResult = { failed: { id: string; error: string }[] }
 export type ScheduledEdit = {
   renderedContent?: string
   renderedComment?: string | null
+  comments?: CommentDraftItem[]
   scheduledAt?: Date
 }
 
@@ -60,10 +62,40 @@ export function createFbScheduleSync(deps: {
     getPublishMode(id: string): Promise<PublishMode | null>
   }
   jobs: FbJobs
+  targetComments?: Pick<
+    TargetCommentsRepository,
+    'replacePending' | 'cancelPending' | 'hasPendingOrFailed'
+  >
   now?: () => Date
 }) {
-  const { graph, targets, pages, jobs } = deps
+  const { graph, targets, pages, jobs, targetComments } = deps
   const now = deps.now ?? (() => new Date())
+
+  async function syncTargetComments(
+    targetId: string,
+    normalizedComments: CommentDraftItem[] | undefined,
+    legacyRenderedComment: string | null | undefined,
+  ): Promise<void> {
+    if (!targetComments) return
+    if (normalizedComments !== undefined) {
+      await targetComments.replacePending(
+        targetId,
+        normalizedComments.map((c) => ({
+          text: c.text,
+          mediaId: c.mediaId ?? null,
+        })),
+      )
+      return
+    }
+    if (legacyRenderedComment !== undefined) {
+      await targetComments.replacePending(
+        targetId,
+        legacyRenderedComment && legacyRenderedComment.trim() !== ''
+          ? [{ text: legacyRenderedComment, mediaId: null }]
+          : [],
+      )
+    }
+  }
 
   function inWindow(kind: TargetRow['kind'], at: Date): boolean {
     const lead = at.getTime() - now().getTime()
@@ -102,11 +134,21 @@ export function createFbScheduleSync(deps: {
       const fbPostId = requireUpcoming(row)
       const token = await pages.getPageToken(row.pageId)
       const at = edit.scheduledAt
+      const normalizedComments =
+        edit.comments !== undefined
+          ? edit.comments.filter(
+              (c) => c.text.trim() !== '' || Boolean(c.mediaId),
+            )
+          : undefined
+      const nextRenderedComment =
+        normalizedComments !== undefined
+          ? (normalizedComments[0]?.text ?? null)
+          : edit.renderedComment
       const content: TargetPatch = {}
       if (edit.renderedContent !== undefined)
         content.renderedContent = edit.renderedContent
-      if (edit.renderedComment !== undefined)
-        content.renderedComment = edit.renderedComment
+      if (nextRenderedComment !== undefined)
+        content.renderedComment = nextRenderedComment
 
       if (at && !inWindow(row.kind, at)) {
         // Giờ mới ngoài khoảng Facebook cho phép: gỡ bài hẹn, quay về queued.
@@ -122,6 +164,11 @@ export function createFbScheduleSync(deps: {
           fbScheduledAt: null,
           commentDueAt: null,
         })
+        await syncTargetComments(
+          row.id,
+          normalizedComments,
+          edit.renderedComment,
+        )
         await jobs.enqueue(row.id, at)
         return
       }
@@ -137,11 +184,21 @@ export function createFbScheduleSync(deps: {
         }).catch(toHttp)
       }
       const when = at ?? row.scheduledAt
-      const comment =
-        edit.renderedComment !== undefined
-          ? edit.renderedComment
-          : row.renderedComment
-      const commentDueAt = comment
+      let hasComments: boolean
+      if (normalizedComments !== undefined) {
+        hasComments = normalizedComments.length > 0
+      } else if (edit.renderedComment !== undefined) {
+        hasComments = Boolean(edit.renderedComment?.trim())
+      } else {
+        const hasPendingRows =
+          (await targetComments?.hasPendingOrFailed(row.id)) ??
+          row.comments?.some(
+            (c) => c.status === 'pending' || c.status === 'failed',
+          ) ??
+          false
+        hasComments = Boolean(row.renderedComment?.trim()) || hasPendingRows
+      }
+      const commentDueAt = hasComments
         ? new Date(when.getTime() + FB_COMMENT_DELAY_MS)
         : null
       await write(row.id, {
@@ -155,8 +212,11 @@ export function createFbScheduleSync(deps: {
           : {}),
         commentDueAt,
       })
+      await syncTargetComments(row.id, normalizedComments, edit.renderedComment)
       // Job theo sau cho giờ mới; job cũ tự bỏ qua vì giờ chưa tới.
-      if (commentDueAt && (at || edit.renderedComment !== undefined))
+      const commentsEdited =
+        normalizedComments !== undefined || edit.renderedComment !== undefined
+      if (commentDueAt && (at || commentsEdited))
         await jobs.dueComment(row.id, commentDueAt)
       if (at)
         await jobs.confirm(row.id, new Date(at.getTime() + FB_CONFIRM_DELAY_MS))
@@ -168,6 +228,7 @@ export function createFbScheduleSync(deps: {
       const token = await pages.getPageToken(row.pageId)
       await deleteScheduled(graph, fbPostId, token).catch(toHttp)
       await write(row.id, { status: 'cancelled', commentDueAt: null })
+      await targetComments?.cancelPending(row.id)
     },
 
     /**
