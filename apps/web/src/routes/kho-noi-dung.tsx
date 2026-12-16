@@ -38,6 +38,7 @@ const KIND_HINT: Record<PoolKind, string> = {
     'Bài để trống nội dung sẽ bốc caption từ kho, xoay vòng không lặp đến khi hết lượt (hoặc khớp theo STT file).',
   comment: 'Bài để trống comment đầu bài sẽ bốc từ kho này.',
   link: 'Kho link dùng cho bài link, gắn kèm kho caption/comment hoặc chế độ Tên tệp + Link.',
+  bio: 'Quản lý tiểu sử cho Fanpage.',
   comment_image:
     'Kho ảnh dùng đính kèm cho bình luận (khớp STT, lấy tên tệp ảnh làm chữ, hoặc chỉ gửi ảnh).',
 }

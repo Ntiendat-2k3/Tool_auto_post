@@ -1,10 +1,13 @@
 import { z } from 'zod'
 
+export const BIO_MAX_LENGTH = 255
+
 export const POOL_KINDS = [
   'caption',
   'comment',
   'link',
   'comment_image',
+  'bio',
 ] as const
 export type PoolKind = (typeof POOL_KINDS)[number]
 
@@ -143,6 +146,23 @@ export const addImagePoolItemsBody = z.object({
     .min(1),
 })
 export type AddImagePoolItemsBody = z.infer<typeof addImagePoolItemsBody>
+
+const poolImportMode = z.enum(['append', 'replace'])
+
+export const importPoolItemsBody = z.union([
+  z.object({
+    rawText: z.string(),
+    format: z.enum(['txt', 'csv']),
+    mode: poolImportMode,
+  }),
+  z.object({
+    items: z.array(
+      z.object({ seq: z.number().int().min(1), text: z.string() }),
+    ),
+    mode: poolImportMode,
+  }),
+])
+export type ImportPoolItemsBody = z.infer<typeof importPoolItemsBody>
 
 export const linkFormatRuleSchema = z.object({
   domain: z.string().min(1),

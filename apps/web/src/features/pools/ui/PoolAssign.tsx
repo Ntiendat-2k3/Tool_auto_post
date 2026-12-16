@@ -207,7 +207,7 @@ export function toAssignmentPayload(
   imagePoolId?: string | null
   imageCount?: number | null
 } | null {
-  if (kind === 'comment_image') return null
+  if (kind === 'comment_image' || kind === 'bio') return null
   if (kind === 'link') {
     return { poolId: draft.poolId }
   }

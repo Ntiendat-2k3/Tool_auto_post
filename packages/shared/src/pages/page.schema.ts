@@ -10,6 +10,7 @@ export type PublishMode = (typeof PUBLISH_MODES)[number]
 export const pageDto = z.object({
   id: z.string(),
   name: z.string(),
+  about: z.string().nullable().optional(),
   pictureUrl: z.string().nullable(),
   status: z.enum(PAGE_STATUSES),
   publishMode: z.enum(PUBLISH_MODES),

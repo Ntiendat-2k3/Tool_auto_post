@@ -25,6 +25,8 @@ const settings: SettingsResponse = {
   cleanupAfterDays: 3,
   telegramDailySummary: true,
   hasTelegramBot: false,
+  hasGeminiApiKey: false,
+  geminiModel: 'gemini-2.5-flash',
 }
 
 describe('TelegramSettings', () => {

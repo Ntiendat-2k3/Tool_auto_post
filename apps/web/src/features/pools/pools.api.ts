@@ -28,6 +28,7 @@ export const POOL_KIND_LABEL: Record<PoolKind, string> = {
   caption: 'Caption',
   comment: 'Comment',
   link: 'Link',
+  bio: 'Tiểu sử',
   comment_image: 'Ảnh Comment',
 }
 

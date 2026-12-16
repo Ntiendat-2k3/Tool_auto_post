@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { PUBLISH_MODES } from '../pages/page.schema'
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash'
+
 export const MISSED_POLICIES = ['shift_next_slot', 'mark_missed'] as const
 export const INBOX_CAPTION_SOURCES = [
   'pool_then_filename',
@@ -27,6 +29,8 @@ export const settingsSchema = z
     telegramChatId: z.string().optional(),
     telegramDailySummary: z.boolean().default(true),
     telegramBotToken: z.string().optional(),
+    geminiApiKey: z.string().optional(),
+    geminiModel: z.string().trim().min(1).max(80).default(DEFAULT_GEMINI_MODEL),
   })
   .refine((s) => s.spacingMaxMinutes >= s.spacingMinMinutes, {
     path: ['spacingMaxMinutes'],
@@ -51,5 +55,7 @@ export const settingsResponseSchema = z.object({
   telegramChatId: z.string().optional(),
   telegramDailySummary: z.boolean(),
   hasTelegramBot: z.boolean(),
+  hasGeminiApiKey: z.boolean(),
+  geminiModel: z.string(),
 })
 export type SettingsResponse = z.infer<typeof settingsResponseSchema>

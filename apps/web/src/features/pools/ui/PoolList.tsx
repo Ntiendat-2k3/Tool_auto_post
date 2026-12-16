@@ -41,7 +41,7 @@ export function PoolList({
 }) {
   const p = usePalette()
   const resolvedKind: PoolKind = kind ?? pools[0]?.kind ?? 'caption'
-  const supportsStrategy = resolvedKind !== 'link'
+  const supportsStrategy = resolvedKind !== 'link' && resolvedKind !== 'bio'
   const [newName, setNewName] = useState('')
   const [newStrategy, setNewStrategy] = useState<PoolStrategy>('random')
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(

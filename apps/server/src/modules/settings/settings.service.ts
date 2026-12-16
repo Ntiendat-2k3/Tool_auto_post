@@ -1,4 +1,8 @@
-import { type SettingsResponse, settingsSchema } from '@tap/shared'
+import {
+  DEFAULT_GEMINI_MODEL,
+  type SettingsResponse,
+  settingsSchema,
+} from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
 import type { SettingsRepository } from './settings.repository'
 
@@ -53,6 +57,8 @@ export function createSettingsService(deps: {
       ...(kv.telegramChatId ? { telegramChatId: kv.telegramChatId } : {}),
       telegramDailySummary: kv.telegramDailySummary !== 'false',
       hasTelegramBot: Boolean(kv.telegramBotToken),
+      hasGeminiApiKey: false,
+      geminiModel: DEFAULT_GEMINI_MODEL,
       ...toScheduling(kv),
     }
   }

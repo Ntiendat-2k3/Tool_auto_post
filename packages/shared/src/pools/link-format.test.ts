@@ -397,7 +397,13 @@ describe('filename caption/comment/image helpers', () => {
 
 describe('pool v2 schemas (comment_image, comment modes, summary, image-items)', () => {
   it('xuất đúng POOL_KINDS, ASSIGNABLE_POOL_KINDS, COMMENT_MODES, COMMENT_IMAGE_MODES và assignmentModeSchema', () => {
-    expect(POOL_KINDS).toEqual(['caption', 'comment', 'link', 'comment_image'])
+    expect(POOL_KINDS).toEqual([
+      'caption',
+      'comment',
+      'link',
+      'comment_image',
+      'bio',
+    ])
     expect(ASSIGNABLE_POOL_KINDS).toEqual(['caption', 'comment', 'link'])
     expect(COMMENT_MODES).toEqual(['filename', 'random', 'sequential', 'none'])
     expect(COMMENT_IMAGE_MODES).toEqual([

@@ -42,6 +42,8 @@ describe('settings service', () => {
       cleanupAfterDays: 3,
       telegramDailySummary: true,
       hasTelegramBot: false,
+      hasGeminiApiKey: false,
+      geminiModel: 'gemini-2.5-flash',
     })
     expect(await svc.getAppCredentials()).toBeNull()
   })
