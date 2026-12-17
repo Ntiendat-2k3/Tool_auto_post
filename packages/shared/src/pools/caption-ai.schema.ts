@@ -1,5 +1,16 @@
-﻿import { z } from 'zod'
+import { z } from 'zod'
 import { poolStrategySchema } from './pool.schema'
+
+export const videoCaptionBody = z.object({
+  mediaId: z.string().uuid(),
+  prompt: z.string().trim().max(1000).default(''),
+  generateHashtags: z.boolean().default(true),
+})
+export type VideoCaptionInput = z.infer<typeof videoCaptionBody>
+export const videoCaptionResponse = z.object({
+  mediaId: z.string().uuid(),
+  text: z.string().trim().min(1).max(2200),
+})
 
 export const CAPTION_TEXT_CASES = ['preserve', 'AA', 'Aa', 'aa'] as const
 export type CaptionTextCase = (typeof CAPTION_TEXT_CASES)[number]

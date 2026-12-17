@@ -61,7 +61,7 @@ export function createApp(deps: {
   app.route('/api/rules', rulesRoutes(deps.rules))
   if (deps.bio) app.route('/api/page-bio', bioRoutes(deps.bio))
   if (deps.captionAi)
-    app.route('/api/caption-ai', captionAiRoutes(deps.captionAi))
+    app.route('/api/caption-ai', captionAiRoutes(deps.captionAi, deps.media))
   app.route('/api/pools', poolsRoutes(deps.pools, deps.linkFormat))
   app.route('/api/inbox', inboxRoutes(deps.inbox))
   app.route('/api/media', mediaRoutes(deps.media, deps.mediaCleanup))
