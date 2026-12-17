@@ -1,5 +1,6 @@
 import {
   type AddImagePoolItemsBody,
+  BIO_MAX_LENGTH,
   isValidHttpUrl,
   type PoolDto,
   type PoolItemDto,
@@ -18,6 +19,8 @@ import {
   Tag,
   usePalette,
 } from '../../../shared/ui/atoms/design'
+import type { ImportPoolItemsInput } from '../pools.api'
+import { AiCaptionModal } from './AiCaptionModal'
 import { CommentImageItemsEditor } from './CommentImageItemsEditor'
 
 const VARIANT_COUNT = 3
@@ -109,11 +112,7 @@ export function PoolItemsEditor({
   /** Nhận các block đã làm sạch; xong (không lỗi) thì ô dán được xoá trắng. */
   onAdd: (texts: string[]) => unknown
   onReplace?: (texts: string[]) => unknown
-  onImport?: (input: {
-    rawText: string
-    format: 'txt' | 'csv'
-    mode: 'append' | 'replace'
-  }) => unknown
+  onImport?: (input: ImportPoolItemsInput) => unknown
   uploadImage?: (file: File) => Promise<{ id: string }>
   onAddImageItems?: (items: AddImagePoolItemsBody['items']) => Promise<unknown>
   onClear?: () => unknown
@@ -149,10 +148,12 @@ export function PoolItemsEditor({
   }, [importRaw, importFormat])
   const canImport = Boolean(parsedImport?.ok && parsedImport.items.length > 0)
 
+  const [ai, setAi] = useState(false)
+  const over = kind === 'bio' && blocks.some((b) => b.length > BIO_MAX_LENGTH)
   const busy = adding || replacing || importing || clearing
 
   const add = async () => {
-    if (blocks.length === 0) return
+    if (over || blocks.length === 0) return
     try {
       await onAdd(blocks)
       setDraft('')
@@ -162,7 +163,7 @@ export function PoolItemsEditor({
   }
 
   const replace = async () => {
-    if (!onReplace || blocks.length === 0) return
+    if (!onReplace || over || blocks.length === 0) return
     try {
       await onReplace(blocks)
       setDraft('')
@@ -270,6 +271,28 @@ export function PoolItemsEditor({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {kind !== 'link' && poolId && (
+        <>
+          <button
+            type="button"
+            style={pillStyle(p, 'outline', 40)}
+            disabled={busy}
+            onClick={() => setAi(true)}
+          >
+            AI viết nội dung
+          </button>
+          {ai && (
+            <AiCaptionModal
+              poolId={poolId}
+              kind={kind}
+              strategy={strategy}
+              onAdd={onAdd}
+              onImport={onImport}
+              onClose={() => setAi(false)}
+            />
+          )}
+        </>
+      )}
       {isTextPool && onLinkPoolChange && poolId !== undefined && (
         <div
           style={{
@@ -414,19 +437,40 @@ export function PoolItemsEditor({
         >
           <span>
             Cách nhau <strong>1 dòng trắng</strong> · phát hiện{' '}
+            {kind === 'bio' && (
+              <>
+                {blocks.map((b, i) => (
+                  <div key={String(i + 1)}>
+                    Mục {i + 1} ·{' '}
+                    <span>
+                      {b.length}/{BIO_MAX_LENGTH}
+                    </span>
+                  </div>
+                ))}
+                {over && (
+                  <Alert
+                    type="warning"
+                    title="Tiểu sử không được quá 255 ký tự"
+                  />
+                )}
+              </>
+            )}
             <strong>{blocks.length} mục</strong> · hỗ trợ spintax{' '}
             <code style={{ color: p.amber }}>{'{a|b}'}</code>
           </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <button
               type="button"
-              disabled={blocks.length === 0 || busy}
+              disabled={over || blocks.length === 0 || busy}
               onClick={add}
               style={{
                 ...pillStyle(p, 'primary', 40),
                 fontFamily: 'inherit',
-                opacity: blocks.length === 0 || busy ? 0.5 : 1,
-                cursor: blocks.length === 0 || busy ? 'not-allowed' : 'pointer',
+                opacity: over || blocks.length === 0 || busy ? 0.5 : 1,
+                cursor:
+                  over || blocks.length === 0 || busy
+                    ? 'not-allowed'
+                    : 'pointer',
               }}
             >
               {adding ? 'Đang thêm...' : `Thêm ${blocks.length} mục`}
@@ -434,14 +478,16 @@ export function PoolItemsEditor({
             {onReplace && (
               <button
                 type="button"
-                disabled={blocks.length === 0 || busy}
+                disabled={over || blocks.length === 0 || busy}
                 onClick={replace}
                 style={{
                   ...pillStyle(p, 'outline', 40),
                   fontFamily: 'inherit',
-                  opacity: blocks.length === 0 || busy ? 0.5 : 1,
+                  opacity: over || blocks.length === 0 || busy ? 0.5 : 1,
                   cursor:
-                    blocks.length === 0 || busy ? 'not-allowed' : 'pointer',
+                    over || blocks.length === 0 || busy
+                      ? 'not-allowed'
+                      : 'pointer',
                 }}
               >
                 {replacing ? 'Đang thay thế...' : 'Thay thế tất cả'}

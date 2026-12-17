@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import {
+  captionAiStatusDto,
   type SettingsInput,
   type SettingsResponse,
   settingsResponseSchema,
@@ -28,7 +30,8 @@ export type SettingsPatch = Partial<SettingsInput>
 export async function saveSettingsPatch(
   patch: SettingsPatch,
 ): Promise<SettingsResponse> {
-  const { hasAppSecret, hasTelegramBot, ...current } = await fetchSettings()
+  const { hasAppSecret, hasTelegramBot, hasGeminiApiKey, ...current } =
+    await fetchSettings()
   return saveSettings({ ...current, ...patch })
 }
 
@@ -46,4 +49,18 @@ export function detectTelegramChats(botToken: string): Promise<TelegramChat[]> {
 
 export function sendTelegramTest() {
   return http('/api/telegram/test', { method: 'POST' })
+}
+export function useCaptionAiStatus() {
+  return useQuery({
+    queryKey: ['settings', 'caption-ai'],
+    queryFn: () =>
+      http('/api/caption-ai/status', { schema: captionAiStatusDto }),
+    staleTime: 0,
+  })
+}
+export function testGeminiConnection() {
+  return http('/api/caption-ai/test', {
+    method: 'POST',
+    schema: z.object({ ok: z.literal(true), model: z.string() }),
+  })
 }

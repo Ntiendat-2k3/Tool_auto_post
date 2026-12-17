@@ -220,3 +220,18 @@ describe('PoolList', () => {
     expect(screen.getByText('Gắn 1 kho')).toBeTruthy()
   })
 })
+it('Tiểu sử chỉ hỗ trợ ngẫu nhiên', () => {
+  render(
+    <PoolList
+      pools={[]}
+      kind="bio"
+      kindLabel="Tiểu sử"
+      selectedId={null}
+      onSelect={vi.fn()}
+      onCreate={vi.fn()}
+      onRename={vi.fn()}
+      onDelete={vi.fn()}
+    />,
+  )
+  expect(screen.queryByText('Khớp STT')).toBeNull()
+})

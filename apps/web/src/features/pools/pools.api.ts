@@ -3,6 +3,8 @@ import {
   type AddImagePoolItemsBody,
   type AssignmentMode,
   type CommentImageMode,
+  type GenerateCaptionsBody,
+  generateCaptionsResponseDto,
   type LinkFormatRule,
   linkFormatRuleSchema,
   type PoolAssignmentDto,
@@ -121,11 +123,13 @@ export function replacePoolItems(
   })
 }
 
-export type ImportPoolItemsInput = {
-  rawText: string
-  format: 'txt' | 'csv'
-  mode: 'append' | 'replace'
-}
+export type ImportPoolItemsInput =
+  | { items: { seq: number; text: string }[]; mode: 'append' }
+  | {
+      rawText: string
+      format: 'txt' | 'csv'
+      mode: 'append' | 'replace'
+    }
 
 export function importPoolItems(
   id: string,
@@ -330,12 +334,8 @@ export function usePoolMutations() {
     onSuccess,
   })
   const importItems = useMutation({
-    mutationFn: (v: { id: string } & ImportPoolItemsInput) =>
-      importPoolItems(v.id, {
-        rawText: v.rawText,
-        format: v.format,
-        mode: v.mode,
-      }),
+    mutationFn: ({ id, ...input }: { id: string } & ImportPoolItemsInput) =>
+      importPoolItems(id, input),
     onSuccess,
   })
   const clearItems = useMutation({ mutationFn: clearPoolItems, onSuccess })
@@ -377,4 +377,11 @@ export function usePoolMutations() {
     testLinkFormat: testRules,
     previewSpintax: spintaxPreview,
   }
+}
+export function generateCaptions(input: GenerateCaptionsBody) {
+  return http('/api/caption-ai/generate', {
+    method: 'POST',
+    json: input,
+    schema: generateCaptionsResponseDto,
+  })
 }

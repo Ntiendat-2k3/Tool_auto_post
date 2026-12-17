@@ -6,8 +6,10 @@ import {
   detectTelegramChats,
   type SettingsPatch,
   sendTelegramTest,
+  testGeminiConnection,
 } from '../features/settings/settings.api'
 import { CleanupSettings } from '../features/settings/ui/CleanupSettings'
+import { GeminiSettings } from '../features/settings/ui/GeminiSettings'
 import { MetaAppGuide } from '../features/settings/ui/MetaAppGuide'
 import { SchedulingDefaults } from '../features/settings/ui/SchedulingDefaults'
 import { SettingsForm } from '../features/settings/ui/SettingsForm'
@@ -131,6 +133,13 @@ function SettingsPage() {
                 onDetect={detectTelegramChats}
                 onSave={onSave}
                 onTest={sendTelegramTest}
+              />
+            </Panel>
+            <Panel title="Gemini AI">
+              <GeminiSettings
+                settings={s}
+                onSave={onSave}
+                onTest={testGeminiConnection}
               />
             </Panel>
             <Panel title="Lịch mặc định">

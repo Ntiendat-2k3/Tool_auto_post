@@ -159,8 +159,9 @@ function PoolsPage() {
       {tab === 'pools' && (
         <>
           <p style={{ margin: '-12px 0 0', fontSize: 14, color: p.muted }}>
-            {KIND_HINT[kind]} Trang có kho riêng thì dùng kho của trang, không
-            thì dùng kho của nhóm.
+            {KIND_HINT[kind]}
+            {kind !== 'bio' &&
+              ' Trang có kho riêng thì dùng kho của trang, không thì dùng kho của nhóm.'}
           </p>
           {pools.isError && (
             <Alert
@@ -341,9 +342,11 @@ function PoolsPage() {
                     letterSpacing: '-0.02em',
                   }}
                 >
-                  {kind === 'comment_image' ? 'Cách sử dụng' : 'Gán kho'}
+                  {kind === 'bio' || kind === 'comment_image'
+                    ? 'Cách sử dụng'
+                    : 'Gán kho'}
                 </h2>
-                {kind !== 'comment_image' && (
+                {kind !== 'bio' && kind !== 'comment_image' && (
                   <Button
                     size="small"
                     shape="round"
@@ -353,7 +356,17 @@ function PoolsPage() {
                   </Button>
                 )}
               </div>
-              {kind === 'comment_image' ? (
+              {kind === 'bio' ? (
+                <Alert
+                  type="info"
+                  title={
+                    <>
+                      Áp dụng tiểu sử cho trang hoặc nhóm tại{' '}
+                      <a href="/fanpage">Fanpage & Nhóm</a>.
+                    </>
+                  }
+                />
+              ) : kind === 'comment_image' ? (
                 <Alert
                   type="info"
                   showIcon
@@ -392,7 +405,7 @@ function PoolsPage() {
               )}
             </aside>
           </div>
-          {kind !== 'comment_image' && (
+          {kind !== 'bio' && kind !== 'comment_image' && (
             <BulkContentConfigModal
               open={bulkOpen}
               onClose={() => setBulkOpen(false)}

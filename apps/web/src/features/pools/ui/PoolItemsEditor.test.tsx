@@ -430,3 +430,20 @@ describe('PoolItemsEditor', () => {
     ).toBeTruthy()
   })
 })
+it('khóa thêm và thay thế khi một tiểu sử quá dài', () => {
+  render(
+    <PoolItemsEditor
+      items={[]}
+      kind="bio"
+      onAdd={vi.fn()}
+      onReplace={vi.fn()}
+      onRemove={vi.fn()}
+    />,
+  )
+  fireEvent.change(screen.getByLabelText('Thêm mục'), {
+    target: { value: `abc\n\n${'x'.repeat(256)}` },
+  })
+  expect(screen.getByText('256/255')).toBeTruthy()
+  for (const name of ['Thêm 2 mục', 'Thay thế tất cả'])
+    expect(screen.getByText(name).hasAttribute('disabled')).toBe(true)
+})
