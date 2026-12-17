@@ -37,6 +37,7 @@ function num(raw: string | undefined, fallback: number): number {
 export function createSettingsService(deps: {
   repo: SettingsRepository
   cipher: Cipher
+  envGeminiKey?: string
 }) {
   const { repo, cipher } = deps
 
@@ -57,8 +58,8 @@ export function createSettingsService(deps: {
       ...(kv.telegramChatId ? { telegramChatId: kv.telegramChatId } : {}),
       telegramDailySummary: kv.telegramDailySummary !== 'false',
       hasTelegramBot: Boolean(kv.telegramBotToken),
-      hasGeminiApiKey: false,
-      geminiModel: DEFAULT_GEMINI_MODEL,
+      hasGeminiApiKey: Boolean(kv.geminiApiKey),
+      geminiModel: kv.geminiModel?.trim() || DEFAULT_GEMINI_MODEL,
       ...toScheduling(kv),
     }
   }
@@ -89,6 +90,7 @@ export function createSettingsService(deps: {
       }
       const { fbAppSecret, telegramBotToken, ...rest } = parsed.data
       const kv: Record<string, string> = {
+        geminiModel: rest.geminiModel,
         fbAppId: rest.fbAppId,
         spacingMinMinutes: String(rest.spacingMinMinutes),
         spacingMaxMinutes: String(rest.spacingMaxMinutes),
@@ -102,6 +104,8 @@ export function createSettingsService(deps: {
         telegramChatId: rest.telegramChatId ?? '',
         telegramDailySummary: String(rest.telegramDailySummary),
       }
+      if (rest.geminiApiKey?.trim())
+        kv.geminiApiKey = cipher.encrypt(rest.geminiApiKey.trim())
       if (fbAppSecret) kv.fbAppSecret = cipher.encrypt(fbAppSecret)
       if (telegramBotToken)
         kv.telegramBotToken = cipher.encrypt(telegramBotToken)
@@ -109,6 +113,22 @@ export function createSettingsService(deps: {
       return toView(await repo.getAll())
     },
 
+    async getGeminiConfig() {
+      const kv = await repo.getAll()
+      const model = kv.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
+      if (kv.geminiApiKey)
+        return {
+          model,
+          apiKey: cipher.decrypt(kv.geminiApiKey),
+          source: 'settings' as const,
+        }
+      const apiKey = deps.envGeminiKey?.trim() || null
+      return {
+        model,
+        apiKey,
+        source: apiKey ? ('env' as const) : ('none' as const),
+      }
+    },
     async getAppCredentials(): Promise<{
       appId: string
       appSecret: string

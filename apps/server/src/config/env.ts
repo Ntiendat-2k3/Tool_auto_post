@@ -1,6 +1,11 @@
 import { z } from 'zod'
 
 const envSchema = z.object({
+  GEMINI_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || undefined),
   DATABASE_URL: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3000),
   TOKEN_ENC_KEY: z

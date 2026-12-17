@@ -13,8 +13,12 @@ import type { InboxService } from './modules/inbox/inbox.service'
 import type { MediaCleanup } from './modules/media/cleanup'
 import { mediaRoutes } from './modules/media/media.routes'
 import type { MediaService } from './modules/media/media.service'
+import { bioRoutes } from './modules/pages/bio.routes'
+import type { BioService } from './modules/pages/bio.service'
 import { pagesRoutes } from './modules/pages/pages.routes'
 import type { PagesService } from './modules/pages/pages.service'
+import { captionAiRoutes } from './modules/pools/caption-ai.routes'
+import type { CaptionAiService } from './modules/pools/caption-ai.service'
 import type { LinkFormatService } from './modules/pools/link-format.service'
 import { poolsRoutes } from './modules/pools/pools.routes'
 import type { PoolsService } from './modules/pools/pools.service'
@@ -34,6 +38,8 @@ export function createApp(deps: {
   pages: PagesService
   groups: GroupsService
   rules: RulesService
+  bio?: BioService
+  captionAi?: CaptionAiService
   pools: PoolsService
   linkFormat?: LinkFormatService
   media: MediaService
@@ -53,6 +59,9 @@ export function createApp(deps: {
   app.route('/api/pages', pagesRoutes(deps.pages, deps.pools))
   app.route('/api/groups', groupsRoutes(deps.groups))
   app.route('/api/rules', rulesRoutes(deps.rules))
+  if (deps.bio) app.route('/api/page-bio', bioRoutes(deps.bio))
+  if (deps.captionAi)
+    app.route('/api/caption-ai', captionAiRoutes(deps.captionAi))
   app.route('/api/pools', poolsRoutes(deps.pools, deps.linkFormat))
   app.route('/api/inbox', inboxRoutes(deps.inbox))
   app.route('/api/media', mediaRoutes(deps.media, deps.mediaCleanup))

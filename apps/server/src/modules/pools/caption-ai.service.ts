@@ -1,0 +1,209 @@
+﻿import {
+  applyCaptionTextCase,
+  BIO_MAX_LENGTH,
+  captionAiPoolContextDto,
+  type GenerateCaptionsBody,
+  type GenerateCaptionsResponseDto,
+  hasSpintaxSyntax,
+  normalizeForDedup,
+} from '@tap/shared'
+import { z } from 'zod'
+import { HttpError } from '../../lib/http-error'
+import { scrubToken } from '../facebook/graph-error'
+import type { SettingsService } from '../settings/settings.service'
+import type { PoolsRepository } from './pools.repository'
+
+type Pools = {
+  get(
+    id: string,
+  ): Promise<Pick<
+    NonNullable<Awaited<ReturnType<PoolsRepository['get']>>>,
+    'kind' | 'strategy'
+  > | null>
+  listItems(id: string): Promise<{ text: string; seq?: number | null }[]>
+}
+const schema = {
+  type: 'OBJECT',
+  properties: { captions: { type: 'ARRAY', items: { type: 'STRING' } } },
+  required: ['captions'],
+}
+const captions = z.object({
+  captions: z.array(z.string().trim().min(1)).min(1),
+})
+function invalid(message = 'Phản hồi Gemini không hợp lệ') {
+  return new HttpError(502, 'gemini_invalid_response', message)
+}
+function decode(raw: unknown) {
+  const result = z
+    .object({
+      promptFeedback: z
+        .object({ blockReason: z.string().optional() })
+        .optional(),
+      candidates: z
+        .array(
+          z.object({
+            finishReason: z.string().optional(),
+            content: z
+              .object({ parts: z.array(z.object({ text: z.string() })) })
+              .optional(),
+          }),
+        )
+        .optional(),
+    })
+    .safeParse(raw)
+  if (!result.success) throw invalid()
+  const candidate = result.data.candidates?.[0]
+  if (
+    result.data.promptFeedback?.blockReason ||
+    candidate?.finishReason === 'SAFETY'
+  )
+    throw invalid('Gemini đã chặn nội dung')
+  const text = candidate?.content?.parts
+    .map((p) => p.text)
+    .join('')
+    .trim()
+  if (!text) throw invalid()
+  try {
+    return captions.parse(
+      JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')),
+    ).captions
+  } catch {
+    throw invalid()
+  }
+}
+export function createCaptionAiService({
+  settings,
+  pools,
+  request = fetch,
+}: {
+  settings: Pick<SettingsService, 'getGeminiConfig'>
+  pools: Pools
+  request?: (url: string, init: RequestInit) => Promise<Response>
+}) {
+  async function load(poolId: string) {
+    const pool = await pools.get(poolId)
+    if (!pool) throw new HttpError(404, 'pool_not_found', 'Không tìm thấy kho')
+    const kind = captionAiPoolContextDto.shape.kind.safeParse(pool.kind)
+    if (!kind.success)
+      throw new HttpError(400, 'unsupported_pool', 'Kho không hỗ trợ AI')
+    const items = await pools.listItems(poolId)
+    const nextSeq =
+      pool.strategy === 'sequential'
+        ? items.reduce((max, item) => Math.max(max, item.seq ?? 0), 0) + 1
+        : null
+    return {
+      items,
+      context: {
+        poolId,
+        kind: kind.data,
+        strategy: pool.strategy ?? 'random',
+        existingCount: items.length,
+        nextSeq,
+        maxLength: kind.data === 'bio' ? BIO_MAX_LENGTH : null,
+      },
+    }
+  }
+  async function call(body?: unknown) {
+    const { apiKey, model } = await settings.getGeminiConfig()
+    if (!apiKey)
+      throw new HttpError(
+        400,
+        'gemini_not_configured',
+        'Chưa cấu hình khóa Gemini',
+      )
+    const url =
+      'https://generativelanguage.googleapis.com/v1beta/models/' +
+      encodeURIComponent(model)
+    try {
+      const response = await request(body ? `${url}:generateContent` : url, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          'x-goog-api-key': apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        redirect: 'error',
+        signal: AbortSignal.timeout(60000),
+      })
+      if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`)
+      if (!body) return { model, texts: [] }
+      const raw: unknown = await response.json().catch(() => {
+        throw invalid()
+      })
+      return { model, texts: decode(raw) }
+    } catch (error) {
+      const message = scrubToken(
+        error instanceof Error ? error.message : 'Lỗi Gemini',
+        [apiKey],
+      )
+      if (error instanceof HttpError) throw invalid(message)
+      throw new HttpError(502, 'gemini_request_failed', message)
+    }
+  }
+  return {
+    async getStatus() {
+      const { apiKey, source, model } = await settings.getGeminiConfig()
+      return { ready: Boolean(apiKey), source, model }
+    },
+    async testConnection() {
+      const { model } = await call()
+      return { ok: true, model }
+    },
+    async getPoolContext(poolId: string) {
+      return (await load(poolId)).context
+    },
+    async generate(
+      input: GenerateCaptionsBody,
+    ): Promise<GenerateCaptionsResponseDto> {
+      const pool = input.poolId ? await load(input.poolId) : null
+      const cap = pool?.context.maxLength
+      const maxLength = cap
+        ? Math.min(input.maxLength ?? cap, cap)
+        : input.maxLength
+      const prompt = [
+        'Viết ' +
+          input.count +
+          ' nội dung khác nhau cho ' +
+          (pool?.context.kind ?? 'caption') +
+          '.',
+        input.generateHashtags ? 'Thêm hashtag.' : 'Không thêm hashtag.',
+        input.allowSpintax
+          ? 'Có thể dùng Spintax {a|b}.'
+          : 'Không dùng Spintax.',
+        maxLength ? `Mỗi nội dung tối đa ${maxLength} ký tự.` : '',
+        input.sample ? `Mẫu: ${input.sample}` : '',
+        `Yêu cầu: ${input.prompt}`,
+      ].join('\n')
+      const { model, texts } = await call({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.9,
+          responseSchema: schema,
+        },
+      })
+      const seen = new Set(
+        pool?.items.map((item) => normalizeForDedup(item.text)),
+      )
+      const candidates = texts.slice(0, input.count).map((raw) => {
+        const text = applyCaptionTextCase(raw, input.textCase)
+        const key = normalizeForDedup(text)
+        const duplicateRisk = seen.has(key)
+        seen.add(key)
+        return {
+          text,
+          duplicateRisk,
+          hasSpintax: hasSpintaxSyntax(text),
+          overLimit: maxLength != null && text.length > maxLength,
+        }
+      })
+      return {
+        model,
+        candidates,
+        nextSeq: pool?.context.nextSeq ?? null,
+        duplicateRiskCount: candidates.filter((c) => c.duplicateRisk).length,
+      }
+    },
+  }
+}
+export type CaptionAiService = ReturnType<typeof createCaptionAiService>

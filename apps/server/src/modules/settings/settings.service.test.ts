@@ -1,10 +1,10 @@
-import { randomBytes } from 'node:crypto'
+﻿import { randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { createCipher } from '../../lib/crypto'
 import { HttpError } from '../../lib/http-error'
 import { createSettingsService } from './settings.service'
 
-function setup() {
+function setup(envGeminiKey?: string) {
   const store = new Map<string, string>()
   const repo = {
     async getAll() {
@@ -15,7 +15,7 @@ function setup() {
     },
   }
   const cipher = createCipher(randomBytes(32).toString('base64'))
-  return { store, svc: createSettingsService({ repo, cipher }) }
+  return { store, svc: createSettingsService({ repo, cipher, envGeminiKey }) }
 }
 
 const base = {
@@ -85,5 +85,25 @@ describe('settings service', () => {
       appId: 'app3',
       appSecret: 's',
     })
+  })
+})
+it('keeps encrypted Gemini settings on blank input and prioritizes them over env', async () => {
+  const { store, svc } = setup('fallback')
+  expect(await svc.getGeminiConfig()).toMatchObject({
+    source: 'env',
+    apiKey: 'fallback',
+  })
+  await svc.update({ ...base, geminiApiKey: 'private', geminiModel: 'custom' })
+  expect(store.get('geminiApiKey')).not.toBe('private')
+  await svc.update({ ...base, geminiApiKey: ' ', geminiModel: 'custom' })
+  expect(await svc.get()).not.toHaveProperty('geminiApiKey')
+  expect(await svc.get()).toMatchObject({
+    hasGeminiApiKey: true,
+    geminiModel: 'custom',
+  })
+  expect(await svc.getGeminiConfig()).toEqual({
+    source: 'settings',
+    apiKey: 'private',
+    model: 'custom',
   })
 })

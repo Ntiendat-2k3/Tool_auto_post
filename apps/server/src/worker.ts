@@ -5,6 +5,7 @@ import { parseEnv } from './config/env'
 import { createContainer } from './container'
 import { ALERTS_CHECK_CRON, alertsCheck } from './jobs/alerts-check'
 import { createBackfillCommentHandler } from './jobs/backfill-comment'
+import { createBioBatchHandler } from './jobs/bio-batch'
 import { createBoss } from './jobs/boss'
 import {
   createConfirmFbPublishedHandler,
@@ -24,6 +25,8 @@ import {
   ALERTS_CHECK,
   BACKFILL_COMMENT,
   type BackfillCommentJob,
+  BIO_BATCH,
+  type BioBatchJob,
   CONFIRM_FB_PUBLISHED,
   type ConfirmJob,
   DAILY_SUMMARY,
@@ -74,6 +77,14 @@ async function startWithBackoff(): Promise<{
       await boss.start()
       await ensureQueues(boss)
       const started = boss
+      const handleBio = createBioBatchHandler({
+        repo: c.bioRepo,
+        pages: c.pages,
+        graph: c.graph,
+      })
+      await started.work<BioBatchJob>(BIO_BATCH, async (jobs) => {
+        for (const job of jobs) await handleBio(job.data)
+      })
       const enqueue = (id: string, at: Date) => enqueueTarget(started, id, at)
       const now = () => new Date()
       const inFlight = new Set<string>()

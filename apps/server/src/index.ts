@@ -7,6 +7,7 @@ import { createContainer } from './container'
 import { createBoss } from './jobs/boss'
 import {
   enqueueBackfillComment,
+  enqueueBioBatch,
   enqueueConfirm,
   enqueueDueComment,
   enqueueTarget,
@@ -19,6 +20,7 @@ import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
 import { createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
+import { createBioService } from './modules/pages/bio.service'
 import { createPostsService } from './modules/posts/posts.service'
 import { createTargetsService } from './modules/posts/targets.service'
 
@@ -44,6 +46,9 @@ const {
   db,
   pool,
   ping,
+  bioRepo,
+  poolsRepo,
+  captionAi,
   settings,
   linkFormat,
   pages,
@@ -76,6 +81,12 @@ const postsService = createPostsService({
 })
 
 const app = createApp({
+  captionAi,
+  bio: createBioService({
+    repo: bioRepo,
+    pools: poolsRepo,
+    enqueueBioBatch: (job) => enqueueBioBatch(boss, job),
+  }),
   inbox: createInboxService({
     settings,
     pages,

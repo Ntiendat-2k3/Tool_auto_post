@@ -45,3 +45,10 @@ describe('parseEnv: TOKEN_ENC_KEY và MEDIA_DIR', () => {
     )
   })
 })
+it('normalizes optional Gemini key', () => {
+  const parse = (GEMINI_API_KEY: string) =>
+    parseEnv({ DATABASE_URL: 'db', TOKEN_ENC_KEY: K, GEMINI_API_KEY })
+      .GEMINI_API_KEY
+  expect(parse(' abc ')).toBe('abc')
+  expect(parse(' ')).toBeUndefined()
+})
