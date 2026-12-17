@@ -33,6 +33,7 @@ export function PagesTable({
   pendingCounts,
   groupNames,
   busyId,
+  onBio,
   onCheck,
   onToggle,
 }: {
@@ -46,6 +47,7 @@ export function PagesTable({
   pendingCounts: Record<string, number> | null | undefined
   groupNames: Record<string, string>
   busyId?: string | null
+  onBio?: (page: PageDto) => void
   onCheck: (id: string) => void
   onToggle: (page: PageDto) => void
 }) {
@@ -204,6 +206,15 @@ export function PagesTable({
                 alignItems: 'center',
               }}
             >
+              {onBio && (
+                <button
+                  type="button"
+                  onClick={() => onBio(page)}
+                  style={smallBtn(false)}
+                >
+                  Tiểu sử
+                </button>
+              )}
               <ModeTag mode={page.publishMode} />
               <Tag color={color} bg={`${color}24`}>
                 {st.tag}

@@ -90,6 +90,7 @@ export function GroupManager({
   filter,
   onFilterChange,
   selectedIds,
+  onGroupBio,
   onEditGroupRule,
   creating,
   onCreatingChange,
@@ -100,6 +101,7 @@ export function GroupManager({
   onFilterChange: (f: GroupFilter) => void
   /** Các trang đang chọn: dùng cho lệnh "Đưa vào nhóm" không cần kéo. */
   selectedIds: string[]
+  onGroupBio?: (group: GroupDto) => void
   onEditGroupRule: (groupId: string) => void
   /** Hộp thoại tạo nhóm (nút "Tạo nhóm" nằm ở đầu trang). */
   creating: boolean
@@ -189,6 +191,9 @@ export function GroupManager({
                         : 'Chọn trang rồi kéo vào nhóm',
                     disabled: selectedIds.length === 0 || moving,
                   },
+                  ...(onGroupBio
+                    ? [{ key: 'bio', label: 'Đổi tiểu sử nhóm' }]
+                    : []),
                   { key: 'rule', label: 'Quy tắc hẹn lịch của nhóm' },
                   { key: 'rename', label: 'Đổi tên' },
                   { type: 'divider' },
@@ -196,6 +201,7 @@ export function GroupManager({
                 ],
                 onClick: ({ key }) => {
                   if (key === 'add') move(selectedIds, g.id)
+                  if (key === 'bio') onGroupBio?.(g)
                   if (key === 'rule') onEditGroupRule(g.id)
                   if (key === 'rename') {
                     setName(g.name)

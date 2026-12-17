@@ -1,4 +1,13 @@
-import { type PageDto, type PublishMode, pageDto } from '@tap/shared'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type ApplyBulkBioBody,
+  type ApplySinglePageBioBody,
+  type BioBatchDto,
+  bioBatchDto,
+  type PageDto,
+  type PublishMode,
+  pageDto,
+} from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
 
@@ -62,5 +71,79 @@ export function setPublishMode(
     method: 'PATCH',
     json: { publishMode },
     schema: publishModeResult,
+  })
+}
+
+const bioUrl = '/api/page-bio'
+function postBio(path: string, json: unknown) {
+  return http(bioUrl + path, { method: 'POST', json, schema: bioBatchDto })
+}
+export function applySinglePageBio(id: string, body: ApplySinglePageBioBody) {
+  return postBio(`/page/${encodeURIComponent(id)}`, body)
+}
+export function applyBulkBio(body: ApplyBulkBioBody) {
+  return postBio('/apply', body)
+}
+export function undoBioBatch(batchId: string) {
+  return postBio('/undo', { batchId })
+}
+
+function active(batch?: BioBatchDto) {
+  return batch?.status === 'queued' || batch?.status === 'running'
+}
+export function useBioMutation<T>(
+  mutationFn: (input: T) => Promise<BioBatchDto>,
+) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: (batch) => {
+      client.setQueryData(['bio-batch', batch.id], batch)
+      void client.invalidateQueries({ queryKey: ['bio-batches'] })
+      void client.invalidateQueries({ queryKey: ['pages'] })
+    },
+  })
+}
+
+export function useBioBatches() {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: ['bio-batches'],
+    queryFn: async () => {
+      const list = await http(`${bioUrl}/batches`, {
+        schema: z.array(bioBatchDto),
+      })
+      if (
+        client
+          .getQueryData<BioBatchDto[]>(['bio-batches'])
+          ?.some(
+            (b) =>
+              active(b) &&
+              list.some((next) => next.id === b.id && !active(next)),
+          )
+      ) {
+        void client.invalidateQueries({ queryKey: ['pages'] })
+      }
+      return list
+    },
+    refetchInterval: (q) => (q.state.data?.some(active) ? 2000 : false),
+  })
+}
+export function useBioBatch(id?: string) {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: ['bio-batch', id],
+    enabled: !!id,
+    queryFn: async () => {
+      const batch = await http(`${bioUrl}/batches/${id}`, {
+        schema: bioBatchDto,
+      })
+      if (!active(batch)) {
+        void client.invalidateQueries({ queryKey: ['pages'] })
+        void client.invalidateQueries({ queryKey: ['bio-batches'] })
+      }
+      return batch
+    },
+    refetchInterval: (q) => (active(q.state.data) ? 2000 : false),
   })
 }

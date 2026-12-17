@@ -12,6 +12,11 @@ import {
   useRemoveOwnRule,
 } from '../features/pages/rules.api'
 import {
+  BioBatchModal,
+  type BioTarget,
+} from '../features/pages/ui/BioBatchModal'
+import { BioHistoryDrawer } from '../features/pages/ui/BioHistoryDrawer'
+import {
   type GroupFilter,
   GroupManager,
 } from '../features/pages/ui/GroupManager'
@@ -113,6 +118,8 @@ function FanpagePage() {
   const [importing, setImporting] = useState(false)
   const [creatingGroup, setCreatingGroup] = useState(false)
   const [filter, setFilter] = useState<GroupFilter>('all')
+  const [bio, setBio] = useState<BioTarget>()
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const [focus, setFocus] = useState<string | null>(null)
   const [ruleTarget, setRuleTarget] = useState<RuleTarget>({ kind: 'pages' })
@@ -280,6 +287,10 @@ function FanpagePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
+      {bio && <BioBatchModal target={bio} onClose={() => setBio(undefined)} />}
+      {historyOpen && (
+        <BioHistoryDrawer onClose={() => setHistoryOpen(false)} />
+      )}
       <PageHeader
         eyebrow={
           pages.data
@@ -293,6 +304,13 @@ function FanpagePage() {
         }
         actions={
           <>
+            <button
+              type="button"
+              style={pillStyle(p, 'outline')}
+              onClick={() => setHistoryOpen(true)}
+            >
+              Lịch sử Bio / Hoàn tác
+            </button>
             <button
               type="button"
               onClick={() => setCreatingGroup(true)}
@@ -340,6 +358,9 @@ function FanpagePage() {
           setPicked([])
         }}
         selectedIds={selectedIds}
+        onGroupBio={(g) =>
+          setBio({ scope: 'group', groupId: g.id, name: g.name })
+        }
         onEditGroupRule={(id) => {
           applyRule.reset()
           setRuleTarget({ kind: 'group', id })
@@ -372,7 +393,16 @@ function FanpagePage() {
             </div>
           ) : (
             <>
+              <Button
+                disabled={!selection.length}
+                onClick={() => setBio({ scope: 'pages', pageIds: selection })}
+              >
+                Đổi tiểu sử ({selection.length} trang)
+              </Button>
               <PagesTable
+                onBio={(page) =>
+                  setBio({ scope: 'page', pageId: page.id, name: page.name })
+                }
                 pages={visible}
                 selectedIds={selectedIds}
                 focusId={focusPage?.id ?? null}
