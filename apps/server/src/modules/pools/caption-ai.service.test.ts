@@ -89,6 +89,14 @@ it.each([
     code: 'gemini_invalid_response',
   })
 })
+it('rejects malformed HTTP JSON before parsing Gemini candidates', async () => {
+  const { svc, request } = setup({})
+  request.mockResolvedValueOnce(new Response('{"candidates":'))
+  await expect(svc.generate(input)).rejects.toMatchObject({
+    status: 502,
+    code: 'gemini_invalid_response',
+  })
+})
 it('redacts network errors', async () => {
   const { svc, request } = setup({})
   request.mockRejectedValueOnce(new Error('network failed private'))

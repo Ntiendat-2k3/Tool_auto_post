@@ -39,6 +39,7 @@ function toDto(r: PageRow, rule: ScheduleRule | null = null): PageDto {
   return {
     id: r.id,
     name: r.name,
+    about: r.about,
     pictureUrl: r.pictureUrl,
     status: r.status,
     publishMode: r.publishMode,

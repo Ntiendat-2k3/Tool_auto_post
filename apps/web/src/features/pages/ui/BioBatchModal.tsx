@@ -32,28 +32,50 @@ const itemLabels = {
   undo_failed: 'Hoàn tác thất bại',
 }
 
+function progress(batch: BioBatchDto) {
+  const active = batch.status === 'running' || batch.status === 'queued'
+  const items = batch.items ?? []
+  const undone = items.filter((i) => i.status === 'undone').length
+  const undoFailed = items.filter((i) => i.status === 'undo_failed').length
+  // Khi hoàn tác, doneCount vẫn giữ số trang áp dụng thành công cho đến khi mẻ kết thúc.
+  if ((active && batch.doneCount > 0) || undone + undoFailed > 0) {
+    const processed = undone + undoFailed
+    const remaining = items.filter((i) => i.status === 'succeeded').length
+    return {
+      label:
+        batch.status === 'queued'
+          ? 'Chờ hoàn tác'
+          : active
+            ? 'Đang hoàn tác'
+            : batchLabels.undone,
+      processed,
+      total: batch.items ? processed + remaining : batch.doneCount,
+      failed: undoFailed,
+      undone,
+    }
+  }
+  const live = active && batch.items
+  return {
+    label: batchLabels[batch.status],
+    processed: live
+      ? live.filter((i) => i.status !== 'pending').length
+      : batch.doneCount + batch.failedCount,
+    total: batch.totalCount,
+    failed: live
+      ? live.filter((i) => i.status === 'failed').length
+      : batch.failedCount,
+    undone: batch.undoneCount,
+  }
+}
+
 export function BioProgress({ batch }: { batch: BioBatchDto }) {
-  // Máy chủ chỉ tổng kết các bộ đếm khi mẻ kết thúc.
-  const liveItems =
-    batch.status === 'running' || batch.status === 'queued'
-      ? batch.items
-      : undefined
-  const processed =
-    liveItems?.filter((item) => item.status !== 'pending').length ??
-    batch.doneCount + batch.failedCount
-  const failed =
-    liveItems?.filter(
-      (item) => item.status === 'failed' || item.status === 'undo_failed',
-    ).length ?? batch.failedCount
-  const undone =
-    liveItems?.filter((item) => item.status === 'undone').length ??
-    batch.undoneCount
+  const { label, processed, total, failed, undone } = progress(batch)
   return (
     <div aria-live="polite" style={{ overflowWrap: 'anywhere' }}>
-      <strong>{batchLabels[batch.status]}</strong> · {processed}/
-      {batch.totalCount} trang · {failed} lỗi · {undone} đã hoàn tác
+      <strong>{label}</strong> · {processed}/{total} trang · {failed} lỗi ·{' '}
+      {undone} đã hoàn tác
       <Progress
-        percent={Math.round((100 * processed) / Math.max(1, batch.totalCount))}
+        percent={Math.round((100 * processed) / Math.max(1, total))}
         status={failed ? 'exception' : undefined}
       />
       {batch.items?.map((item) => (

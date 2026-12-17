@@ -284,6 +284,7 @@ export function PoolItemsEditor({
           {ai && (
             <AiCaptionModal
               poolId={poolId}
+              existingItems={items}
               kind={kind}
               strategy={strategy}
               onAdd={onAdd}

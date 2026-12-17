@@ -22,7 +22,7 @@ function HistoryDetail({ id }: { id: string }) {
         batch.items?.some((i) => i.status === 'succeeded') && (
           <Popconfirm
             title="Hoàn tác cả mẻ?"
-            description="Trang không đọc được tiểu sử cũ sẽ được bỏ qua. Tiểu sử cũ trống sẽ xoá nội dung hiện tại."
+            description="Hoàn tác có thể ghi đè các chỉnh sửa mới sau khi áp dụng. Trang không đọc được tiểu sử cũ sẽ được bỏ qua. Tiểu sử cũ trống sẽ xoá nội dung hiện tại."
             okText="Xác nhận"
             cancelText="Huỷ"
             onConfirm={() => undo.mutate(id)}

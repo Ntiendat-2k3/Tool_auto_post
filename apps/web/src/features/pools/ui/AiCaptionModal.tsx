@@ -4,6 +4,7 @@
   type CaptionTextCase,
   type GeneratedCaptionCandidate,
   hasSpintaxSyntax,
+  normalizeForDedup,
   type PoolStrategy,
 } from '@tap/shared'
 import {
@@ -17,13 +18,19 @@ import {
   Space,
   Tag,
 } from 'antd'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { ApiError } from '../../../shared/lib/http'
 import { useCaptionAiStatus } from '../../settings/settings.api'
-import { generateCaptions, type ImportPoolItemsInput } from '../pools.api'
+import {
+  fetchPoolItems,
+  generateCaptions,
+  type ImportPoolItemsInput,
+} from '../pools.api'
 
 type Row = GeneratedCaptionCandidate & { id: number; selected: boolean }
 export function AiCaptionModal({
   poolId,
+  existingItems,
   kind,
   strategy,
   onAdd,
@@ -31,6 +38,7 @@ export function AiCaptionModal({
   onClose,
 }: {
   poolId: string
+  existingItems: { text: string }[]
   kind: 'caption' | 'comment' | 'bio'
   strategy: PoolStrategy
   onAdd: (texts: string[]) => unknown
@@ -46,6 +54,11 @@ export function AiCaptionModal({
   const [allowSpintax, setSpintax] = useState(false)
   const [rows, setRows] = useState<Row[]>([])
   const [nextSeq, setNextSeq] = useState<number | null>(null)
+  const [retry, setRetry] = useState(false)
+  const poolTexts = useMemo(
+    () => new Set(existingItems.map((item) => normalizeForDedup(item.text))),
+    [existingItems],
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const bio = kind === 'bio'
@@ -71,6 +84,7 @@ export function AiCaptionModal({
         allowSpintax,
       })
       setNextSeq(result.nextSeq)
+      setRetry(false)
       setRows(
         result.candidates.map((c, id) => ({
           ...c,
@@ -97,22 +111,40 @@ export function AiCaptionModal({
       if (sequential) {
         if (!onImport || nextSeq === null)
           throw new Error('Không xác định được STT tiếp theo.')
+        const start = retry
+          ? (await fetchPoolItems(poolId)).reduce(
+              (max, item) => Math.max(max, item.seq ?? 0),
+              0,
+            ) + 1
+          : nextSeq
         await onImport({
           mode: 'append',
-          items: texts.map((text, i) => ({ seq: nextSeq + i, text })),
+          items: texts.map((text, i) => ({ seq: start + i, text })),
         })
       } else await onAdd(texts)
       onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không lưu được nội dung.')
+      if (sequential && e instanceof ApiError && e.code === 'duplicate_seq') {
+        setRetry(true)
+        setError('Trùng STT. Bấm “Lưu vào kho” lần nữa để dùng STT mới.')
+      } else
+        setError(e instanceof Error ? e.message : 'Không lưu được nội dung.')
     } finally {
       setBusy(false)
     }
   }
   function update(id: number, patch: Partial<Row>) {
-    setRows((current) =>
-      current.map((row) => (row.id === id ? { ...row, ...patch } : row)),
-    )
+    setRows((current) => {
+      const seen = new Set<string>()
+      return current.map((row) => {
+        const next = row.id === id ? { ...row, ...patch } : row
+        if (patch.text === undefined) return next
+        const key = normalizeForDedup(next.text)
+        const duplicateRisk = !!key && (poolTexts.has(key) || seen.has(key))
+        seen.add(key)
+        return { ...next, duplicateRisk }
+      })
+    })
   }
   return (
     <Modal

@@ -307,11 +307,11 @@ describe('bio pools', () => {
       await svc[method](ID_1, [bio])
       expect(repo[method]).toHaveBeenCalledWith(ID_1, [bio])
       await expect(
-        svc[method](ID_1, ['valid', `${bio}a`]),
+        svc[method](ID_1, ['valid', '  ', `${bio}a`]),
       ).rejects.toMatchObject({
         status: 400,
         code: 'bio_too_long',
-        message: expect.stringMatching(/^Mục 2\b/),
+        message: expect.stringMatching(/^Mục 3\b/),
       })
       expect(repo[method]).toHaveBeenCalledTimes(1)
     },

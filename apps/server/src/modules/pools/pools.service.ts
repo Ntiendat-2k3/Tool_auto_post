@@ -85,9 +85,11 @@ function cleanName(name: string): string {
   return n
 }
 
-function cleanTexts(input: string[] | string): string[] {
+function cleanTexts(kind: PoolKind, input: string[] | string): string[] {
   const raw = typeof input === 'string' ? parsePoolBlocks(input) : input
-  return raw.map((t) => t.trim()).filter((t) => t !== '')
+  const trimmed = raw.map((t) => t.trim())
+  validateBioTexts(kind, trimmed)
+  return trimmed.filter((t) => t !== '')
 }
 
 function validateBioTexts(kind: PoolKind, texts: string[]): void {
@@ -693,8 +695,7 @@ export function createPoolsService(deps: {
           'Kho ảnh comment không hỗ trợ thêm mục chữ',
         )
       }
-      const clean = cleanTexts(texts)
-      validateBioTexts(pool.kind, clean)
+      const clean = cleanTexts(pool.kind, texts)
       return { added: await repo.addItems(id, clean) }
     },
 
@@ -710,8 +711,7 @@ export function createPoolsService(deps: {
           'Kho ảnh comment không hỗ trợ thay thế mục chữ',
         )
       }
-      const clean = cleanTexts(texts)
-      validateBioTexts(pool.kind, clean)
+      const clean = cleanTexts(pool.kind, texts)
       const added = await repo.replaceItems(id, clean)
       return { added, total: added }
     },
@@ -851,7 +851,10 @@ export function createPoolsService(deps: {
       }
       const items = parseSequentialInput(input)
       try {
-        return await repo.importSequential(id, items, mode)
+        // Bản nháp có thể dùng STT đã cũ. Chỉ nhập tệp mới được ghi đè.
+        const operation =
+          mode === 'append' && Array.isArray(input) ? 'insert' : mode
+        return await repo.importSequential(id, items, operation)
       } catch (err) {
         if (isPgUniqueViolation(err)) {
           throw new HttpError(409, 'duplicate_seq', 'Trùng STT trong cùng kho')

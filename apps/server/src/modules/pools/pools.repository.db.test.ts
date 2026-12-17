@@ -259,6 +259,32 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
       ])
     }))
 
+  it('hai bản nháp trùng STT trả 409 và hoàn tác toàn bộ lần lưu thứ hai', () =>
+    inTx(async (db) => {
+      const repo = createPoolsRepository(db)
+      const svc = createPoolsService({ repo, existingOwnerIds: async () => [] })
+      const id = await repo.create('caption', 'Kho AI', 'sequential')
+      const first = { seq: 5, text: 'Đầu\ntiên' }
+      await svc.importSequential(id, [first], 'append')
+      await expect(
+        svc.importSequential(
+          id,
+          [
+            { seq: 6, text: 'Chưa lưu' },
+            { seq: 5, text: 'Trùng' },
+          ],
+          'append',
+        ),
+      ).rejects.toMatchObject({ status: 409, code: 'duplicate_seq' })
+      expect(await repo.listItems(id)).toMatchObject([first])
+      await svc.importSequential(
+        id,
+        { rawText: '5. Tệp', format: 'txt' },
+        'append',
+      )
+      expect(await repo.listItems(id)).toMatchObject([{ seq: 5, text: 'Tệp' }])
+    }))
+
   it('importSequential (append upsert, replace), replaceItems (seq = null), và clearItems', () =>
     inTx(async (db) => {
       const repo = createPoolsRepository(db)

@@ -108,6 +108,7 @@ it('chọn kho bio và cập nhật tiến độ tới khi hoàn tất', async (
   fireEvent.click(screen.getByText('Áp dụng'))
   await screen.findByText('Đang chạy')
   expect(screen.getByText(/1\/2 trang/)).toBeTruthy()
+  invalidate.mockClear()
   expect(http).toHaveBeenCalledWith(
     '/api/page-bio/apply',
     expect.objectContaining({
@@ -118,6 +119,32 @@ it('chọn kho bio và cập nhật tiến độ tới khi hoàn tất', async (
   await screen.findByText('Hoàn tất', {}, { timeout: 8000 })
   expect(screen.getByText('Page 0')).toBeTruthy()
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['pages'] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['bio-batches'] })
+})
+it.each([
+  ['queued', 'succeeded', 'succeeded', '0/2 trang · 0 lỗi · 0 đã hoàn tác'],
+  ['running', 'undone', 'succeeded', '1/2 trang · 0 lỗi · 1 đã hoàn tác'],
+  ['running', 'undo_failed', 'succeeded', '1/2 trang · 1 lỗi · 0 đã hoàn tác'],
+  ['completed', 'undone', 'undo_failed', '2/2 trang · 1 lỗi · 1 đã hoàn tác'],
+  ['undone', 'undone', 'undone', '2/2 trang · 0 lỗi · 2 đã hoàn tác'],
+])('tiến độ hoàn tác %s (%s, %s)', async (status, first, second, expected) => {
+  const detail = {
+    ...batch,
+    status,
+    totalCount: 3,
+    failedCount: 1,
+    items: [first, second, 'failed'].map((state, i) => ({
+      ...batch.items[0],
+      id: String(i),
+      status: state,
+    })),
+  }
+  vi.mocked(http).mockImplementation(async (path) =>
+    path.endsWith('/batches') ? [detail] : detail,
+  )
+  show(<BioHistoryDrawer onClose={vi.fn()} />)
+  fireEvent.click(await screen.findByText(/3 trang/))
+  await screen.findByText(expected, { exact: false })
 })
 it('phân biệt tiểu sử rỗng với không đọc được và xác nhận hoàn tác', async () => {
   vi.mocked(http).mockImplementation(async (path) =>
@@ -128,6 +155,7 @@ it('phân biệt tiểu sử rỗng với không đọc được và xác nhận
   await screen.findByText('Không đọc được')
   expect(screen.getByText('Trống')).toBeTruthy()
   fireEvent.click(screen.getByText('Hoàn tác cả mẻ'))
+  await screen.findByText(/ghi đè.*chỉnh sửa mới/)
   fireEvent.click(await screen.findByText('Xác nhận'))
   await waitFor(() =>
     expect(http).toHaveBeenCalledWith(

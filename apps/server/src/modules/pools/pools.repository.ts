@@ -133,7 +133,7 @@ export type PoolsRepository = {
   importSequential(
     poolId: string,
     items: SequentialItemInput[],
-    mode: 'append' | 'replace',
+    mode: 'append' | 'replace' | 'insert',
   ): Promise<{ added: number; updated: number; total: number }>
   clearItems(poolId: string): Promise<string[]>
   removeItem(poolId: string, itemId: string): Promise<string[]>
@@ -424,19 +424,19 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
     },
     async importSequential(poolId, items, mode) {
       return db.transaction(async (tx) => {
+        const values = items.map((i) => ({ poolId, text: i.text, seq: i.seq }))
         if (mode === 'replace') {
           await tx.delete(poolItems).where(eq(poolItems.poolId, poolId))
-          if (items.length > 0) {
-            await tx
-              .insert(poolItems)
-              .values(items.map((i) => ({ poolId, text: i.text, seq: i.seq })))
-          }
+          if (values.length > 0) await tx.insert(poolItems).values(values)
           return { added: items.length, updated: 0, total: items.length }
         }
 
         let added = 0
         let updated = 0
-        if (items.length > 0) {
+        if (mode === 'insert' && values.length > 0) {
+          await tx.insert(poolItems).values(values)
+          added = values.length
+        } else if (items.length > 0) {
           const seqs = items.map((i) => i.seq)
           const existing = await tx
             .select({ seq: poolItems.seq })
@@ -449,7 +449,7 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
           added = items.length - updated
           await tx
             .insert(poolItems)
-            .values(items.map((i) => ({ poolId, text: i.text, seq: i.seq })))
+            .values(values)
             .onConflictDoUpdate({
               target: [poolItems.poolId, poolItems.seq],
               targetWhere: sql`${poolItems.seq} is not null`,

@@ -120,6 +120,24 @@ const acct = (id: string) => ({
 const exchange = { access_token: 'LONG' }
 
 describe('pages service', () => {
+  it.each(['Tiểu sử', '', null])(
+    'list giữ nguyên about = %j',
+    async (about) => {
+      const { rows, svc } = setup()
+      rows.set('p1', {
+        id: 'p1',
+        name: 'Page',
+        about,
+        pictureUrl: null,
+        accessToken: null,
+        status: 'active',
+        publishMode: 'tool',
+        groupId: null,
+      })
+      expect(await svc.list()).toMatchObject([{ about }])
+    },
+  )
+
   it('chưa cấu hình app thì listCandidates ném 400 app_not_configured', async () => {
     const { svc } = setup({ creds: false })
     await expect(svc.listCandidates('u')).rejects.toMatchObject({

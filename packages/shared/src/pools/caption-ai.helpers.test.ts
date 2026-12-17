@@ -87,8 +87,9 @@ describe('wave 3 request schemas', () => {
       generateHashtags: false,
       allowSpintax: false,
     })
+    expect(generateCaptionsBody.safeParse({ prompt: ' ' }).success).toBe(false)
     expect(
-      generateCaptionsBody.safeParse({ prompt: ' ', count: 101 }).success,
+      generateCaptionsBody.safeParse({ prompt: 'prompt', count: 101 }).success,
     ).toBe(false)
     expect(
       generateCaptionsBody.safeParse({ prompt: 'prompt', maxLength: 19 })
