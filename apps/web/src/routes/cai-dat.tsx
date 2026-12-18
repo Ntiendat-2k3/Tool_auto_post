@@ -88,7 +88,7 @@ function SettingsPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
       <PageHeader
-        eyebrow="08"
+        eyebrow="07"
         title={
           <>
             Cài đặt<Accent>.</Accent>
@@ -153,7 +153,7 @@ function SettingsPage() {
             </Panel>
             <Panel
               title="Thư mục nhập"
-              hint="Caption cho bài tạo từ file thả vào thư mục nhập."
+              hint="Tùy chọn này áp dụng cho ảnh. Video dùng caption từ Gemini hoặc tên file khi AI không tạo được caption."
             >
               <CaptionSource
                 value={s.inboxCaptionSource}

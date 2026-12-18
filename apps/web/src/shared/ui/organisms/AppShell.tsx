@@ -12,9 +12,8 @@ export const menuItems = [
   { key: '/hang-doi', number: '03', text: 'Hàng đợi', enabled: true },
   { key: '/fanpage', number: '04', text: 'Fanpage', enabled: true },
   { key: '/kho-noi-dung', number: '05', text: 'Kho nội dung', enabled: true },
-  { key: '/thu-muc-nhap', number: '06', text: 'Thư mục nhập', enabled: true },
-  { key: '/canh-bao', number: '07', text: 'Cảnh báo', enabled: true },
-  { key: '/cai-dat', number: '08', text: 'Cài đặt', enabled: true },
+  { key: '/canh-bao', number: '06', text: 'Cảnh báo', enabled: true },
+  { key: '/cai-dat', number: '07', text: 'Cài đặt', enabled: true },
 ]
 
 const ALERTS_KEY = '/canh-bao'
@@ -47,6 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div
+      className="app-shell"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -55,28 +55,24 @@ export function AppShell({ children }: { children: ReactNode }) {
       }}
     >
       <nav
+        className="app-nav"
         aria-label="Menu chính"
         style={{
-          flex: '0 0 240px',
           boxSizing: 'border-box',
-          position: 'sticky',
           top: 0,
-          height: '100vh',
           overflowY: 'auto',
-          padding: '32px 16px',
           display: 'flex',
-          flexDirection: 'column',
           gap: 4,
           background: p.nav,
           borderRight: `1px solid ${p.navBorder}`,
         }}
       >
         <div
+          className="app-brand"
           style={{
             fontSize: 30,
             fontWeight: 800,
             letterSpacing: '-0.04em',
-            padding: '0 12px 28px',
           }}
         >
           nhịp<span style={{ color: p.accentText }}>.</span>
@@ -147,12 +143,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           )
         })}
         <div
+          className="app-health"
           style={{
             marginTop: 'auto',
             padding: 16,
             borderRadius: 8,
             background: p.card2,
-            display: 'flex',
             flexDirection: 'column',
             gap: 6,
           }}
@@ -180,7 +176,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             Máy cần bật cho các trang ở chế độ Tool đăng.
           </div>
         </div>
-        <div style={{ marginTop: 12 }}>
+        <div className="app-theme">
           <ThemeSwitch mode={mode} setMode={setMode} />
         </div>
       </nav>
@@ -189,7 +185,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           flex: 1,
           minWidth: 0,
           boxSizing: 'border-box',
-          padding: '44px 48px 64px',
         }}
       >
         {children}

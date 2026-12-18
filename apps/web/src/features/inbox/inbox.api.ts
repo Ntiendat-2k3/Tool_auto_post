@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type VideoFilters, videoListSchema } from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
 import { saveSettingsPatch } from '../settings/settings.api'
@@ -8,10 +9,11 @@ export const inboxOverviewSchema = z.object({
   folders: z.array(
     z.object({
       name: z.string(),
-      pageOrGroup: z.enum(['page', 'group']),
+      pageOrGroup: z.enum(['page', 'group', 'root']),
       pendingFiles: z.number().int(),
     }),
   ),
+  legacyFiles: z.array(z.string()).optional(),
   recent: z.array(
     z.object({ file: z.string(), result: z.string(), at: z.string() }),
   ),
@@ -46,6 +48,26 @@ export function useInbox() {
     queryKey: ['inbox'],
     queryFn: fetchInbox,
     refetchInterval: 15_000,
+  })
+}
+
+export function useInboxVideos(filters: VideoFilters, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ['inbox', 'videos', filters],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams()
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined) params.set(key, String(value))
+      }
+      return http(`/api/inbox/videos?${params}`, {
+        schema: videoListSchema,
+        signal,
+      })
+    },
+    refetchInterval: ({ state }) =>
+      state.data?.counts.analyzing ? 3000 : 15000,
+    refetchOnWindowFocus: 'always',
   })
 }
 

@@ -53,7 +53,7 @@ const FIX_ROUTES: Record<string, string> = {
   '/pages': '/fanpage',
   '/schedule-rules': '/fanpage',
   '/posts': '/hang-doi',
-  '/inbox': '/thu-muc-nhap',
+  '/inbox': '/kho-noi-dung',
 }
 
 /** Đường dẫn lạ ⇒ về màn Cảnh báo (không đưa người dùng tới trang không tồn tại). */

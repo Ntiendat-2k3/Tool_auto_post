@@ -201,19 +201,26 @@ export function InboxOverview({
           )}
         </div>
         <p style={{ margin: 0, fontSize: 13, color: p.muted, lineHeight: 1.6 }}>
-          Thả file vào thư mục của trang (<code>TênTrang_PageID</code>) hoặc của
-          nhóm (<code>group_TênNhóm</code>). File trùng nội dung chuyển sang{' '}
-          <code>_trung</code>, file không nhập được sang <code>_bo_qua</code>,
-          file lỗi sang <code>_loi</code>.
+          Thả MP4 hoặc MOV vào thư mục gốc để chỉ lưu trong kho. Thả vào thư mục
+          trang hoặc nhóm để tạo bản nháp hoặc hẹn lịch theo quy tắc. Video được
+          chuyển khỏi inbox. Khi có khóa API, ứng dụng gửi video cho Google
+          Gemini để viết caption và có thể phát sinh phí. Nếu thiếu khóa hoặc AI
+          gặp lỗi, caption sẽ là tên file bỏ phần đuôi.
+        </p>
+        <p style={{ margin: 0, fontSize: 13, color: p.muted, lineHeight: 1.6 }}>
+          Thả lại video đang ở trạng thái “Chỉ lưu kho” vào thư mục trang hoặc
+          nhóm để dùng lại caption đã lưu. File trùng chuyển sang{' '}
+          <code>_trung</code>. Nếu nhập lỗi, xem nhật ký bên dưới hoặc bấm vào
+          dòng “Cần kiểm tra” trong Kho nội dung.
         </p>
       </section>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
         <section
-          aria-label="Thư mục con"
+          aria-label="File chờ theo thư mục"
           style={{ ...panelStyle(p), flex: '2 1 340px', minWidth: 0 }}
         >
-          <SectionTitle>Thư mục con</SectionTitle>
+          <SectionTitle>File chờ theo thư mục</SectionTitle>
           <div style={{ fontSize: 13, color: p.muted, marginBottom: 8 }}>
             {pending} file đang chờ nhập
           </div>
@@ -228,40 +235,50 @@ export function InboxOverview({
                 <li
                   key={f.name}
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
+                    display: 'block',
                     padding: '12px 0',
                     borderTop: i === 0 ? 0 : `1px solid ${p.rowLine}`,
                   }}
                 >
-                  <Tag
-                    color={f.pageOrGroup === 'group' ? p.lilac : p.text}
-                    bg={f.pageOrGroup === 'group' ? alpha(p.lilac) : p.chip}
-                  >
-                    {f.pageOrGroup === 'group' ? 'NHÓM' : 'TRANG'}
-                  </Tag>
-                  <span
+                  <div
                     style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 14,
-                      fontWeight: 600,
-                      wordBreak: 'break-all',
+                      display: 'flex',
+                      gap: 10,
+                      alignItems: 'center',
                     }}
                   >
-                    {f.name}
-                  </span>
-                  <span
-                    style={{
-                      flex: 'none',
-                      fontSize: 13,
-                      fontWeight: f.pendingFiles > 0 ? 700 : 500,
-                      color: f.pendingFiles > 0 ? p.amber : p.dim,
-                    }}
-                  >
-                    {f.pendingFiles} đang chờ
-                  </span>
+                    <Tag
+                      color={f.pageOrGroup === 'group' ? p.lilac : p.text}
+                      bg={f.pageOrGroup === 'group' ? alpha(p.lilac) : p.chip}
+                    >
+                      {f.pageOrGroup === 'group'
+                        ? 'NHÓM'
+                        : f.pageOrGroup === 'root'
+                          ? 'KHO'
+                          : 'TRANG'}
+                    </Tag>
+                    <span
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 14,
+                        fontWeight: 600,
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {f.name}
+                    </span>
+                    <span
+                      style={{
+                        flex: 'none',
+                        fontSize: 13,
+                        fontWeight: f.pendingFiles > 0 ? 700 : 500,
+                        color: f.pendingFiles > 0 ? p.amber : p.dim,
+                      }}
+                    >
+                      {f.pendingFiles} chờ
+                    </span>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -273,6 +290,20 @@ export function InboxOverview({
           style={{ ...panelStyle(p), flex: '3 1 440px', minWidth: 0 }}
         >
           <SectionTitle>Nhập gần đây</SectionTitle>
+          {!!data.legacyFiles?.length && (
+            <details style={{ marginBottom: 16, overflowWrap: 'anywhere' }}>
+              <summary style={{ cursor: 'pointer', color: p.amber }}>
+                {data.legacyFiles.length} video cũ cần kiểm tra
+              </summary>
+              <p>
+                Video đã có file caption đi kèm. Ứng dụng giữ nguyên và bỏ qua
+                khi nhập.
+              </p>
+              {data.legacyFiles.map((path) => (
+                <div key={path}>{path}</div>
+              ))}
+            </details>
+          )}
           {data.recent.length === 0 ? (
             <div style={{ color: p.muted, fontSize: 14 }}>
               Chưa nhập file nào.
