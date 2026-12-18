@@ -18,6 +18,9 @@ import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
+import { createVideoImportsRepository } from './modules/inbox/video-imports.repository'
+import { videoCaptioner } from './modules/inbox/video-library'
+import { createVideoListRepository } from './modules/inbox/video-list.repository'
 import { createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createBioService } from './modules/pages/bio.service'
@@ -80,6 +83,7 @@ const postsService = createPostsService({
   enqueue,
 })
 
+const mediaService = createMediaService({ repo: mediaRepo, mediaDir })
 const app = createApp({
   captionAi,
   bio: createBioService({
@@ -88,6 +92,9 @@ const app = createApp({
     enqueueBioBatch: (job) => enqueueBioBatch(boss, job),
   }),
   inbox: createInboxService({
+    imports: createVideoImportsRepository(db),
+    listVideos: createVideoListRepository(db),
+    captionVideo: videoCaptioner(captionAi, mediaService),
     settings,
     pages,
     groups,
@@ -111,10 +118,7 @@ const app = createApp({
   rules,
   pools,
   linkFormat,
-  media: createMediaService({
-    repo: mediaRepo,
-    mediaDir,
-  }),
+  media: mediaService,
   mediaCleanup: createMediaCleanup({
     repo: cleanupRepo,
     mediaDir,

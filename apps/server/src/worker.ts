@@ -50,7 +50,10 @@ import {
 } from './modules/facebook/publishers'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
+import { createVideoImportsRepository } from './modules/inbox/video-imports.repository'
+import { videoCaptioner } from './modules/inbox/video-library'
 import { createMediaCleanup } from './modules/media/cleanup'
+import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
 
 const envFile = resolve(import.meta.dirname, '../../../.env')
@@ -279,6 +282,11 @@ async function startWithBackoff(): Promise<{
       })
       const inbox = startInboxWatcher({
         service: createInboxService({
+          imports: createVideoImportsRepository(c.db),
+          captionVideo: videoCaptioner(
+            c.captionAi,
+            createMediaService({ repo: c.mediaRepo, mediaDir: c.mediaDir }),
+          ),
           settings: c.settings,
           pages: c.pages,
           groups: c.groups,
