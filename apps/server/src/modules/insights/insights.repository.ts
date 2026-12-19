@@ -173,6 +173,27 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
         rows.map((x) => x.post),
         peers,
       )
+      const snapRows = rows.length
+        ? await db
+            .select()
+            .from(fbPostSnapshots)
+            .where(
+              inArray(
+                fbPostSnapshots.postId,
+                rows.map((x) => x.post.id),
+              ),
+            )
+            .orderBy(fbPostSnapshots.at)
+        : []
+      const snapsOf = new Map<
+        string,
+        ContentDto['posts'][number]['snapshots']
+      >()
+      for (const sn of snapRows)
+        snapsOf.set(sn.postId, [
+          ...(snapsOf.get(sn.postId) ?? []),
+          { at: sn.at.toISOString(), views: sn.views, viewers: sn.viewers },
+        ])
       return {
         days,
         pageId,
@@ -205,6 +226,9 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
           viewsByDistribution: post.viewsByDistribution,
           viewTimeByAgeGender: post.viewTimeByAgeGender,
           viewTimeByCountry: post.viewTimeByCountry,
+          reactionsByType: post.reactionsByType,
+          clicks: post.clicks,
+          snapshots: snapsOf.get(post.id) ?? [],
           est3s: estimateViewsAtLeast(
             post.plays,
             post.retention,
@@ -376,7 +400,12 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
             | 'followers'
             | 'newFollows'
             | 'reach'
-            | 'unfollows',
+            | 'unfollows'
+            | 'views3s'
+            | 'viewTimeMs'
+            | 'views30s'
+            | 'viewsFromFollowers'
+            | 'viewsFromNonFollowers',
           a: string,
           b: string,
         ) =>
@@ -388,6 +417,10 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
           [...xs].reverse().find((x) => x != null) ?? null
         const firstNonNull = (xs: (number | null)[]) =>
           xs.find((x) => x != null) ?? null
+        const both = (f: Parameters<typeof valuesIn>[0]) => ({
+          value: sumOrNull(valuesIn(f, start, today)),
+          previous: sumOrNull(valuesIn(f, prevStart, prevEnd)),
+        })
         const fNow = lastNonNull(valuesIn('followers', start, today))
         const fPrev =
           lastNonNull(valuesIn('followers', prevStart, prevEnd)) ??
@@ -439,6 +472,39 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
           },
           followsSeries: dayList.map((d) => m.get(d)?.newFollows ?? null),
           unfollowsSeries: dayList.map((d) => m.get(d)?.unfollows ?? null),
+          views3s: both('views3s'),
+          viewTimeMs: both('viewTimeMs'),
+          views30s: both('views30s'),
+          viewsFromFollowers: both('viewsFromFollowers'),
+          viewsFromNonFollowers: both('viewsFromNonFollowers'),
+          views3sSeries: dayList.map((d) => m.get(d)?.views3s ?? null),
+          viewTimeSeries: dayList.map((d) => m.get(d)?.viewTimeMs ?? null),
+          views30sSeries: dayList.map((d) => m.get(d)?.views30s ?? null),
+          bestFormat: (() => {
+            const weekAgo = now.getTime() - 7 * DAY_MS
+            const recent = allPosts.filter(
+              (x) =>
+                x.pageId === p.id &&
+                x.views != null &&
+                x.createdTime.getTime() >= weekAgo,
+            )
+            const by = new Map<Kind, number[]>()
+            for (const x of recent)
+              by.set(x.kind as Kind, [
+                ...(by.get(x.kind as Kind) ?? []),
+                x.views ?? 0,
+              ])
+            if (by.size < 2) return null
+            const [kind] = [...by.entries()].sort(
+              (a, b) => (median(b[1]) ?? 0) - (median(a[1]) ?? 0),
+            )[0] as [Kind, number[]]
+            const best = median(by.get(kind) ?? []) ?? 0
+            const others =
+              median(
+                recent.filter((x) => x.kind !== kind).map((x) => x.views ?? 0),
+              ) ?? 0
+            return { kind, lift: others > 0 ? (best - others) / others : null }
+          })(),
           published: pub
             .filter((x) => inRange(x.day, start, today))
             .reduce((a, x) => a + x.n, 0),

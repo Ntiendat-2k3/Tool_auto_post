@@ -1,9 +1,12 @@
 import { z } from 'zod'
 
+/** Kỳ ở trang "Tất cả trang". */
 export const OVERVIEW_RANGES = [7, 30] as const
+/** Kỳ ở trang chi tiết fanpage (như Facebook): 1 = hôm nay. */
+export const PAGE_RANGES = [1, 7, 14, 28, 30, 60] as const
 export const overviewRange = z.coerce
   .number()
-  .refine((n) => n === 7 || n === 30)
+  .refine((n) => (PAGE_RANGES as readonly number[]).includes(n))
   .catch(30)
 
 const metric = z.object({
@@ -56,6 +59,23 @@ export const overviewPage = z.object({
   /** Lượt theo dõi mới / bỏ theo dõi theo ngày (null = Facebook chưa có số). */
   followsSeries: z.array(z.number().nullable()),
   unfollowsSeries: z.array(z.number().nullable()),
+  /** Lượt xem video ≥3 giây, thời gian xem (ms), xem hết hoặc ≥30 giây: kỳ này và kỳ trước. */
+  views3s: metric,
+  viewTimeMs: metric,
+  views30s: metric,
+  views3sSeries: z.array(z.number().nullable()),
+  viewTimeSeries: z.array(z.number().nullable()),
+  views30sSeries: z.array(z.number().nullable()),
+  /** Lượt xem của trang từ người theo dõi / chưa theo dõi (breakdown is_from_followers). */
+  viewsFromFollowers: metric,
+  viewsFromNonFollowers: metric,
+  /** Loại bài có trung vị lượt xem cao nhất 7 ngày qua; lift = gấp bao nhiêu lần trừ 1 so với loại khác. */
+  bestFormat: z
+    .object({
+      kind: z.enum(['reel', 'video', 'photo', 'link', 'text']),
+      lift: z.number().nullable(),
+    })
+    .nullable(),
   published: z.number(),
   /** Bài trên trang trong khoảng đang xem (cả bài đăng tay), cũ → mới. */
   posts: z.array(pagePostMark),
@@ -118,6 +138,17 @@ export const contentPost = overviewPost.extend({
   viewTimeByAgeGender: z.record(z.string(), z.number()).nullable(),
   /** Thời gian xem (ms) theo mã quốc gia. */
   viewTimeByCountry: z.record(z.string(), z.number()).nullable(),
+  /** Cảm xúc theo loại (like, love, haha, wow, sorry, anger…). */
+  reactionsByType: z.record(z.string(), z.number()).nullable(),
+  clicks: z.number().nullable(),
+  /** Mốc lượt xem tool ghi theo thời gian (cũ → mới). */
+  snapshots: z.array(
+    z.object({
+      at: z.string(),
+      views: z.number().nullable(),
+      viewers: z.number().nullable(),
+    }),
+  ),
   /** Ước tính lượt xem ≥ 3 giây / ≥ 1 phút (tool tự tính từ biểu đồ giữ chân). */
   est3s: z.number().nullable(),
   est60s: z.number().nullable(),
