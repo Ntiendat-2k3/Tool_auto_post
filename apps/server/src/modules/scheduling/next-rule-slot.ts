@@ -1,5 +1,7 @@
 import { TZDate } from '@date-fns/tz'
 import { QUIET_HOURS, type ScheduleRule } from '@tap/shared'
+import { nextNaturalSlot } from './natural-slot'
+import { NO_PACING, type Pacing } from './pacing'
 import { ScheduleError } from './plan-schedule'
 
 export interface NextRuleSlotInput {
@@ -9,6 +11,10 @@ export interface NextRuleSlotInput {
   busy: Date[]
   isFirst: boolean
   timeZone?: string
+  /** Trang đang lập lịch: gieo hạn mức ngày cho quy tắc "Tự nhiên". */
+  pageId?: string
+  pacing?: Pacing
+  rng?: () => number
 }
 
 const DEFAULT_TZ = 'Asia/Ho_Chi_Minh'
@@ -74,8 +80,16 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
     return new Date(shift(Math.max(nowMs, next)))
   }
 
-  // Tạm thời: nhánh 'natural' được cài ở Task 2.
-  if (rule.type === 'natural') throw new ScheduleError('no_slots')
+  if (rule.type === 'natural')
+    return nextNaturalSlot({
+      rule,
+      pageId: input.pageId ?? '',
+      now,
+      busy: input.busy,
+      pacing: input.pacing ?? NO_PACING,
+      rng: input.rng ?? Math.random,
+      timeZone: tz,
+    })
 
   const busy = new Set(input.busy.map((d) => minuteKey(d.getTime())))
   const fromMs = Math.max(nowMs, lastScheduled?.getTime() ?? 0)
