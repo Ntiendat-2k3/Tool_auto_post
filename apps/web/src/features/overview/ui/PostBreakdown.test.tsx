@@ -26,7 +26,8 @@ it('hiện tỉ lệ theo dõi, lượt xem ≥3 giây, nhân khẩu học ghi r
   ).toBeTruthy()
   expect(screen.getByText('25-34')).toBeTruthy()
   expect(screen.getByText('Trang tự đăng')).toBeTruthy()
-  // Quốc gia chưa có số: giải thích, không hiện 0%.
+  // Quốc gia chưa có số: ghi rõ "Chưa có dữ liệu" kèm lý do, không hiện 0%.
+  expect(screen.getByText('Chưa có dữ liệu')).toBeTruthy()
   expect(
     screen.getByText(
       'Facebook chỉ trả khi bài có khoảng 100 người xem trở lên',

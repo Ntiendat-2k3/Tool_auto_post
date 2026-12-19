@@ -53,10 +53,19 @@ function Card({
   )
 }
 
-function Empty({ text }: { text: string }) {
+/** Thẻ chưa có số: ghi rõ "Chưa có dữ liệu" và lý do. */
+function Empty({ reason }: { reason: string }) {
   const p = usePalette()
-  return <div style={{ color: p.muted, fontSize: 13 }}>{text}</div>
+  return (
+    <div style={{ display: 'grid', gap: 2 }}>
+      <div style={{ fontWeight: 600, color: p.amber }}>Chưa có dữ liệu</div>
+      <div style={{ color: p.muted, fontSize: 12 }}>{reason}</div>
+    </div>
+  )
 }
+
+const NO_DATA_YET =
+  'Facebook chưa trả số liệu này cho bài, sẽ tự cập nhật ở lần đồng bộ sau'
 
 function Bar({
   label,
@@ -151,7 +160,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
             </div>
           </>
         ) : (
-          <Empty text="Chưa có số liệu" />
+          <Empty reason={NO_DATA_YET} />
         )}
       </Card>
 
@@ -175,7 +184,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
                 />
               </>
             ) : (
-              <Empty text="Chưa có số liệu" />
+              <Empty reason={NO_DATA_YET} />
             )}
           </Card>
 
@@ -195,7 +204,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
                 {shareBars(demo.ages)}
               </>
             ) : (
-              <Empty text={DEMOGRAPHIC_EMPTY} />
+              <Empty reason={DEMOGRAPHIC_EMPTY} />
             )}
           </Card>
 
@@ -206,7 +215,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
             {countries.length ? (
               shareBars(countries)
             ) : (
-              <Empty text={DEMOGRAPHIC_EMPTY} />
+              <Empty reason={DEMOGRAPHIC_EMPTY} />
             )}
           </Card>
 
@@ -217,7 +226,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
             {sources.length ? (
               shareBars(sources)
             ) : (
-              <Empty text="Chưa có số liệu" />
+              <Empty reason={NO_DATA_YET} />
             )}
           </Card>
         </>
