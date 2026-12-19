@@ -1,3 +1,4 @@
+import './content-modal.css'
 import { ExportOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import type { ContentPost } from '@tap/shared'
 import { Tooltip } from 'antd'
@@ -25,14 +26,14 @@ const SOURCE_LABEL: Record<string, string> = {
   shared: 'Được chia sẻ',
 }
 /** Thứ tự và tên như app Facebook. */
-const REACTIONS: [string, string][] = [
-  ['like', 'Thích'],
-  ['love', 'Yêu thích'],
-  ['care', 'Thương thương'],
-  ['haha', 'Haha'],
-  ['wow', 'Wow'],
-  ['sorry', 'Buồn'],
-  ['anger', 'Phẫn nộ'],
+const REACTIONS: [key: string, label: string, icon: string][] = [
+  ['like', 'Thích', '👍'],
+  ['love', 'Yêu thích', '❤️'],
+  ['care', 'Thương thương', '🥰'],
+  ['haha', 'Haha', '😆'],
+  ['wow', 'Wow', '😮'],
+  ['sorry', 'Buồn', '😢'],
+  ['anger', 'Phẫn nộ', '😡'],
 ]
 
 export function Block({
@@ -140,28 +141,26 @@ export function FollowerDonut({
   if (!sh) return <Empty reason={emptyReason} />
   const r = 38
   const c = 2 * Math.PI * r
+  const legend: [string, string, number, number | null][] = [
+    ['Người theo dõi', p.sky, sh[0], followers],
+    ['Người chưa theo dõi', p.text2, sh[1], nonFollowers],
+  ]
   return (
     <div
       style={{
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 18,
+        gap: 20,
         flexWrap: 'wrap',
       }}
     >
-      <div style={{ textAlign: 'right' }}>
-        <b style={{ fontSize: 18 }}>{pctText(sh[0])}</b>
-        <div style={{ fontSize: 12, color: p.muted }}>
-          {fmt(followers)} · Người theo dõi
-        </div>
-      </div>
       <svg
         viewBox="0 0 100 100"
-        width={92}
-        height={92}
+        width={104}
+        height={104}
         role="img"
         aria-label={`Người theo dõi ${pctText(sh[0])}, người chưa theo dõi ${pctText(sh[1])}`}
+        style={{ flex: '0 0 auto' }}
       >
         <circle
           cx={50}
@@ -182,11 +181,32 @@ export function FollowerDonut({
           transform="rotate(-90 50 50)"
         />
       </svg>
-      <div>
-        <b style={{ fontSize: 18 }}>{pctText(sh[1])}</b>
-        <div style={{ fontSize: 12, color: p.muted }}>
-          {fmt(nonFollowers)} · Người chưa theo dõi
-        </div>
+      <div style={{ display: 'grid', gap: 10, flex: '1 1 160px', minWidth: 0 }}>
+        {legend.map(([label, color, pct, n]) => (
+          <div
+            key={label}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '10px 1fr auto',
+              gap: 8,
+              alignItems: 'baseline',
+            }}
+          >
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: '50%',
+                background: color,
+              }}
+            />
+            <span style={{ fontSize: 13 }}>
+              {label}
+              <span style={{ color: p.muted }}> · {fmt(n)} lượt xem</span>
+            </span>
+            <b style={{ fontSize: 16 }}>{pctText(pct)}</b>
+          </div>
+        ))}
       </div>
     </div>
   )
@@ -382,14 +402,7 @@ export function PostDetail({ r }: { r: ContentPost }) {
         </div>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gap: 12,
-          gridTemplateColumns:
-            'repeat(auto-fit, minmax(min(340px, 100%), 1fr))',
-        }}
-      >
+      <div className="pd-post-grid">
         <Block
           title="Lượt xem theo thời gian"
           hint="Facebook không trả lượt xem theo giờ: tool tự ghi mốc mỗi giờ trong 48 giờ đầu, sau đó mỗi lần đồng bộ (3 giờ) tới 7 ngày."
@@ -446,7 +459,7 @@ export function PostDetail({ r }: { r: ContentPost }) {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
               gap: 8,
             }}
           >
@@ -457,23 +470,34 @@ export function PostDetail({ r }: { r: ContentPost }) {
           </div>
           <div style={{ fontWeight: 700 }}>Cảm xúc theo loại</div>
           {r.reactionsByType ? (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-                gap: 4,
-                textAlign: 'center',
-                fontSize: 12,
-              }}
-            >
-              {REACTIONS.map(([k, label]) => (
-                <div key={k}>
-                  <div style={{ color: p.muted }}>{label}</div>
-                  <b style={{ fontSize: 14 }}>
-                    {fmt(r.reactionsByType?.[k] ?? 0)}
-                  </b>
-                </div>
-              ))}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {REACTIONS.map(([k, label, icon]) => {
+                const n = r.reactionsByType?.[k] ?? 0
+                return (
+                  <Tooltip key={k} title={label}>
+                    <span
+                      role="img"
+                      aria-label={`${label}: ${fmt(n)}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        background: p.panel,
+                        opacity: n ? 1 : 0.45,
+                      }}
+                    >
+                      <span aria-hidden style={{ fontSize: 18, lineHeight: 1 }}>
+                        {icon}
+                      </span>
+                      <b style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {fmt(n)}
+                      </b>
+                    </span>
+                  </Tooltip>
+                )
+              })}
             </div>
           ) : (
             <Empty reason={NO_DATA_YET} />
@@ -519,6 +543,7 @@ export function PostDetail({ r }: { r: ContentPost }) {
           <Block
             title="Người đã xem nội dung của bạn"
             hint="Theo thời gian xem, trong các nhóm Facebook trả về (app Facebook tính theo người xem)."
+            wide
           >
             <Audience r={r} />
           </Block>

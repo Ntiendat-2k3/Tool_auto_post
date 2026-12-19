@@ -120,3 +120,15 @@
     padding: 6px 10px;
   }
 }
+
+/* Chi tiết một bài: 2 cột đều, khối rộng chiếm cả hàng. */
+.pd-post-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 900px) {
+  .pd-post-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
