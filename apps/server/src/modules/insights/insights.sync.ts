@@ -47,6 +47,15 @@ export type PostRow = {
   reactions: number
   comments: number
   shares: number
+  /** Lượt xem (post_media_view) chia theo người xem có theo dõi trang hay không. */
+  viewsFromFollowers: number | null
+  viewsFromNonFollowers: number | null
+  /** Lượt xem ≥3 giây theo nguồn: page_owned / shared (post_video_views_by_distribution_type). */
+  viewsByDistribution: Record<string, number> | null
+  /** Thời gian xem (ms) theo khoá tuổi-giới tính Facebook trả, vd "M.25-34". */
+  viewTimeByAgeGender: Record<string, number> | null
+  /** Thời gian xem theo mã quốc gia. */
+  viewTimeByCountry: Record<string, number> | null
 } & VideoStats
 
 export type InsightsRepo = {
@@ -86,6 +95,14 @@ const PAGE_METRICS: Record<DailyField, string[]> = {
  * kiểm chứng; hết dự phòng thì lấy bài không kèm số liệu.
  */
 const POST_INSIGHT_SETS = [
+  [
+    'post_media_view',
+    'post_total_media_view_unique',
+    'post_video_views',
+    'post_video_views_by_distribution_type',
+    'post_video_view_time_by_age_bucket_and_gender',
+    'post_video_view_time_by_country_id',
+  ],
   ['post_media_view', 'post_total_media_view_unique'],
   ['post_impressions', 'post_impressions_unique'],
 ]
@@ -128,7 +145,7 @@ type InsightsResponse = {
 type Insight = {
   name: string
   period?: string
-  values?: { value: unknown }[]
+  values?: { value: unknown; is_from_followers?: string }[]
 }
 type Paged<T> = {
   data?: T[]
@@ -238,6 +255,31 @@ export function dayOf(endTime: string): string {
 
 export function todayVn(now: Date): string {
   return new Date(now.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+/** {"a":1,"b":2} → bản ghi số; rỗng hoặc sai kiểu ⇒ null (Facebook trả {} khi chưa đủ dữ liệu). */
+function numMap(v: unknown): Record<string, number> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const out: Record<string, number> = {}
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    const n = num(x)
+    if (n !== null) out[k] = n
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** Lượt xem chia theo người theo dõi từ post_media_view breakdown is_from_followers. */
+function followerSplit(list: Insight[] | undefined): {
+  viewsFromFollowers: number | null
+  viewsFromNonFollowers: number | null
+} {
+  const all = (list ?? []).filter((i) => i.name === 'post_media_view')
+  const values = (all.find((i) => i.period === 'lifetime') ?? all[0])?.values
+  const pick = (flag: string) => {
+    const v = values?.find((x) => x.is_from_followers === flag)
+    return v ? num(v.value) : null
+  }
+  return { viewsFromFollowers: pick('1'), viewsFromNonFollowers: pick('0') }
 }
 
 function num(v: unknown): number | null {
@@ -374,6 +416,27 @@ export function createInsightsSync(deps: {
       }
     }
 
+    // Lượt xem theo người theo dõi: breakdown cần lần gọi riêng; lỗi thì bỏ qua.
+    const split = new Map<string, ReturnType<typeof followerSplit>>()
+    try {
+      const rows = await pageThrough<FbPost>(
+        `/${page.id}/published_posts`,
+        {
+          fields:
+            'id,created_time,insights.metric(post_media_view).breakdown(is_from_followers){name,period,values}',
+          since: String(sinceSec),
+        },
+        page.token,
+        sinceSec,
+      )
+      for (const r of rows) split.set(r.id, followerSplit(r.insights?.data))
+    } catch (e) {
+      if (isFatal(e)) throw e
+      log(
+        `trang ${page.id}: không lấy được lượt xem theo người theo dõi: ${describe(e)}`,
+      )
+    }
+
     const hasVideo = posts.some((p) => kindOf(p, new Set()).videoId)
     const videos = new Map<string, FbVideo>()
     const reelIds = new Set<string>()
@@ -411,6 +474,9 @@ export function createInsightsSync(deps: {
     return posts.map((p) => {
       const { kind, videoId } = kindOf(p, reelIds)
       const v = videoId ? videos.get(videoId) : undefined
+      // Chỉ số post_video_* chỉ có nghĩa với bài video/reel.
+      const list = videoId ? p.insights?.data : undefined
+      const video = v ? videoStatsOf(v.video_insights?.data) : EMPTY_VIDEO
       return {
         id: p.id,
         pageId: page.id,
@@ -425,7 +491,22 @@ export function createInsightsSync(deps: {
         reactions: p.reactions?.summary?.total_count ?? 0,
         comments: p.comments?.summary?.total_count ?? 0,
         shares: p.shares?.count ?? 0,
-        ...(v ? videoStatsOf(v.video_insights?.data) : EMPTY_VIDEO),
+        ...video,
+        // Xem ≥3 giây cấp bài trả cho cả reel; total_video_views cấp video thì không.
+        views3s: num(lifetime(list, 'post_video_views')) ?? video.views3s,
+        ...(split.get(p.id) ?? {
+          viewsFromFollowers: null,
+          viewsFromNonFollowers: null,
+        }),
+        viewsByDistribution: numMap(
+          lifetime(list, 'post_video_views_by_distribution_type'),
+        ),
+        viewTimeByAgeGender: numMap(
+          lifetime(list, 'post_video_view_time_by_age_bucket_and_gender'),
+        ),
+        viewTimeByCountry: numMap(
+          lifetime(list, 'post_video_view_time_by_country_id'),
+        ),
       }
     })
   }

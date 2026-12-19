@@ -109,6 +109,15 @@ export const contentPost = overviewPost.extend({
   views3s: z.number().nullable(),
   views60s: z.number().nullable(),
   retention: z.array(z.number()).nullable(),
+  /** Lượt xem chia theo người xem có/không theo dõi trang (theo lượt xem, không phải số người). */
+  viewsFromFollowers: z.number().nullable(),
+  viewsFromNonFollowers: z.number().nullable(),
+  /** Lượt xem ≥3 giây theo nguồn Facebook trả: page_owned / shared. */
+  viewsByDistribution: z.record(z.string(), z.number()).nullable(),
+  /** Thời gian xem (ms) theo khoá tuổi-giới tính, vd "M.25-34". */
+  viewTimeByAgeGender: z.record(z.string(), z.number()).nullable(),
+  /** Thời gian xem (ms) theo mã quốc gia. */
+  viewTimeByCountry: z.record(z.string(), z.number()).nullable(),
   /** Ước tính lượt xem ≥ 3 giây / ≥ 1 phút (tool tự tính từ biểu đồ giữ chân). */
   est3s: z.number().nullable(),
   est60s: z.number().nullable(),

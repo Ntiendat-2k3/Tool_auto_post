@@ -126,4 +126,112 @@ describe('createInsightsSync', () => {
     })
     expect(setSync).toHaveBeenCalledWith('p1', expect.any(Date), null)
   })
+
+  it('lưu người theo dõi/chưa theo dõi, xem ≥3 giây, nguồn và nhân khẩu học của reel', async () => {
+    const life = (name: string, value: unknown) => ({
+      name,
+      period: 'lifetime',
+      values: [{ value }],
+    })
+    const get = vi.fn(async (path: string, params: Record<string, string>) => {
+      if (path === '/p1') return { followers_count: 10 }
+      if (path === '/p1/insights') return { data: [] }
+      if (path === '/p1/published_posts') {
+        const post = {
+          id: 'p1_9',
+          created_time: '2026-12-17T03:00:00+0000',
+          status_type: 'added_video',
+          attachments: {
+            data: [{ media_type: 'video', target: { id: 'v9' } }],
+          },
+        }
+        if (params.fields?.includes('breakdown(is_from_followers)'))
+          return {
+            data: [
+              {
+                ...post,
+                insights: {
+                  data: [
+                    {
+                      name: 'post_media_view',
+                      period: 'lifetime',
+                      values: [
+                        { value: 1729, is_from_followers: '1' },
+                        { value: 171, is_from_followers: '0' },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          }
+        return {
+          data: [
+            {
+              ...post,
+              insights: {
+                data: [
+                  life('post_media_view', 1900),
+                  life('post_video_views', 645),
+                  {
+                    name: 'post_video_views',
+                    period: 'day',
+                    values: [{ value: 9 }],
+                  },
+                  life('post_video_views_by_distribution_type', {
+                    page_owned: 600,
+                    shared: 45,
+                  }),
+                  life('post_video_view_time_by_age_bucket_and_gender', {
+                    'M.25-34': 120000,
+                    'F.18-24': 8000,
+                  }),
+                  life('post_video_view_time_by_country_id', {}),
+                ],
+              },
+            },
+          ],
+        }
+      }
+      if (path === '/p1/videos')
+        return {
+          data: [
+            {
+              id: 'v9',
+              created_time: '2026-12-17T03:00:00+0000',
+              video_insights: { data: [life('blue_reels_play_count', 1800)] },
+            },
+          ],
+        }
+      if (path === '/p1/video_reels')
+        return {
+          data: [{ id: 'v9', created_time: '2026-12-17T03:00:00+0000' }],
+        }
+      throw new Error(`unexpected ${path}`)
+    })
+    const posts: PostRow[] = []
+    const sync = createInsightsSync({
+      graph: { get } as unknown as GraphClient,
+      listPages: async () => [{ id: 'p1', token: 't' }],
+      repo: {
+        upsertDaily: async () => {},
+        upsertPosts: async (rows) => void posts.push(...rows),
+        setSync: async () => {},
+      },
+      now: () => new Date('2026-12-19T03:00:00Z'),
+    })
+
+    await sync.run()
+
+    expect(posts[0]).toMatchObject({
+      views: 1900,
+      views3s: 645,
+      viewsFromFollowers: 1729,
+      viewsFromNonFollowers: 171,
+      viewsByDistribution: { page_owned: 600, shared: 45 },
+      viewTimeByAgeGender: { 'M.25-34': 120000, 'F.18-24': 8000 },
+      // Facebook trả {} khi chưa đủ người xem: lưu null, không lưu 0%.
+      viewTimeByCountry: null,
+    })
+  })
 })

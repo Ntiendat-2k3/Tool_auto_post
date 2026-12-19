@@ -127,6 +127,13 @@
       "when": 1797690010254,
       "tag": "0017_xoay_vong_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797694961449,
+      "tag": "0018_insights_chi_tiet_bai",
+      "breakpoints": true
     }
   ]
 }

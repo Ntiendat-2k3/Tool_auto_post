@@ -165,6 +165,11 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
           views3s: post.views3s,
           views60s: post.views60s,
           retention: post.retention,
+          viewsFromFollowers: post.viewsFromFollowers,
+          viewsFromNonFollowers: post.viewsFromNonFollowers,
+          viewsByDistribution: post.viewsByDistribution,
+          viewTimeByAgeGender: post.viewTimeByAgeGender,
+          viewTimeByCountry: post.viewTimeByCountry,
           est3s: estimateViewsAtLeast(
             post.plays,
             post.retention,

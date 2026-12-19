@@ -14,6 +14,7 @@ import { formatVn } from '../../../shared/lib/time'
 import { Segmented, usePalette } from '../../../shared/ui/atoms/design'
 import { useContent } from '../overview.api'
 import { fmt, fmtDuration, RetentionChart } from './charts'
+import { PostBreakdown } from './PostBreakdown'
 import './content-modal.css'
 
 type Kind = ContentPost['kind']
@@ -326,6 +327,15 @@ function Summary({ rows }: { rows: ContentPost[] }) {
 }
 
 function Detail({ r }: { r: ContentPost }) {
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <DetailMain r={r} />
+      <PostBreakdown r={r} />
+    </div>
+  )
+}
+
+function DetailMain({ r }: { r: ContentPost }) {
   const p = usePalette()
   const isVideo = r.kind === 'reel' || r.kind === 'video'
   const avgShare =

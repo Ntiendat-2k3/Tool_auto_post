@@ -68,6 +68,21 @@ export const fbPostStats = pgTable(
     views60s: integer('views_60s'),
     /** Tỉ lệ người còn xem theo từng mốc của video (0..1), theo thứ tự mốc. */
     retention: jsonb('retention').$type<number[]>(),
+    /** Lượt xem chia theo người xem có/không theo dõi trang. */
+    viewsFromFollowers: integer('views_from_followers'),
+    viewsFromNonFollowers: integer('views_from_non_followers'),
+    /** Lượt xem ≥3 giây theo nguồn (page_owned / shared). */
+    viewsByDistribution: jsonb('views_by_distribution').$type<
+      Record<string, number>
+    >(),
+    /** Thời gian xem (ms) theo khoá tuổi-giới tính Facebook trả. */
+    viewTimeByAgeGender: jsonb('view_time_by_age_gender').$type<
+      Record<string, number>
+    >(),
+    /** Thời gian xem theo mã quốc gia. */
+    viewTimeByCountry: jsonb('view_time_by_country').$type<
+      Record<string, number>
+    >(),
     reactions: integer('reactions').notNull().default(0),
     comments: integer('comments').notNull().default(0),
     shares: integer('shares').notNull().default(0),
