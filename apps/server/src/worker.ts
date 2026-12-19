@@ -83,6 +83,7 @@ async function startWithBackoff(): Promise<{
       await boss.start()
       await ensureQueues(boss)
       const started = boss
+      c.tokenHooks.enqueue = (id, at) => enqueueTarget(started, id, at)
       // Trang chỉ có token cũ: chuyển sang page_tokens (không chặn khởi động).
       void backfillLegacyTokens({
         repo: c.accountsRepo,
@@ -262,6 +263,11 @@ async function startWithBackoff(): Promise<{
       })
       const stats = createDailyStats(c.db)
       await started.work(DAILY_SUMMARY, async () => {
+        try {
+          await c.tokens.checkAll()
+        } catch (err) {
+          console.error('[worker] kiểm tra token lỗi:', describeError(err))
+        }
         try {
           await dailySummary({
             stats,

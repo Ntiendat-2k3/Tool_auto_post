@@ -8,6 +8,10 @@ import { createCipher } from './lib/crypto'
 import { describeError } from './lib/describe-error'
 import { createAccountsRepository } from './modules/accounts/accounts.repository'
 import { createAccountsService } from './modules/accounts/accounts.service'
+import {
+  createScheduledRecheckRepo,
+  recheckScheduledAfterTokenLoss,
+} from './modules/accounts/recheck-scheduled'
 import { createTokensService } from './modules/accounts/tokens.service'
 import {
   createAlertsRepository,
@@ -84,6 +88,10 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       })
     : undefined
   const accountsRepo = createAccountsRepository(db)
+  /** Worker gán `enqueue` sau khi pg-boss chạy (API nhận qua `jobs`). */
+  const tokenHooks: { enqueue?: (id: string, at: Date) => Promise<void> } = {
+    enqueue: jobs?.enqueue,
+  }
   const tokens = createTokensService({
     repo: accountsRepo,
     pages: pagesRepo,
@@ -92,6 +100,30 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     settings,
     // notifier được tạo bên dưới; chỉ gọi lúc chạy.
     notify: (text) => notifier.notifyText(text),
+    onInvalid: async (pageId, accountId) => {
+      const enqueue = tokenHooks.enqueue
+      if (!enqueue) return
+      try {
+        const r = await recheckScheduledAfterTokenLoss(
+          {
+            targets: createScheduledRecheckRepo(db),
+            pickToken: (p, ex) => tokens.pickToken(p, ex),
+            graph,
+            enqueue,
+            now: () => new Date(),
+            log: (m) => console.log(`[accounts] ${m}`),
+          },
+          pageId,
+          accountId,
+        )
+        if (r.requeued > 0)
+          console.log(
+            `[accounts] trang ${pageId}: ${r.requeued} bài hẹn bị mất, đã đưa về hàng chờ`,
+          )
+      } catch (e) {
+        console.log(`[accounts] kiểm tra bài hẹn lỗi: ${describeError(e)}`)
+      }
+    },
   })
   const pages = createPagesService({
     repo: pagesRepo,
@@ -243,6 +275,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     accountsRepo,
     pagesRepo,
     accounts,
+    tokenHooks,
     tokens,
     publishRepo: createPublishRepository(db),
     targetComments,
