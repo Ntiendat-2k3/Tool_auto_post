@@ -3,7 +3,18 @@ import { GraphError } from '../facebook/graph-error'
 
 /** Cron 3 giờ một lần: số liệu Facebook cập nhật chậm, gọi dày hơn chỉ tốn hạn mức. */
 export const INSIGHTS_SYNC_CRON = '15 */3 * * *'
-const DAYS = 30
+/** Bài lấy lùi 60 ngày (kỳ dài nhất trên giao diện). */
+const POST_DAYS = 60
+/** Chỉ số trang lùi 120 ngày: kỳ 60 ngày và kỳ liền trước để so sánh. */
+const PAGE_DAYS = 120
+/** Facebook nhận tối đa ~90 ngày mỗi lần gọi chỉ số trang, nên chia cửa sổ 60 ngày. */
+const WINDOW_DAYS = 60
+/** Bài trẻ hơn mức này được ghi mốc lượt xem ở mỗi lần đồng bộ đầy đủ. */
+const SNAPSHOT_DAYS = 7
+/** Đồng bộ nhanh mỗi giờ: chỉ bài trong 48 giờ đầu. */
+const RECENT_HOURS = 48
+/** Phút 45 mỗi giờ: lệch lượt đồng bộ đầy đủ (phút 15). */
+export const INSIGHTS_RECENT_CRON = '45 * * * *'
 const PAGE_SIZE = 50
 /** Chặn trên để một trang đăng quá dày không làm một lượt đồng bộ kéo dài vô hạn. */
 const MAX_POSTS = 500
@@ -17,6 +28,23 @@ export type DailyRow = {
   engagements?: number | null
   newFollows?: number | null
   unfollows?: number | null
+  /** Lượt xem video ≥3 giây (page_video_views). */
+  views3s?: number | null
+  /** Thời gian xem video (ms). */
+  viewTimeMs?: number | null
+  /** Lượt xem hết hoặc ≥30 giây (page_video_complete_views_30s). */
+  views30s?: number | null
+  /** Lượt xem (page_media_view) từ người theo dõi / chưa theo dõi trang. */
+  viewsFromFollowers?: number | null
+  viewsFromNonFollowers?: number | null
+}
+
+/** Một mốc lượt xem của bài, để vẽ "Lượt xem theo thời gian". */
+export type SnapshotRow = {
+  postId: string
+  at: Date
+  views: number | null
+  viewers: number | null
 }
 
 export type PostKind = 'reel' | 'video' | 'photo' | 'link' | 'text'
@@ -56,11 +84,16 @@ export type PostRow = {
   viewTimeByAgeGender: Record<string, number> | null
   /** Thời gian xem theo mã quốc gia. */
   viewTimeByCountry: Record<string, number> | null
+  /** Cảm xúc theo loại: like, love, haha, wow, sorry, anger… (post_reactions_by_type_total). */
+  reactionsByType: Record<string, number> | null
+  /** Lượt click (post_clicks). */
+  clicks: number | null
 } & VideoStats
 
 export type InsightsRepo = {
   upsertDaily(rows: DailyRow[]): Promise<void>
   upsertPosts(rows: PostRow[]): Promise<void>
+  addSnapshots(rows: SnapshotRow[]): Promise<void>
   setSync(pageId: string, at: Date, error: string | null): Promise<void>
 }
 
@@ -71,6 +104,9 @@ type DailyField =
   | 'engagements'
   | 'newFollows'
   | 'unfollows'
+  | 'views3s'
+  | 'viewTimeMs'
+  | 'views30s'
 
 /**
  * Meta đổi tên chỉ số nhiều lần (impressions → views, fans → follows).
@@ -88,6 +124,9 @@ const PAGE_METRICS: Record<DailyField, string[]> = {
     'page_fan_adds_unique',
   ],
   unfollows: ['page_daily_unfollows_unique', 'page_daily_unfollows'],
+  views3s: ['page_video_views'],
+  viewTimeMs: ['page_video_view_time'],
+  views30s: ['page_video_complete_views_30s'],
 }
 /**
  * Chỉ số lấy kèm danh sách bài/video (field expansion: một lần gọi cho cả lô).
@@ -95,6 +134,17 @@ const PAGE_METRICS: Record<DailyField, string[]> = {
  * kiểm chứng; hết dự phòng thì lấy bài không kèm số liệu.
  */
 const POST_INSIGHT_SETS = [
+  [
+    'post_media_view',
+    'post_total_media_view_unique',
+    'post_video_views',
+    'post_video_views_by_distribution_type',
+    'post_video_view_time_by_age_bucket_and_gender',
+    'post_video_view_time_by_country_id',
+    'post_reactions_by_type_total',
+    'post_clicks',
+    'post_video_views_60s_excludes_shorter',
+  ],
   [
     'post_media_view',
     'post_total_media_view_unique',
@@ -140,7 +190,10 @@ const VIDEO_FIELDS: Record<Exclude<keyof VideoStats, 'retention'>, string[]> = {
 }
 
 type InsightsResponse = {
-  data?: { name: string; values?: { value: unknown; end_time?: string }[] }[]
+  data?: {
+    name: string
+    values?: { value: unknown; end_time?: string; is_from_followers?: string }[]
+  }[]
 }
 type Insight = {
   name: string
@@ -527,14 +580,30 @@ export function createInsightsSync(deps: {
         viewTimeByCountry: numMap(
           strictLifetime(list, 'post_video_view_time_by_country_id'),
         ),
+        // Xem ≥1 phút cấp bài có cho cả reel (cấp video thì reel trả rỗng).
+        views60s:
+          num(strictLifetime(list, 'post_video_views_60s_excludes_shorter')) ??
+          video.views60s,
+        reactionsByType: numMap(
+          strictLifetime(p.insights?.data, 'post_reactions_by_type_total'),
+        ),
+        clicks: num(strictLifetime(p.insights?.data, 'post_clicks')),
       }
     })
   }
 
   async function syncPage(page: { id: string; token: string }) {
     const at = now()
-    const since = Math.floor(at.getTime() / 1000) - DAYS * 86_400
     const until = Math.floor(at.getTime() / 1000)
+    const windows: [number, number][] = []
+    for (let end = until; end > until - PAGE_DAYS * 86_400; ) {
+      const start = Math.max(
+        end - WINDOW_DAYS * 86_400,
+        until - PAGE_DAYS * 86_400,
+      )
+      windows.push([start, end])
+      end = start
+    }
     const byDay = new Map<string, DailyRow>()
     const row = (day: string) => {
       let r = byDay.get(day)
@@ -552,31 +621,62 @@ export function createInsightsSync(deps: {
       { fields: 'followers_count' },
       page.token,
     )
-    for (const field of Object.keys(PAGE_METRICS) as DailyField[]) {
-      const { value, error } = await firstWorking(
-        `page:${field}`,
-        PAGE_METRICS[field],
-        (metric) =>
-          deps.graph.get<InsightsResponse>(
-            `/${page.id}/insights`,
-            {
-              metric,
-              period: 'day',
-              since: String(since),
-              until: String(until),
-            },
-            page.token,
-          ),
-      )
-      if (!value) {
-        problems.push(describe(error))
-        continue
-      }
-      for (const v of value.data?.[0]?.values ?? []) {
-        if (v.end_time) {
-          row(dayOf(v.end_time))[field] = num(v.value)
-          gotValues = true
+    for (const [since, wEnd] of windows) {
+      for (const field of Object.keys(PAGE_METRICS) as DailyField[]) {
+        const { value, error } = await firstWorking(
+          `page:${field}`,
+          PAGE_METRICS[field],
+          (metric) =>
+            deps.graph.get<InsightsResponse>(
+              `/${page.id}/insights`,
+              {
+                metric,
+                period: 'day',
+                since: String(since),
+                until: String(wEnd),
+              },
+              page.token,
+            ),
+        )
+        if (!value) {
+          problems.push(describe(error))
+          continue
         }
+        for (const v of value.data?.[0]?.values ?? []) {
+          if (v.end_time) {
+            row(dayOf(v.end_time))[field] = num(v.value)
+            gotValues = true
+          }
+        }
+      }
+      // Lượt xem từ người theo dõi / chưa theo dõi: breakdown is_from_followers.
+      try {
+        const res = await deps.graph.get<InsightsResponse>(
+          `/${page.id}/insights`,
+          {
+            metric: 'page_media_view',
+            period: 'day',
+            breakdown: 'is_from_followers',
+            since: String(since),
+            until: String(wEnd),
+          },
+          page.token,
+        )
+        for (const v of res.data?.[0]?.values ?? []) {
+          if (!v.end_time) continue
+          const field =
+            v.is_from_followers === '1'
+              ? 'viewsFromFollowers'
+              : v.is_from_followers === '0'
+                ? 'viewsFromNonFollowers'
+                : null
+          if (field) row(dayOf(v.end_time))[field] = num(v.value)
+        }
+      } catch (e) {
+        if (isFatal(e)) throw e
+        log(
+          `trang ${page.id}: không lấy được lượt xem theo người theo dõi: ${describe(e)}`,
+        )
       }
     }
     if (!gotValues && problems.length === 0)
@@ -588,8 +688,17 @@ export function createInsightsSync(deps: {
     if (current !== null) row(todayVn(at)).followers = current
     await deps.repo.upsertDaily([...byDay.values()])
 
-    const rows = await syncPosts(page, since)
+    const rows = await syncPosts(page, until - POST_DAYS * 86_400)
     await deps.repo.upsertPosts(rows)
+    await deps.repo.addSnapshots(
+      rows
+        .filter(
+          (r) =>
+            at.getTime() - r.createdTime.getTime() <=
+            SNAPSHOT_DAYS * 86_400_000,
+        )
+        .map((r) => ({ postId: r.id, at, views: r.views, viewers: r.viewers })),
+    )
     const error = problems.length ? [...new Set(problems)].join('; ') : null
     await deps.repo.setSync(page.id, at, error)
   }
@@ -614,5 +723,37 @@ export function createInsightsSync(deps: {
     return running
   }
 
-  return { run }
+  /** Mỗi giờ: ghi mốc lượt xem cho bài trong 48 giờ đầu (một lần gọi danh sách bài mỗi trang). */
+  async function runRecent(): Promise<void> {
+    for (const page of await deps.listPages()) {
+      try {
+        const at = now()
+        const since = Math.floor(at.getTime() / 1000) - RECENT_HOURS * 3600
+        const posts = await pageThrough<FbPost>(
+          `/${page.id}/published_posts`,
+          {
+            fields:
+              'id,created_time,insights.metric(post_media_view,post_total_media_view_unique){name,period,values}',
+            since: String(since),
+          },
+          page.token,
+          since,
+        )
+        await deps.repo.addSnapshots(
+          posts.map((p) => ({
+            postId: p.id,
+            at,
+            views: num(strictLifetime(p.insights?.data, 'post_media_view')),
+            viewers: num(
+              strictLifetime(p.insights?.data, 'post_total_media_view_unique'),
+            ),
+          })),
+        )
+      } catch (e) {
+        log(`trang ${page.id} (mốc lượt xem): ${describe(e)}`)
+      }
+    }
+  }
+
+  return { run, runRecent }
 }

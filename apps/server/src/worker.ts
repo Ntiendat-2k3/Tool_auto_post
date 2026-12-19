@@ -35,6 +35,7 @@ import {
   enqueueDueComment,
   enqueueTarget,
   ensureQueues,
+  INSIGHTS_RECENT,
   INSIGHTS_SYNC,
   MEDIA_CLEANUP,
   POST_DUE_COMMENT,
@@ -54,7 +55,10 @@ import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
 import { createVideoImportsRepository } from './modules/inbox/video-imports.repository'
 import { videoCaptioner } from './modules/inbox/video-library'
-import { INSIGHTS_SYNC_CRON } from './modules/insights/insights.sync'
+import {
+  INSIGHTS_RECENT_CRON,
+  INSIGHTS_SYNC_CRON,
+} from './modules/insights/insights.sync'
 import { createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
@@ -286,6 +290,16 @@ async function startWithBackoff(): Promise<{
           await c.insightsSync.run()
         } catch (err) {
           console.error('[worker] insights-sync lỗi:', describeError(err))
+        }
+      })
+      await started.schedule(INSIGHTS_RECENT, INSIGHTS_RECENT_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      await started.work(INSIGHTS_RECENT, async () => {
+        try {
+          await c.insightsSync.runRecent()
+        } catch (err) {
+          console.error('[worker] insights-recent lỗi:', describeError(err))
         }
       })
       await started.schedule(MEDIA_CLEANUP, MEDIA_CLEANUP_CRON, null, {

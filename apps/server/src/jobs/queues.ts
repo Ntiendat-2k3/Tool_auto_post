@@ -22,6 +22,9 @@ export const MEDIA_CLEANUP = 'media-cleanup'
 /** Kéo số liệu Facebook (lượt xem, follower, bài) cho trang Tổng quan. */
 export const INSIGHTS_SYNC = 'insights-sync'
 
+/** Mỗi giờ: ghi mốc lượt xem cho bài mới đăng (≤ 48 giờ). */
+export const INSIGHTS_RECENT = 'insights-recent'
+
 /** Cao hơn nhiều so với thời gian upload video/reel dài nhất (mặc định pg-boss chỉ 15 phút). */
 export const PUBLISH_EXPIRE_SECONDS = 2 * 60 * 60
 
@@ -37,6 +40,7 @@ const QUEUES = [
   DAILY_SUMMARY,
   MEDIA_CLEANUP,
   INSIGHTS_SYNC,
+  INSIGHTS_RECENT,
 ] as const
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

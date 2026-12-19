@@ -3,6 +3,7 @@ import { and, eq, gte, inArray, isNull, max, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { createDb } from '../../db/client'
 import {
+  fbPostSnapshots,
   fbPostStats,
   pageStatsDaily,
   pageStatsSync,
@@ -58,6 +59,11 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
           'engagements',
           'newFollows',
           'unfollows',
+          'views3s',
+          'viewTimeMs',
+          'views30s',
+          'viewsFromFollowers',
+          'viewsFromNonFollowers',
         ] as const) {
           if (r[k] !== undefined) set[k] = r[k]
         }
@@ -87,10 +93,25 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
               viewsByDistribution: keep(fbPostStats.viewsByDistribution),
               viewTimeByAgeGender: keep(fbPostStats.viewTimeByAgeGender),
               viewTimeByCountry: keep(fbPostStats.viewTimeByCountry),
+              reactionsByType: keep(fbPostStats.reactionsByType),
+              clicks: keep(fbPostStats.clicks),
               updatedAt: new Date(),
             },
           })
       }
+    },
+
+    async addSnapshots(rows) {
+      if (rows.length === 0) return
+      // Bài chưa có trong fb_post_stats (đồng bộ nhanh gặp bài mới) thì bỏ qua, chờ lượt đầy đủ.
+      const known = await db
+        .select({ id: fbPostStats.id })
+        .from(fbPostStats)
+        .where(inArray(fbPostStats.id, [...new Set(rows.map((r) => r.postId))]))
+      const ids = new Set(known.map((k) => k.id))
+      const keepRows = rows.filter((r) => ids.has(r.postId))
+      if (keepRows.length === 0) return
+      await db.insert(fbPostSnapshots).values(keepRows).onConflictDoNothing()
     },
 
     async setSync(pageId, at, error) {

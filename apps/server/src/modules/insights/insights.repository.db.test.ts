@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../db/client'
-import { fbPostStats, pages } from '../../db/schema'
+import { fbPostSnapshots, fbPostStats, pages } from '../../db/schema'
 import { createInsightsRepository } from './insights.repository'
 import type { PostRow } from './insights.sync'
 
@@ -57,6 +57,8 @@ const row = (over: Partial<PostRow>): PostRow => ({
   viewsByDistribution: { page_owned: 40 },
   viewTimeByAgeGender: { 'M.25-34': 1000 },
   viewTimeByCountry: { VN: 1000 },
+  reactionsByType: { like: 1 },
+  clicks: 2,
   ...over,
 })
 
@@ -79,7 +81,23 @@ describe.skipIf(!up)('insights repository (Postgres, luôn rollback)', () => {
             viewsByDistribution: null,
             viewTimeByAgeGender: null,
             viewTimeByCountry: null,
+            reactionsByType: null,
+            clicks: null,
           }),
+        ])
+        const at = new Date('2026-12-19T03:00:00Z')
+        await repo.addSnapshots([
+          { postId: 'pg_ins_1', at, views: 10, viewers: 1 },
+          // Bài chưa có trong fb_post_stats: bỏ qua, không lỗi khoá ngoại.
+          { postId: 'pg_ins_khong_co', at, views: 1, viewers: 1 },
+        ])
+        // Trùng mốc: không lỗi khoá chính.
+        await repo.addSnapshots([
+          { postId: 'pg_ins_1', at, views: 11, viewers: 1 },
+        ])
+        const snaps = await db.select().from(fbPostSnapshots)
+        expect(snaps.filter((x) => x.postId.startsWith('pg_ins'))).toEqual([
+          { postId: 'pg_ins_1', at, views: 10, viewers: 1 },
         ])
         const [r] = await db
           .select()
@@ -92,6 +110,8 @@ describe.skipIf(!up)('insights repository (Postgres, luôn rollback)', () => {
           viewsByDistribution: { page_owned: 40 },
           viewTimeByAgeGender: { 'M.25-34': 1000 },
           viewTimeByCountry: { VN: 1000 },
+          reactionsByType: { like: 1 },
+          clicks: 2,
         })
         throw new Rollback()
       })

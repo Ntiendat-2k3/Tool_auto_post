@@ -97,6 +97,7 @@ describe('createInsightsSync', () => {
       repo: {
         upsertDaily: async (rows) => void daily.push(...rows),
         upsertPosts: async (rows) => void posts.push(...rows),
+        addSnapshots: async () => {},
         setSync,
       },
       now: () => new Date('2026-12-19T03:00:00Z'),
@@ -216,6 +217,7 @@ describe('createInsightsSync', () => {
       repo: {
         upsertDaily: async () => {},
         upsertPosts: async (rows) => void posts.push(...rows),
+        addSnapshots: async () => {},
         setSync: async () => {},
       },
       now: () => new Date('2026-12-19T03:00:00Z'),
@@ -290,6 +292,7 @@ describe('createInsightsSync', () => {
       repo: {
         upsertDaily: async () => {},
         upsertPosts: async (rows) => void runs.push(rows),
+        addSnapshots: async () => {},
         setSync,
       },
       now: () => new Date('2026-12-19T03:00:00Z'),
@@ -302,5 +305,174 @@ describe('createInsightsSync', () => {
     const byId = Object.fromEntries((runs.at(-1) ?? []).map((r) => [r.id, r]))
     expect(byId.p1_8?.views3s).toBe(40)
     expect(byId.p1_7?.views3s).toBeNull()
+  })
+
+  it('lưu xem ≥3 giây, thời gian xem, xem ≥30 giây, theo dõi/chưa theo dõi theo ngày (lùi 120 ngày qua 2 lần gọi), cảm xúc theo loại, click, xem ≥1 phút và mốc lượt xem', async () => {
+    const windows = new Set<string>()
+    const get = vi.fn(async (path: string, params: Record<string, string>) => {
+      if (path === '/p1') return { followers_count: 10 }
+      if (path === '/p1/insights') {
+        windows.add(`${params.since}-${params.until}`)
+        const end = '2026-12-18T08:00:00+0000'
+        if (params.breakdown === 'is_from_followers')
+          return {
+            data: [
+              {
+                name: 'page_media_view',
+                values: [
+                  { value: 4, end_time: end, is_from_followers: '1' },
+                  { value: 17, end_time: end, is_from_followers: '0' },
+                ],
+              },
+            ],
+          }
+        const v: Record<string, number> = {
+          page_video_views: 5,
+          page_video_view_time: 73000,
+          page_video_complete_views_30s: 1,
+        }
+        return {
+          data: [
+            {
+              name: params.metric,
+              values: [{ value: v[params.metric ?? ''] ?? 21, end_time: end }],
+            },
+          ],
+        }
+      }
+      if (path === '/p1/published_posts') {
+        if (params.fields?.includes('breakdown')) return { data: [] }
+        const life = (name: string, value: unknown) => ({
+          name,
+          period: 'lifetime',
+          values: [{ value }],
+        })
+        return {
+          data: [
+            {
+              id: 'p1_9',
+              created_time: '2026-12-18T03:00:00+0000',
+              status_type: 'added_video',
+              insights: {
+                data: [
+                  life('post_media_view', 10),
+                  life('post_total_media_view_unique', 1),
+                  life('post_reactions_by_type_total', { like: 1, love: 2 }),
+                  life('post_clicks', 4),
+                  life('post_video_views_60s_excludes_shorter', 2),
+                ],
+              },
+            },
+          ],
+        }
+      }
+      if (path === '/p1/videos' || path === '/p1/video_reels')
+        return { data: [] }
+      throw new Error(`unexpected ${path}`)
+    })
+    const daily: DailyRow[] = []
+    const posts: PostRow[] = []
+    const snaps: { postId: string; at: Date; views: number | null }[] = []
+    const sync = createInsightsSync({
+      graph: { get } as unknown as GraphClient,
+      listPages: async () => [{ id: 'p1', token: 't' }],
+      repo: {
+        upsertDaily: async (rows) => void daily.push(...rows),
+        upsertPosts: async (rows) => void posts.push(...rows),
+        addSnapshots: async (rows) => void snaps.push(...rows),
+        setSync: async () => {},
+      },
+      now: () => new Date('2026-12-19T03:00:00Z'),
+    })
+
+    await sync.run()
+
+    // 2 cửa sổ, mỗi cửa sổ ≤ 90 ngày, nối liền nhau phủ 120 ngày.
+    const spans = [...windows].map((w) => w.split('-').map(Number))
+    expect(spans).toHaveLength(2)
+    for (const [a, b] of spans)
+      expect((b ?? 0) - (a ?? 0)).toBeLessThanOrEqual(90 * 86_400)
+    const lo = Math.min(...spans.map((x) => x[0] ?? 0))
+    const hi = Math.max(...spans.map((x) => x[1] ?? 0))
+    expect(hi - lo).toBe(120 * 86_400)
+    const merged = new Map<string, DailyRow>()
+    for (const r of daily) merged.set(r.day, { ...merged.get(r.day), ...r })
+    expect(merged.get('2026-12-18')).toMatchObject({
+      views: 21,
+      views3s: 5,
+      viewTimeMs: 73000,
+      views30s: 1,
+      viewsFromFollowers: 4,
+      viewsFromNonFollowers: 17,
+    })
+    expect(posts[0]).toMatchObject({
+      reactionsByType: { like: 1, love: 2 },
+      clicks: 4,
+      views60s: 2,
+    })
+    expect(snaps).toEqual([
+      {
+        postId: 'p1_9',
+        at: new Date('2026-12-19T03:00:00Z'),
+        views: 10,
+        viewers: 1,
+      },
+    ])
+  })
+
+  it('đồng bộ nhanh mỗi giờ chỉ ghi mốc lượt xem cho bài ≤ 48 giờ', async () => {
+    const get = vi.fn(async (path: string, params: Record<string, string>) => {
+      if (path === '/p1/published_posts') {
+        expect(Number(params.since)).toBe(
+          Date.parse('2026-12-17T03:00:00Z') / 1000,
+        )
+        return {
+          data: [
+            {
+              id: 'p1_9',
+              created_time: '2026-12-18T03:00:00+0000',
+              insights: {
+                data: [
+                  {
+                    name: 'post_media_view',
+                    period: 'lifetime',
+                    values: [{ value: 7 }],
+                  },
+                  {
+                    name: 'post_total_media_view_unique',
+                    period: 'lifetime',
+                    values: [{ value: 2 }],
+                  },
+                ],
+              },
+            },
+          ],
+        }
+      }
+      throw new Error(`unexpected ${path}`)
+    })
+    const snaps: unknown[] = []
+    const sync = createInsightsSync({
+      graph: { get } as unknown as GraphClient,
+      listPages: async () => [{ id: 'p1', token: 't' }],
+      repo: {
+        upsertDaily: async () => {},
+        upsertPosts: async () => {},
+        addSnapshots: async (rows) => void snaps.push(...rows),
+        setSync: async () => {},
+      },
+      now: () => new Date('2026-12-19T03:00:00Z'),
+    })
+
+    await sync.runRecent()
+
+    expect(snaps).toEqual([
+      {
+        postId: 'p1_9',
+        at: new Date('2026-12-19T03:00:00Z'),
+        views: 7,
+        viewers: 2,
+      },
+    ])
   })
 })

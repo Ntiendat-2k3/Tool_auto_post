@@ -29,6 +29,15 @@ export const pageStatsDaily = pgTable(
     engagements: integer('engagements'),
     newFollows: integer('new_follows'),
     unfollows: integer('unfollows'),
+    /** Lượt xem video ≥3 giây. */
+    views3s: integer('views_3s'),
+    /** Thời gian xem video (ms). */
+    viewTimeMs: bigint('view_time_ms', { mode: 'number' }),
+    /** Lượt xem hết hoặc ≥30 giây. */
+    views30s: integer('views_30s'),
+    /** Lượt xem từ người theo dõi / chưa theo dõi trang. */
+    viewsFromFollowers: integer('views_from_followers'),
+    viewsFromNonFollowers: integer('views_from_non_followers'),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -86,11 +95,29 @@ export const fbPostStats = pgTable(
     reactions: integer('reactions').notNull().default(0),
     comments: integer('comments').notNull().default(0),
     shares: integer('shares').notNull().default(0),
+    /** Cảm xúc theo loại (like, love, haha, wow, sorry, anger…). */
+    reactionsByType: jsonb('reactions_by_type').$type<Record<string, number>>(),
+    /** Lượt click. */
+    clicks: integer('clicks'),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (t) => [index('fb_post_stats_page_created_idx').on(t.pageId, t.createdTime)],
+)
+
+/** Mốc lượt xem của bài theo thời gian (tool tự ghi mỗi lần đồng bộ). */
+export const fbPostSnapshots = pgTable(
+  'fb_post_snapshots',
+  {
+    postId: text('post_id')
+      .notNull()
+      .references(() => fbPostStats.id, { onDelete: 'cascade' }),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+    views: integer('views'),
+    viewers: integer('viewers'),
+  },
+  (t) => [primaryKey({ columns: [t.postId, t.at] })],
 )
 
 /** Trạng thái đồng bộ số liệu của từng trang. */
