@@ -14,6 +14,8 @@ export type SchedulingParams = {
   spacingMaxMinutes: number
   missedGraceHours: number
   missedPolicy: 'shift_next_slot' | 'mark_missed'
+  globalGapMinutes: number
+  jitterMinutes: number
 }
 
 const DEFAULTS = {
@@ -26,6 +28,8 @@ const DEFAULTS = {
   inboxDir: 'data/inbox',
   cleanupAfterDays: 3,
   repostCooldownDays: 3,
+  globalGapMinutes: 4,
+  jitterMinutes: 15,
 }
 
 function num(raw: string | undefined, fallback: number): number {
@@ -70,6 +74,8 @@ export function createSettingsService(deps: {
       missedGraceHours: num(kv.missedGraceHours, DEFAULTS.missedGraceHours),
       missedPolicy:
         kv.missedPolicy === 'mark_missed' ? 'mark_missed' : 'shift_next_slot',
+      globalGapMinutes: num(kv.globalGapMinutes, DEFAULTS.globalGapMinutes),
+      jitterMinutes: num(kv.jitterMinutes, DEFAULTS.jitterMinutes),
     }
   }
 
@@ -100,6 +106,8 @@ export function createSettingsService(deps: {
         autoCleanup: String(rest.autoCleanup),
         cleanupAfterDays: String(rest.cleanupAfterDays),
         repostCooldownDays: String(rest.repostCooldownDays),
+        globalGapMinutes: String(rest.globalGapMinutes),
+        jitterMinutes: String(rest.jitterMinutes),
         telegramChatId: rest.telegramChatId ?? '',
         telegramDailySummary: String(rest.telegramDailySummary),
       }

@@ -20,6 +20,10 @@ export const settingsSchema = z
     cleanupAfterDays: z.number().int().min(1).max(90).default(3),
     /** Cùng một video: số ngày tối thiểu trước khi tự đăng lên trang khác. */
     repostCooldownDays: z.number().int().min(0).max(60).default(3),
+    /** Hai bài khác trang cách nhau tối thiểu (phút); 0 = tắt. */
+    globalGapMinutes: z.number().int().min(0).max(60).default(4),
+    /** Lệch giờ ngẫu nhiên tối đa cho quy tắc "cách N phút"/"khung cố định"; 0 = tắt. */
+    jitterMinutes: z.number().int().min(0).max(60).default(15),
     telegramChatId: z.string().optional(),
     telegramDailySummary: z.boolean().default(true),
     telegramBotToken: z.string().optional(),
@@ -46,6 +50,8 @@ export const settingsResponseSchema = z.object({
   autoCleanup: z.boolean(),
   cleanupAfterDays: z.number().int(),
   repostCooldownDays: z.number().int(),
+  globalGapMinutes: z.number().int(),
+  jitterMinutes: z.number().int(),
   telegramChatId: z.string().optional(),
   telegramDailySummary: z.boolean(),
   hasTelegramBot: z.boolean(),

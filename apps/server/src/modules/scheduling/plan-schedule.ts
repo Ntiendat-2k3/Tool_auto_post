@@ -1,5 +1,6 @@
 import type { ScheduleRule } from '@tap/shared'
 import { nextRuleSlot } from './next-rule-slot'
+import { NO_PACING, type Pacing } from './pacing'
 
 export type ScheduleErrorCode =
   | 'no_slots'
@@ -30,6 +31,8 @@ export interface PlanScheduleInput {
   busyByPage: Record<string, Date[]>
   rng: () => number
   timeZone?: string
+  /** Giãn cách toàn hệ thống và độ lệch; thiếu thì tắt. */
+  pacing?: Pacing
 }
 
 export interface PlannedPost {
@@ -58,6 +61,9 @@ function planSequential(input: PlanScheduleInput, start: Date): PlannedPost[] {
 function planByRule(input: PlanScheduleInput, tz: string): PlannedPost[] {
   const last: Record<string, Date | null> = { ...input.lastByPage }
   const busy: Record<string, Date[]> = {}
+  const base = input.pacing ?? NO_PACING
+  // Bài vừa xếp cho trang trước cũng chiếm chỗ với các trang sau.
+  const pacing: Pacing = { ...base, globalBusy: [...base.globalBusy] }
   return input.pageIds.map((pageId) => {
     const rule: ScheduleRule | undefined =
       input.mode === 'slots'
@@ -80,6 +86,9 @@ function planByRule(input: PlanScheduleInput, tz: string): PlannedPost[] {
         busy: pageBusy,
         isFirst: (last[pageId] ?? null) === null,
         timeZone: tz,
+        pageId,
+        pacing,
+        rng: input.rng,
       })
     } catch (e) {
       if (e instanceof ScheduleError && e.code === 'no_slots')
@@ -88,6 +97,7 @@ function planByRule(input: PlanScheduleInput, tz: string): PlannedPost[] {
     }
     last[pageId] = scheduledAt
     pageBusy.push(scheduledAt)
+    pacing.globalBusy.push({ pageId, at: scheduledAt })
     return { pageId, scheduledAt }
   })
 }

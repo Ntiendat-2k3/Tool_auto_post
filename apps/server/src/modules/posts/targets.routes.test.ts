@@ -247,6 +247,7 @@ function createTestHarness() {
       posts: {
         getMedia: unused,
         busyByPage: unused,
+        busyAll: unused,
         createWithTargets: unused,
       },
       pages,

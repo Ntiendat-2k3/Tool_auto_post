@@ -36,3 +36,32 @@ export function pushPastGlobalGap(
   }
   return t
 }
+
+const DAY_MS = 24 * 60 * MINUTE_MS
+
+/** Nguồn dữ liệu để dựng `Pacing` lúc lập lịch. */
+export type PacingSource = {
+  busyAll(from: Date, to: Date): Promise<BusyEntry[]>
+  getSchedulingParams(): Promise<{
+    globalGapMinutes: number
+    jitterMinutes: number
+  }>
+}
+
+/** Nạp bài của mọi trang trong [now − 1 ngày, now + 15 ngày] và hai cài đặt. */
+export async function loadPacing(
+  src: PacingSource | undefined,
+  now: Date,
+): Promise<Pacing> {
+  if (!src) return NO_PACING
+  const t = now.getTime()
+  const [globalBusy, params] = await Promise.all([
+    src.busyAll(new Date(t - DAY_MS), new Date(t + 15 * DAY_MS)),
+    src.getSchedulingParams(),
+  ])
+  return {
+    globalBusy,
+    globalGapMinutes: params.globalGapMinutes,
+    jitterMinutes: params.jitterMinutes,
+  }
+}

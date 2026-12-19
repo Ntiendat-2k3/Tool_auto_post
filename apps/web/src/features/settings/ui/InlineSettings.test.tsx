@@ -21,6 +21,8 @@ const settings: SettingsResponse = {
   autoCleanup: false,
   cleanupAfterDays: 3,
   repostCooldownDays: 3,
+  globalGapMinutes: 4,
+  jitterMinutes: 15,
   telegramDailySummary: true,
   hasTelegramBot: false,
   hasGeminiApiKey: false,

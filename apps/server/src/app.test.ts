@@ -74,7 +74,12 @@ const app = createApp({
     mediaDir: 'data/media',
   }),
   posts: createPostsService({
-    posts: { getMedia: unused, busyByPage: unused, createWithTargets: unused },
+    posts: {
+      getMedia: unused,
+      busyByPage: unused,
+      busyAll: unused,
+      createWithTargets: unused,
+    },
     pages: pagesService,
     rules: { getEffectiveRule: async () => null },
     pools: { peekMany: async () => ({}), consume: async () => {} },

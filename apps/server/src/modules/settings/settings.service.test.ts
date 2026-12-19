@@ -40,6 +40,8 @@ describe('settings service', () => {
       autoCleanup: false,
       cleanupAfterDays: 3,
       repostCooldownDays: 3,
+      globalGapMinutes: 4,
+      jitterMinutes: 15,
       telegramDailySummary: true,
       hasTelegramBot: false,
       hasGeminiApiKey: false,
@@ -63,6 +65,8 @@ describe('settings service', () => {
       spacingMaxMinutes: 5,
       missedGraceHours: 4,
       missedPolicy: 'shift_next_slot',
+      globalGapMinutes: 4,
+      jitterMinutes: 15,
     })
   })
 

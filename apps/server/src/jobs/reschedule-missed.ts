@@ -5,6 +5,7 @@ import type {
 } from '../modules/posts/publish.repository'
 import type { RulesRepository } from '../modules/rules/rules.repository'
 import { nextRuleSlot } from '../modules/scheduling/next-rule-slot'
+import { loadPacing, type PacingSource } from '../modules/scheduling/pacing'
 import { ScheduleError } from '../modules/scheduling/plan-schedule'
 import { shiftCount, withShiftCount } from '../modules/scheduling/shift-note'
 
@@ -34,6 +35,9 @@ export type RescheduleMissedDeps = {
   now: () => Date
   enqueue: (targetId: string, at: Date) => Promise<void>
   log: (msg: string) => void
+  /** Giãn cách toàn hệ thống và độ lệch giờ; thiếu thì tắt. */
+  pacing?: PacingSource
+  rng?: () => number
 }
 
 type Slot = { scheduledAt: Date; originalScheduledAt: Date }
@@ -76,6 +80,7 @@ export async function rescheduleOverdueOfPage(
       deps.log(`target ${id} (trang ${target.pageId}) missed`)
   }
 
+  const pacing = await loadPacing(deps.pacing, t0)
   let lastPlaced: Date | null = null
   for (const o of overdue) {
     if (!rule || shiftCount(o.note) >= MAX_SHIFTS) {
@@ -100,6 +105,9 @@ export async function rescheduleOverdueOfPage(
         lastScheduled,
         busy: occupied.map((s) => s.scheduledAt),
         isFirst: false,
+        pageId: target.pageId,
+        pacing,
+        rng: deps.rng,
       })
     } catch (err) {
       if (!(err instanceof ScheduleError)) throw err

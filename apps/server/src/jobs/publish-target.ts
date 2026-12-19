@@ -22,6 +22,7 @@ import {
 } from '../modules/posts/publish.repository'
 import type { TargetCommentsRepository } from '../modules/posts/target-comments.repository'
 import type { RulesRepository } from '../modules/rules/rules.repository'
+import type { PacingSource } from '../modules/scheduling/pacing'
 import { deliverTargetComments } from './deliver-comments'
 import { UNKNOWN_OUTCOME_MESSAGE } from './recover-stuck'
 import { isOverdue, rescheduleOverdueOfPage } from './reschedule-missed'
@@ -78,6 +79,8 @@ export type PublishTargetDeps = {
   commentGapMs?: number
   sleep?: (ms: number) => Promise<void>
   enqueue: (targetId: string, at: Date) => Promise<void>
+  /** Giãn cách toàn hệ thống và độ lệch giờ khi dời bài quá hạn. */
+  pacing?: PacingSource
   /** Báo Telegram khi target failed; không bao giờ ném lỗi. */
   notifyFailed?: (target: {
     id: string
@@ -378,7 +381,15 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     if (isOverdue(target, t0, graceMs)) {
       if (params.missedPolicy === 'shift_next_slot') {
         await rescheduleOverdueOfPage(
-          { targets, rules: deps.rules, now, enqueue, log },
+          {
+            targets,
+            rules: deps.rules,
+            now,
+            enqueue,
+            log,
+            pacing: deps.pacing,
+            rng,
+          },
           target,
           graceMs,
         )

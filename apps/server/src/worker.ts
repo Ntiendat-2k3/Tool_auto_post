@@ -99,6 +99,7 @@ async function startWithBackoff(): Promise<{
         rules: c.rulesRepo,
         pages: c.pages,
         settings: c.settings,
+        pacing: c.pacing,
         graph: c.graph,
         publish,
         scheduleOnFb,
@@ -290,6 +291,7 @@ async function startWithBackoff(): Promise<{
         rules: c.rulesRepo,
         pools: c.pools,
         settings: c.settings,
+        pacing: c.pacing,
         enqueue,
       })
       const inbox = startInboxWatcher({
@@ -310,6 +312,7 @@ async function startWithBackoff(): Promise<{
             sameVideoHistory: c.postsRepo.sameVideoHistory,
           },
           mediaDir: c.mediaDir,
+          pacing: c.pacing,
           recent: createInboxRecentStore(c.db),
           log,
         }),

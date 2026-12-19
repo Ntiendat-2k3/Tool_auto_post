@@ -1,5 +1,5 @@
 import type { CommentDraftItem, RenderedCommentItem } from '@tap/shared'
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, between, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { media, posts, postTargetComments, postTargets } from '../../db/schema'
 import { HttpError } from '../../lib/http-error'
@@ -39,6 +39,11 @@ export type PostsRepository = {
   sameVideoHistory?(sha256: string): Promise<{ pageId: string; at: Date }[]>
   /** scheduledAt của các target queued/publishing, theo trang. */
   busyByPage(pageIds: string[]): Promise<Record<string, Date[]>>
+  /**
+   * Bài của mọi trang trong [from, to]: giờ hẹn của target queued/publishing/
+   * scheduled_on_fb và giờ đăng thật của target published.
+   */
+  busyAll(from: Date, to: Date): Promise<{ pageId: string; at: Date }[]>
   /** Một transaction: insert post, gắn media theo thứ tự, insert targets. */
   createWithTargets(input: {
     post: NewPost
@@ -103,6 +108,35 @@ export function createPostsRepository(
         .then((rows) =>
           rows.map((r) => ({ pageId: r.pageId, at: new Date(r.at) })),
         )
+    },
+
+    async busyAll(from, to) {
+      const pending = await db
+        .select({ pageId: postTargets.pageId, at: postTargets.scheduledAt })
+        .from(postTargets)
+        .where(
+          and(
+            inArray(postTargets.status, [
+              'queued',
+              'publishing',
+              'scheduled_on_fb',
+            ]),
+            between(postTargets.scheduledAt, from, to),
+          ),
+        )
+      const done = await db
+        .select({ pageId: postTargets.pageId, at: postTargets.publishedAt })
+        .from(postTargets)
+        .where(
+          and(
+            eq(postTargets.status, 'published'),
+            between(postTargets.publishedAt, from, to),
+          ),
+        )
+      return [
+        ...pending,
+        ...done.flatMap((r) => (r.at ? [{ pageId: r.pageId, at: r.at }] : [])),
+      ]
     },
 
     async busyByPage(pageIds) {

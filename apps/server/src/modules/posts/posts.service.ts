@@ -21,6 +21,7 @@ import {
   hasUnescapedLinkPlaceholder,
   type PeekedPoolItem,
 } from '../pools/pools.service'
+import { loadPacing, type PacingSource } from '../scheduling/pacing'
 import { planSchedule, ScheduleError } from '../scheduling/plan-schedule'
 import type { SettingsService } from '../settings/settings.service'
 import type { PostsRepository } from './posts.repository'
@@ -48,6 +49,8 @@ export function createPostsService(deps: {
   } & Partial<CommentResolverPools>
   resolvePageComments?: typeof resolvePageComments
   settings: Pick<SettingsService, 'getSchedulingParams'>
+  /** Giãn cách toàn hệ thống và độ lệch giờ; thiếu thì tắt. */
+  pacing?: PacingSource
   enqueue: (targetId: string, at: Date) => Promise<void>
   now?: () => Date
   rng?: () => number
@@ -183,13 +186,14 @@ export function createPostsService(deps: {
           lastByPage,
           busyByPage,
           rng,
+          pacing: await loadPacing(deps.pacing, now()),
         })
       } catch (e) {
         if (e instanceof ScheduleError) {
           if (e.code === 'no_rule') {
             const name = all.get(e.pageId ?? '')?.name ?? e.pageId
             throw bad(
-              `Trang "${name}" chưa có quy tắc hẹn lịch (của trang, nhóm hoặc mặc định chung)`,
+              `Trang "${name}" chưa có quy tắc hẹn lịch (của trang hoặc mặc định chung)`,
             )
           }
           if (e.code === 'no_slots') {

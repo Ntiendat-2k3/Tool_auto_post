@@ -65,6 +65,7 @@ const {
   makeTelegramClient,
   rulesRepo,
   postsRepo,
+  pacing,
   targetComments,
   targetsRepo,
   fbSync,
@@ -83,6 +84,7 @@ const postsService = createPostsService({
   rules: rulesRepo,
   pools,
   settings,
+  pacing,
   enqueue,
 })
 
@@ -94,6 +96,7 @@ const targetsService = createTargetsService({
   enqueueBackfill: (id, at) => enqueueBackfillComment(boss, id, at),
   rules: rulesRepo,
   busyByPage: postsRepo.busyByPage,
+  pacing,
   fbSync,
   targetComments,
   pools,
@@ -126,6 +129,7 @@ const app = createApp({
       sameVideoHistory: postsRepo.sameVideoHistory,
     },
     mediaDir,
+    pacing,
     recent: createInboxRecentStore(db),
   }),
   alerts,

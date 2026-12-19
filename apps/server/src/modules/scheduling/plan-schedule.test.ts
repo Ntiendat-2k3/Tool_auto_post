@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { NO_PACING } from './pacing'
 import { planSchedule, ScheduleError } from './plan-schedule'
 
 const base = {
@@ -192,5 +193,27 @@ describe('planSchedule', () => {
         },
       }),
     ).toThrowError(expect.objectContaining({ code: 'no_slots', pageId: 'a' }))
+  })
+
+  it('nhiều trang cùng lúc cách nhau globalGap', () => {
+    const vn = (t: string) => new Date(`${t}:00+07:00`)
+    const every60 = {
+      type: 'interval' as const,
+      intervalMinutes: 60,
+      firstPostImmediately: false,
+      quietHours: false,
+    }
+    const [a, b] = planSchedule({
+      ...base,
+      mode: 'rule',
+      pageIds: ['p1', 'p2'],
+      now: vn('2026-12-08T09:00'),
+      rulesByPage: { p1: every60, p2: every60 },
+      lastByPage: { p1: vn('2026-12-08T09:00'), p2: vn('2026-12-08T09:00') },
+      pacing: { ...NO_PACING, globalGapMinutes: 4 },
+    })
+    expect(
+      (b?.scheduledAt.getTime() ?? 0) - (a?.scheduledAt.getTime() ?? 0),
+    ).toBe(4 * 60_000)
   })
 })

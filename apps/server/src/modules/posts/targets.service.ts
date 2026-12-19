@@ -25,6 +25,7 @@ import {
   hasUnescapedLinkPlaceholder,
   type PeekedPoolItem,
 } from '../pools/pools.service'
+import { loadPacing, type PacingSource } from '../scheduling/pacing'
 import { planSchedule, ScheduleError } from '../scheduling/plan-schedule'
 import { clearShiftNote } from '../scheduling/shift-note'
 import type { FbScheduleSync } from './fb-schedule-sync'
@@ -75,6 +76,8 @@ export function createTargetsService(deps: {
   rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
   /** Giờ của các target queued/publishing theo trang (posts.repository). */
   busyByPage(pageIds: string[]): Promise<Record<string, Date[]>>
+  /** Giãn cách toàn hệ thống và độ lệch giờ; thiếu thì tắt. */
+  pacing?: PacingSource
   /** Đồng bộ với bài đã hẹn trên Facebook (chế độ `facebook`). */
   fbSync?: FbScheduleSync
   targetComments?: TargetCommentsRepository
@@ -337,7 +340,7 @@ export function createTargetsService(deps: {
       const rule = await deps.rules.getEffectiveRule(row.pageId)
       if (!rule)
         throw bad(
-          `Trang "${row.pageName}" chưa có quy tắc hẹn lịch. Hãy đặt quy tắc cho trang, nhóm hoặc mặc định chung trước.`,
+          `Trang "${row.pageName}" chưa có quy tắc hẹn lịch. Hãy đặt quy tắc cho trang hoặc mặc định chung trước.`,
         )
       const busy = (await deps.busyByPage([row.pageId]))[row.pageId] ?? []
       const last = busy.length
@@ -355,6 +358,7 @@ export function createTargetsService(deps: {
           lastByPage: { [row.pageId]: last },
           busyByPage: { [row.pageId]: busy },
           rng,
+          pacing: await loadPacing(deps.pacing, now()),
         })
       } catch (e) {
         if (e instanceof ScheduleError && e.code === 'no_slots')

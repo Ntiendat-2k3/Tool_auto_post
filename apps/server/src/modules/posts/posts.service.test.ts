@@ -53,6 +53,7 @@ function setup(
     getMedia: async (ids) =>
       (opts.media ?? []).filter((m) => ids.includes(m.id)),
     busyByPage: async () => ({}),
+    busyAll: async () => [],
     createWithTargets: async (input) => {
       created.push(input)
       return {
@@ -102,6 +103,8 @@ function setup(
         spacingMaxMinutes: 10,
         missedGraceHours: 6,
         missedPolicy: 'shift_next_slot' as const,
+        globalGapMinutes: 0,
+        jitterMinutes: 0,
       }),
     },
     enqueue,
@@ -756,6 +759,7 @@ describe('comment nhiều tầng & ảnh comment trong preview/create', () => {
             },
           ].filter((m) => ids.includes(m.id)),
         busyByPage: async () => ({}),
+        busyAll: async () => [],
         createWithTargets: async (input) => {
           created.push(input)
           return {
@@ -777,6 +781,8 @@ describe('comment nhiều tầng & ảnh comment trong preview/create', () => {
           spacingMaxMinutes: 10,
           missedGraceHours: 6,
           missedPolicy: 'shift_next_slot' as const,
+          globalGapMinutes: 0,
+          jitterMinutes: 0,
         }),
       },
       enqueue: async () => {},

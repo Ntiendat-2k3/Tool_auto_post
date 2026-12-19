@@ -38,6 +38,7 @@ import { createTargetCommentsRepository } from './modules/posts/target-comments.
 import { createTargetsRepository } from './modules/posts/targets.repository'
 import { createRulesRepository } from './modules/rules/rules.repository'
 import { createRulesService } from './modules/rules/rules.service'
+import type { PacingSource } from './modules/scheduling/pacing'
 import { createSettingsRepository } from './modules/settings/settings.repository'
 import { createSettingsService } from './modules/settings/settings.service'
 import { createNotifier } from './modules/telegram/notifier'
@@ -187,6 +188,13 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       }),
     log: (msg) => console.log(`[alerts] ${msg}`),
   })
+  const postsRepo = createPostsRepository(db)
+  /** Nguồn giãn cách toàn hệ thống và độ lệch cho mọi chỗ lập lịch. */
+  const pacing: PacingSource = {
+    busyAll: postsRepo.busyAll,
+    getSchedulingParams: settings.getSchedulingParams,
+  }
+
   return {
     insights,
     insightsSync,
@@ -200,7 +208,8 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     settings,
     linkFormat,
     pages,
-    postsRepo: createPostsRepository(db),
+    postsRepo,
+    pacing,
     publishRepo: createPublishRepository(db),
     targetComments,
     targetsRepo,

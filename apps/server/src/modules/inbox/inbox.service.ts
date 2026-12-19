@@ -47,6 +47,7 @@ import {
 } from '../pools/comment-resolver'
 import type { EffectiveContentConfig } from '../pools/pools.repository'
 import { hasUnescapedLinkPlaceholder } from '../pools/pools.service'
+import { loadPacing, type PacingSource } from '../scheduling/pacing'
 import { planSchedule } from '../scheduling/plan-schedule'
 import { classifyFile, type InboxKind, mimeFromPath } from './classify-file'
 import { distribute } from './distribute'
@@ -163,6 +164,8 @@ export function createInboxService(deps: {
   openFolder?: (dir: string) => void | Promise<void>
   now?: () => Date
   rng?: () => number
+  /** Giãn cách toàn hệ thống và độ lệch giờ; thiếu thì tắt. */
+  pacing?: PacingSource
   /** Nơi lưu kết quả gần đây, dùng chung giữa worker và API. */
   recent: InboxRecentStore
   log?: (msg: string) => void
@@ -218,9 +221,6 @@ export function createInboxService(deps: {
     return Object.keys(chosen)[0] ?? null
   }
 
-  /** Lệch giờ ngẫu nhiên 0–12 phút để giờ đăng không đều tăm tắp như máy. */
-  const JITTER_MINUTES = 12
-
   async function plan(pageId: string): Promise<Date | null> {
     const rule = await deps.rules.getEffectiveRule(pageId)
     if (!rule) return null
@@ -239,10 +239,9 @@ export function createInboxService(deps: {
       lastByPage: { [pageId]: last },
       busyByPage: { [pageId]: busy },
       rng,
+      pacing: await loadPacing(deps.pacing, from),
     })
-    if (!planned) return null
-    const jitter = Math.floor(rng() * (JITTER_MINUTES + 1)) * 60_000
-    return new Date(planned.scheduledAt.getTime() + jitter)
+    return planned?.scheduledAt ?? null
   }
 
   /** Lịch sử đăng cùng video; thiếu dữ liệu thì coi như chưa đăng lần nào. */
@@ -467,7 +466,7 @@ export function createInboxService(deps: {
       }
       const reason =
         err instanceof DestinationChanged
-          ? 'Trang đã ngừng hoạt động hoặc không còn thuộc nhóm.'
+          ? 'Trang đã ngừng hoạt động.'
           : current?.mediaId
             ? 'Không thể hoàn tất nhập video. Kiểm tra media và cấu hình trang.'
             : 'Không thể chuyển video vào kho. Kiểm tra file nguồn và ổ đĩa.'
@@ -759,7 +758,7 @@ export function createInboxService(deps: {
         await completeImport(claim)
       }
     },
-    /** Tạo thư mục cho mọi trang active và mọi nhóm; không xoá thư mục thừa. */
+    /** Tạo thư mục cho mọi trang active; không xoá thư mục thừa. */
     async syncFolders(): Promise<void> {
       const dir = await inboxRoot()
       await mkdir(dir, { recursive: true })

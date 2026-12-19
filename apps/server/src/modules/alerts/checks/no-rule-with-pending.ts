@@ -11,7 +11,7 @@ export const noRuleWithPending: Check = async (ctx) => {
       scope: p.id,
       severity: 'major' as const,
       message: `Trang "${p.name}" có bài nháp nhưng chưa có quy tắc hẹn lịch`,
-      fixHint: 'Đặt quy tắc hẹn lịch cho trang, nhóm hoặc mặc định chung',
+      fixHint: 'Đặt quy tắc hẹn lịch cho trang hoặc mặc định chung',
       fixPath: '/schedule-rules',
     })
   }
