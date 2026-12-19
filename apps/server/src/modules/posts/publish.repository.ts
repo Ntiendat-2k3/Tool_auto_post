@@ -9,6 +9,7 @@ import {
   lt,
   lte,
   max,
+  ne,
   notInArray,
 } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
@@ -61,6 +62,8 @@ export type PublishRepository = {
   /** Media của bài, theo `order`; path tương đối so với MEDIA_DIR. */
   mediaOf(postId: string): Promise<{ path: string; mime: string }[]>
   lastPublishedAt(pageId: string): Promise<Date | null>
+  /** Lần đăng gần nhất của mọi trang khác `pageId`. */
+  lastPublishedElsewhere(pageId: string): Promise<Date | null>
   /**
    * Target `queued` và `scheduled_on_fb` của trang: dùng tính khung trống và mốc
    * nối tiếp khi dời bài quá hạn (bài đã hẹn trên Facebook vẫn chiếm khung).
@@ -140,6 +143,19 @@ export function createPublishRepository(
         .where(
           and(
             eq(postTargets.pageId, pageId),
+            eq(postTargets.status, 'published'),
+            isNotNull(postTargets.publishedAt),
+          ),
+        )
+      return rows[0]?.at ?? null
+    },
+    async lastPublishedElsewhere(pageId) {
+      const rows = await db
+        .select({ at: max(postTargets.publishedAt) })
+        .from(postTargets)
+        .where(
+          and(
+            ne(postTargets.pageId, pageId),
             eq(postTargets.status, 'published'),
             isNotNull(postTargets.publishedAt),
           ),

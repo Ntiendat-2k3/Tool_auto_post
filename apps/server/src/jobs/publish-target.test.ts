@@ -41,6 +41,9 @@ function setup(
   opts: {
     pageStatus?: 'active' | 'disabled' | 'token_invalid'
     last?: Date | null
+    /** Lần đăng gần nhất của trang khác. */
+    lastElsewhere?: Date | null
+    globalGapMinutes?: number
     publish?: () => Promise<unknown>
     postComment?: () => Promise<{ id: string }>
     check?: () => Promise<unknown>
@@ -85,6 +88,7 @@ function setup(
     getTarget: async () => ({ ...row }),
     mediaOf: async () => [{ path: 'a/x.jpg', mime: 'image/jpeg' }],
     lastPublishedAt: async () => opts.last ?? null,
+    lastPublishedElsewhere: async () => opts.lastElsewhere ?? null,
     scheduleRowsOfPage: async () => [
       { ...row },
       ...others.map((o) => ({ ...o })),
@@ -139,6 +143,8 @@ function setup(
         spacingMaxMinutes: 8,
         missedGraceHours: 6,
         missedPolicy: opts.missedPolicy ?? 'shift_next_slot',
+        globalGapMinutes: opts.globalGapMinutes ?? 0,
+        jitterMinutes: 0,
       }),
     },
     graph,
@@ -418,6 +424,15 @@ describe('publish-target handler', () => {
     expect(s.publish).not.toHaveBeenCalled()
   })
 
+  it('trang khác vừa đăng 1 phút trước ⇒ dời bài, không đăng', async () => {
+    const s = setup({}, { lastElsewhere: min(-1), globalGapMinutes: 4 })
+    await s.handler('t1')
+    expect(s.publish).not.toHaveBeenCalled()
+    expect(s.row.status).toBe('queued')
+    // rng 0.5 ⇒ dời 4 + 2 = 6 phút
+    expect(s.enqueue).toHaveBeenCalledWith('t1', min(6))
+  })
+
   it('final + network thì failed đúng message, không enqueue', async () => {
     const s = setup({}, { publish: pubErr('final', 'network') })
     await s.handler('t1')
@@ -525,6 +540,7 @@ describe('publish-target handler', () => {
         getTarget: async () => ({ ...orig }),
         mediaOf: async () => [],
         lastPublishedAt: async () => null,
+        lastPublishedElsewhere: async () => null,
         scheduleRowsOfPage: async () => [],
         update: async (_i, _s, patch) => {
           if (patch.status === 'published') throw new Error('db')
@@ -548,6 +564,7 @@ describe('publish-target handler', () => {
           spacingMaxMinutes: 8,
           missedGraceHours: 6,
           missedPolicy: 'shift_next_slot' as const,
+          globalGapMinutes: 0,
         }),
       },
       graph: {} as never,
@@ -726,6 +743,7 @@ describe('publish-target handler — nhiều comment & ảnh comment', () => {
         }),
         mediaOf: async () => [],
         lastPublishedAt: async () => null,
+        lastPublishedElsewhere: async () => null,
         scheduleRowsOfPage: async () => [],
         update: async () => true,
         failStuck: async () => [],
@@ -756,6 +774,7 @@ describe('publish-target handler — nhiều comment & ảnh comment', () => {
           spacingMaxMinutes: 8,
           missedGraceHours: 6,
           missedPolicy: 'shift_next_slot',
+          globalGapMinutes: 0,
         }),
       },
       graph: {} as never,
@@ -808,6 +827,7 @@ describe('publish-target handler — nhiều comment & ảnh comment', () => {
         }),
         mediaOf: async () => [],
         lastPublishedAt: async () => null,
+        lastPublishedElsewhere: async () => null,
         scheduleRowsOfPage: async () => [],
         update: async (_id, _s, patch) => {
           if ('commentDueAt' in patch) savedDueAt = patch.commentDueAt ?? null
@@ -836,6 +856,7 @@ describe('publish-target handler — nhiều comment & ảnh comment', () => {
           spacingMaxMinutes: 8,
           missedGraceHours: 6,
           missedPolicy: 'shift_next_slot',
+          globalGapMinutes: 0,
         }),
       },
       graph: {} as never,

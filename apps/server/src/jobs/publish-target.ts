@@ -53,6 +53,7 @@ export type PublishTargetDeps = {
       spacingMaxMinutes: number
       missedGraceHours: number
       missedPolicy: 'shift_next_slot' | 'mark_missed'
+      globalGapMinutes: number
     }>
   }
   graph: GraphClient
@@ -427,6 +428,28 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         log(`target ${target.id} (trang ${target.pageId}) dời giờ giãn cách`)
       }
       return
+    }
+
+    // 4b. Giãn cách với bài vừa đăng của trang khác. Bài tới đây luôn đăng theo
+    // kiểu tool (bài đã hẹn trên Facebook có trạng thái scheduled_on_fb).
+    if (params.globalGapMinutes > 0) {
+      const elsewhere = await targets.lastPublishedElsewhere(target.pageId)
+      if (
+        elsewhere &&
+        elsewhere.getTime() + params.globalGapMinutes * MIN > t0.getTime()
+      ) {
+        const at = new Date(
+          t0.getTime() +
+            (params.globalGapMinutes + rng() * params.globalGapMinutes) * MIN,
+        )
+        if (await targets.update(target.id, ['queued'], { scheduledAt: at })) {
+          await enqueue(target.id, at)
+          log(
+            `target ${target.id} (trang ${target.pageId}) dời giờ giãn cách giữa các trang`,
+          )
+        }
+        return
+      }
     }
 
     // 5. Chiếm target: queued -> publishing.
