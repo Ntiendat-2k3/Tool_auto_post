@@ -176,4 +176,17 @@ describe('nextRuleSlot', () => {
     })
     expect(r).toEqual(vn('2026-12-08T20:00'))
   })
+
+  it('fixed_slots: bài lệch rồi bị đẩy thêm vì giãn cách (09:48) vẫn chặn khung 09:30', () => {
+    const r = nextRuleSlot({
+      ...base,
+      rule: fixed,
+      now: vn('2026-12-08T09:05'),
+      lastScheduled: null,
+      busy: [vn('2026-12-08T09:48')],
+      rng: () => 0,
+      pacing: pacing({ jitterMinutes: 15, globalGapMinutes: 4 }),
+    })
+    expect(r).toEqual(vn('2026-12-08T20:00'))
+  })
 })

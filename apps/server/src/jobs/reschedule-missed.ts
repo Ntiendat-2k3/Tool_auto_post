@@ -80,7 +80,15 @@ export async function rescheduleOverdueOfPage(
       deps.log(`target ${id} (trang ${target.pageId}) missed`)
   }
 
-  const pacing = await loadPacing(deps.pacing, t0)
+  const loaded = await loadPacing(deps.pacing, t0)
+  // Giờ cũ của bài quá hạn (sắp dời) không được chiếm hạn mức hay giãn cách.
+  const stale = new Set(overdue.map((r) => r.scheduledAt.getTime()))
+  const pacing = {
+    ...loaded,
+    globalBusy: loaded.globalBusy.filter(
+      (e) => e.pageId !== target.pageId || !stale.has(e.at.getTime()),
+    ),
+  }
   let lastPlaced: Date | null = null
   for (const o of overdue) {
     if (!rule || shiftCount(o.note) >= MAX_SHIFTS) {
@@ -124,6 +132,7 @@ export async function rescheduleOverdueOfPage(
       originalScheduledAt: o.originalScheduledAt,
     })
     lastPlaced = at
+    pacing.globalBusy.push({ pageId: target.pageId, at })
     await deps.enqueue(o.id, at)
     deps.log(`target ${o.id} (trang ${target.pageId}) quá hạn, dời khung`)
   }

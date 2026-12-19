@@ -104,10 +104,11 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
       timeZone: tz,
     })
 
-  // Bài đã cộng độ lệch vẫn chiếm khung gốc: bận nếu có bài trong [khung, khung + lệch].
+  // Bài đã cộng độ lệch (và có thể bị đẩy thêm vì giãn cách) vẫn chiếm khung gốc:
+  // bận nếu có bài trong [khung, khung + lệch + giãn cách].
   const busyMs = input.busy.map((d) => minuteKey(d.getTime()) * MINUTE_MS)
-  const taken = (ms: number) =>
-    busyMs.some((b) => b >= ms && b <= ms + jitterMs)
+  const slack = jitterMs + pacing.globalGapMinutes * MINUTE_MS
+  const taken = (ms: number) => busyMs.some((b) => b >= ms && b <= ms + slack)
   const fromMs = Math.max(nowMs, lastScheduled?.getTime() ?? 0)
   const localFrom = new TZDate(fromMs, tz)
   let best: number | undefined
