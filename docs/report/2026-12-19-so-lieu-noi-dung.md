@@ -83,7 +83,8 @@ Với mỗi con số, tài liệu ghi rõ:
 | **Xem trung bình** | `post_video_avg_time_watched` (`total_video_avg_time_watched`) | reel/video | Thời gian trung bình mỗi lượt phát, kể cả xem lại |
 | **Biểu đồ giữ chân** (mở dòng) | `post_video_retention_graph` | reel/video | Tỉ lệ người còn xem (0–1) ở 41 mốc chia đều thời lượng video: mốc 0 = đầu video, mốc 40 = cuối video |
 | **Thời lượng** | trường `length` của video | reel/video | Độ dài video, đơn vị giây |
-| **Xem ≥ 3 giây / ≥ 1 phút** | `total_video_views` / `total_video_60s_excludes_shorter_views` | **chỉ video thường** | Với reel, Facebook trả rỗng, nên tool tự ước tính (mục 3.2) |
+| **Xem ≥ 3 giây** | `post_video_views` (cấp bài, trọn đời); thiếu thì `total_video_views` | reel/video | Lượt xem từ 3 giây hoặc gần hết video. Chỉ khi Facebook không trả mới dùng ước tính (mục 3.2) |
+| **Xem ≥ 1 phút** | `total_video_60s_excludes_shorter_views` | **chỉ video thường** | Với reel, Facebook trả rỗng, nên tool tự ước tính (mục 3.2) |
 
 **Loại bài** (Reel / Video / Ảnh / Link / Chữ) được xác định từ:
 
@@ -101,7 +102,7 @@ Code: `apps/server/src/modules/insights/derived-metrics.ts`. Số tính ở serv
 | **Tương tác** | cảm xúc + bình luận + chia sẻ | Cộng thẳng, không ước lượng |
 | **Tỉ lệ tương tác** | tương tác ÷ người xem × 100% | So được bài của trang to với trang nhỏ. Facebook không có cột này |
 | **Xem tới cuối** | mốc cuối của biểu đồ giữ chân × 100% | % người còn xem ở giây cuối video. Facebook không có cột này |
-| **Xem ≥ 3 giây** (reel, có dấu **≈**) | lượt phát × tỉ lệ còn xem tại giây 3 | Xem phần giải thích bên dưới |
+| **Xem ≥ 3 giây** (có dấu **≈**, chỉ khi Facebook không trả `post_video_views`) | lượt phát × tỉ lệ còn xem tại giây 3 | Xem phần giải thích bên dưới |
 | **Xem ≥ 1 phút** (reel, có dấu **≈**) | lượt phát × tỉ lệ còn xem tại giây 60 | **Chỉ tính khi video ≥ 60 giây**, ngắn hơn thì để "—" |
 | **Phân phối** (×2,0 / ×0,5) | lượt xem của bài ÷ **trung vị** lượt xem các bài **cùng trang, cùng loại** trong 30 ngày | Xem phần giải thích bên dưới |
 

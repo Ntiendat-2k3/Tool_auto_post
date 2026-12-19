@@ -1,5 +1,6 @@
 import type { ContentDto, OverviewDto, OverviewPage } from '@tap/shared'
 import { and, eq, gte, inArray, isNull, max, sql } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { createDb } from '../../db/client'
 import {
   fbPostStats,
@@ -35,6 +36,10 @@ function sumOrNull(xs: (number | null | undefined)[]): number | null {
   for (const x of xs) if (x != null) total = (total ?? 0) + x
   return total
 }
+
+/** coalesce(giá trị mới, giá trị cũ) cho một cột khi upsert. */
+const keep = (col: AnyPgColumn) =>
+  sql`coalesce(excluded.${sql.identifier(col.name)}, ${col})`
 
 export function createInsightsRepository(db: Db): InsightsRepo & {
   overview(days: number, now: Date): Promise<OverviewDto>
@@ -74,7 +79,16 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
           .values({ ...r, updatedAt: new Date() })
           .onConflictDoUpdate({
             target: fbPostStats.id,
-            set: { ...rest, updatedAt: new Date() },
+            set: {
+              ...rest,
+              // Số chia nhỏ: lần đồng bộ không lấy được (null) thì giữ số đã lưu.
+              viewsFromFollowers: keep(fbPostStats.viewsFromFollowers),
+              viewsFromNonFollowers: keep(fbPostStats.viewsFromNonFollowers),
+              viewsByDistribution: keep(fbPostStats.viewsByDistribution),
+              viewTimeByAgeGender: keep(fbPostStats.viewTimeByAgeGender),
+              viewTimeByCountry: keep(fbPostStats.viewTimeByCountry),
+              updatedAt: new Date(),
+            },
           })
       }
     },

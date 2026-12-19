@@ -180,6 +180,12 @@ function lifetime(list: Insight[] | undefined, name: string): unknown {
   return pick?.values?.[0]?.value
 }
 
+/** Chỉ giá trị trọn đời; không có bản lifetime thì null (không lấy nhầm số một ngày). */
+function strictLifetime(list: Insight[] | undefined, name: string): unknown {
+  return (list ?? []).find((i) => i.name === name && i.period === 'lifetime')
+    ?.values?.[0]?.value
+}
+
 /** {"0":1,"1":0.8,...} → [1, 0.8, ...] theo thứ tự mốc. */
 function retentionOf(v: unknown): number[] | null {
   if (!v || typeof v !== 'object') return null
@@ -273,8 +279,9 @@ function followerSplit(list: Insight[] | undefined): {
   viewsFromFollowers: number | null
   viewsFromNonFollowers: number | null
 } {
-  const all = (list ?? []).filter((i) => i.name === 'post_media_view')
-  const values = (all.find((i) => i.period === 'lifetime') ?? all[0])?.values
+  const values = (list ?? []).find(
+    (i) => i.name === 'post_media_view' && i.period === 'lifetime',
+  )?.values
   const pick = (flag: string) => {
     const v = values?.find((x) => x.is_from_followers === flag)
     return v ? num(v.value) : null
@@ -321,6 +328,8 @@ export function createInsightsSync(deps: {
     key: string,
     names: string[],
     call: (name: string) => Promise<T>,
+    /** Chỉ thử tên kế tiếp khi lỗi này đúng (mặc định: mọi lỗi không nghiêm trọng). */
+    fallbackOn: (e: unknown) => boolean = () => true,
   ): Promise<{ value: T | null; error: unknown }> {
     const known = working.get(key)
     const order = known ? [known, ...names.filter((n) => n !== known)] : names
@@ -331,7 +340,7 @@ export function createInsightsSync(deps: {
         working.set(key, name)
         return { value, error: null }
       } catch (e) {
-        if (isFatal(e)) throw e
+        if (isFatal(e) || !fallbackOn(e)) throw e
         lastError = e
       }
     }
@@ -375,8 +384,15 @@ export function createInsightsSync(deps: {
     call: (metrics: string[] | null) => Promise<T>,
   ): Promise<T> {
     const names = [...sets.map((x) => x.join(',')), '']
-    const { value, error } = await firstWorking(key, names, (n) =>
-      call(n ? n.split(',') : null),
+    // Chỉ lùi về bộ chỉ số dự phòng khi Facebook từ chối tên chỉ số; lỗi tạm thời
+    // (máy chủ, mã 1/2) thì bỏ lượt này, không nhớ nhầm bộ dự phòng và không ghi số thiếu.
+    const { value, error } = await firstWorking(
+      key,
+      names,
+      (n) => call(n ? n.split(',') : null),
+      (e) =>
+        !(e instanceof GraphError) ||
+        (e.kind !== 'transient' && e.kind !== 'server'),
     )
     if (value === null) throw error
     return value
@@ -388,18 +404,21 @@ export function createInsightsSync(deps: {
   ): Promise<PostRow[]> {
     const base =
       'id,message,created_time,full_picture,permalink_url,status_type,attachments{media_type,type,target},shares,comments.summary(true).limit(0),reactions.summary(true).limit(0)'
-    const posts = await withInsightSets('post:list', POST_INSIGHT_SETS, (m) =>
-      pageThrough<FbPost>(
-        `/${page.id}/published_posts`,
-        {
-          fields: m
-            ? `${base},insights.metric(${m.join(',')}){name,period,values}`
-            : base,
-          since: String(sinceSec),
-        },
-        page.token,
-        sinceSec,
-      ),
+    const posts = await withInsightSets(
+      `post:list:${page.id}`,
+      POST_INSIGHT_SETS,
+      (m) =>
+        pageThrough<FbPost>(
+          `/${page.id}/published_posts`,
+          {
+            fields: m
+              ? `${base},insights.metric(${m.join(',')}){name,period,values}`
+              : base,
+            since: String(sinceSec),
+          },
+          page.token,
+          sinceSec,
+        ),
     )
     const postNames = (p: FbPost) => {
       const list = p.insights?.data
@@ -443,7 +462,7 @@ export function createInsightsSync(deps: {
     if (hasVideo) {
       // Video cũ hơn mốc vẫn có thể gắn với bài mới (hiếm), nên lùi thêm 1 ngày.
       const vids = await withInsightSets(
-        'video:list',
+        `video:list:${page.id}`,
         VIDEO_INSIGHT_SETS,
         (m) =>
           pageThrough<FbVideo>(
@@ -474,8 +493,9 @@ export function createInsightsSync(deps: {
     return posts.map((p) => {
       const { kind, videoId } = kindOf(p, reelIds)
       const v = videoId ? videos.get(videoId) : undefined
-      // Chỉ số post_video_* chỉ có nghĩa với bài video/reel.
-      const list = videoId ? p.insights?.data : undefined
+      // Chỉ số post_video_* chỉ có nghĩa với bài video/reel (kể cả khi thiếu mã video).
+      const list =
+        kind === 'reel' || kind === 'video' ? p.insights?.data : undefined
       const video = v ? videoStatsOf(v.video_insights?.data) : EMPTY_VIDEO
       return {
         id: p.id,
@@ -493,19 +513,19 @@ export function createInsightsSync(deps: {
         shares: p.shares?.count ?? 0,
         ...video,
         // Xem ≥3 giây cấp bài trả cho cả reel; total_video_views cấp video thì không.
-        views3s: num(lifetime(list, 'post_video_views')) ?? video.views3s,
+        views3s: num(strictLifetime(list, 'post_video_views')) ?? video.views3s,
         ...(split.get(p.id) ?? {
           viewsFromFollowers: null,
           viewsFromNonFollowers: null,
         }),
         viewsByDistribution: numMap(
-          lifetime(list, 'post_video_views_by_distribution_type'),
+          strictLifetime(list, 'post_video_views_by_distribution_type'),
         ),
         viewTimeByAgeGender: numMap(
-          lifetime(list, 'post_video_view_time_by_age_bucket_and_gender'),
+          strictLifetime(list, 'post_video_view_time_by_age_bucket_and_gender'),
         ),
         viewTimeByCountry: numMap(
-          lifetime(list, 'post_video_view_time_by_country_id'),
+          strictLifetime(list, 'post_video_view_time_by_country_id'),
         ),
       }
     })

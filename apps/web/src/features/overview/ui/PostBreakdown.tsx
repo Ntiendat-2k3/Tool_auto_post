@@ -159,7 +159,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
         <>
           <Card
             title="Loại lượt xem"
-            hint="Lượt xem: số lần bài hiện trên màn hình người xem. Xem tối thiểu 3 giây: số lần video được xem từ 3 giây trở lên (không tính phát lại)."
+            hint="Lượt xem: số lần bài hiện trên màn hình người xem. Xem tối thiểu 3 giây: số lần video được xem từ 3 giây trở lên, hoặc gần hết video nếu video ngắn hơn (định nghĩa của Facebook)."
           >
             {r.views != null || r.views3s != null ? (
               <>
@@ -181,7 +181,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
 
           <Card
             title="Độ tuổi & giới tính (theo thời gian xem)"
-            hint="Tỉ trọng thời gian xem theo nhóm tuổi và giới tính. Khác với app Facebook (tính theo người xem): API của Facebook chỉ cung cấp số này theo thời gian xem."
+            hint="Tỉ trọng thời gian xem theo nhóm tuổi và giới tính, trong các nhóm Facebook trả về (nhóm khán giả chính). Khác với app Facebook (tính theo người xem): API của Facebook chỉ cung cấp số này theo thời gian xem."
           >
             {demo ? (
               <>
@@ -201,7 +201,7 @@ export function PostBreakdown({ r }: { r: ContentPost }) {
 
           <Card
             title="Quốc gia (theo thời gian xem)"
-            hint="Tỉ trọng thời gian xem theo quốc gia. API của Facebook chỉ cung cấp số này theo thời gian xem, không theo số người."
+            hint="Tỉ trọng thời gian xem theo quốc gia, trong các quốc gia Facebook trả về (nhóm quốc gia hàng đầu). API của Facebook chỉ cung cấp số này theo thời gian xem, không theo số người."
           >
             {countries.length ? (
               shareBars(countries)

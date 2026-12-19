@@ -234,4 +234,73 @@ describe('createInsightsSync', () => {
       viewTimeByCountry: null,
     })
   })
+
+  it('lỗi tạm thời của Facebook không làm tắt hẳn bộ chỉ số mới; bài video thiếu mã video vẫn có số cấp bài; chỉ lấy giá trị trọn đời', async () => {
+    let failOnce = true
+    const get = vi.fn(async (path: string, params: Record<string, string>) => {
+      if (path === '/p1') return { followers_count: 10 }
+      if (path === '/p1/insights') return { data: [] }
+      if (path === '/p1/published_posts') {
+        if (params.fields?.includes('breakdown')) return { data: [] }
+        if (params.fields?.includes('post_video_views') && failOnce) {
+          failOnce = false
+          throw new GraphError('transient', 'An unexpected error', { code: 2 })
+        }
+        const life = (name: string, value: unknown) => ({
+          name,
+          period: 'lifetime',
+          values: [{ value }],
+        })
+        return {
+          data: [
+            {
+              // Video không có attachments.target: vẫn lấy số cấp bài.
+              id: 'p1_8',
+              created_time: '2026-12-17T03:00:00+0000',
+              status_type: 'added_video',
+              insights: { data: [life('post_video_views', 40)] },
+            },
+            {
+              id: 'p1_7',
+              created_time: '2026-12-16T03:00:00+0000',
+              status_type: 'added_video',
+              insights: {
+                // Chỉ có số theo ngày: không được coi là trọn đời.
+                data: [
+                  {
+                    name: 'post_video_views',
+                    period: 'day',
+                    values: [{ value: 9 }],
+                  },
+                ],
+              },
+            },
+          ],
+        }
+      }
+      if (path === '/p1/videos' || path === '/p1/video_reels')
+        return { data: [] }
+      throw new Error(`unexpected ${path}`)
+    })
+    const runs: PostRow[][] = []
+    const setSync = vi.fn(async () => {})
+    const sync = createInsightsSync({
+      graph: { get } as unknown as GraphClient,
+      listPages: async () => [{ id: 'p1', token: 't' }],
+      repo: {
+        upsertDaily: async () => {},
+        upsertPosts: async (rows) => void runs.push(rows),
+        setSync,
+      },
+      now: () => new Date('2026-12-19T03:00:00Z'),
+    })
+
+    await sync.run()
+    // Lỗi tạm thời: không lưu bài bằng bộ chỉ số dự phòng (sẽ xoá số đã có).
+    expect(runs).toEqual([])
+    await sync.run()
+    const byId = Object.fromEntries((runs.at(-1) ?? []).map((r) => [r.id, r]))
+    expect(byId.p1_8?.views3s).toBe(40)
+    expect(byId.p1_7?.views3s).toBeNull()
+  })
 })

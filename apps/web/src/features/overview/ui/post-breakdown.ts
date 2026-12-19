@@ -21,13 +21,11 @@ export function topShares(
   const total = Object.values(map).reduce((s, v) => s + v, 0)
   if (total <= 0) return []
   const sorted = Object.entries(map).sort((x, y) => y[1] - x[1])
-  const out: Share[] = sorted
-    .slice(0, n)
-    .map(([k, v]) => ({
-      key: k,
-      label: label(k),
-      pct: pct1((v / total) * 100),
-    }))
+  const out: Share[] = sorted.slice(0, n).map(([k, v]) => ({
+    key: k,
+    label: label(k),
+    pct: pct1((v / total) * 100),
+  }))
   const rest = sorted.slice(n).reduce((s, [, v]) => s + v, 0)
   if (rest > 0)
     out.push({ key: 'other', label: 'Khác', pct: pct1((rest / total) * 100) })

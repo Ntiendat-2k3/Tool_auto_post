@@ -178,8 +178,8 @@ const METRICS: Metric[] = [
   {
     key: 'v3',
     title: 'Xem ≥ 3 giây',
-    csvTitle: 'Xem ≥ 3 giây (số Facebook, hoặc ước tính với reel)',
-    hint: 'Số lượt xem kéo dài ít nhất 3 giây. Video thường: số Facebook trả về. Reel: Facebook không trả, tool ước tính = lượt phát × % người còn xem ở giây 3 (dấu ≈).',
+    csvTitle: 'Xem ≥ 3 giây (số Facebook; ≈ là ước tính khi Facebook chưa trả)',
+    hint: 'Số lượt xem từ 3 giây trở lên (hoặc gần hết video nếu video ngắn hơn) do Facebook trả về, cho cả reel và video. Khi Facebook chưa trả, tool ước tính = lượt phát × % người còn xem ở giây 3 (dấu ≈).',
     get: (r) => r.views3s ?? r.est3s,
     show: (r) => estimated(r.views3s, r.est3s),
     optional: true,
