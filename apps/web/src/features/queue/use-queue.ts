@@ -6,6 +6,7 @@ import {
   cancelTarget,
   cleanupPublishedMedia,
   fetchTargets,
+  removeFromQueue,
   retryTarget,
   scheduleTarget,
   type TargetFilter,
@@ -37,6 +38,15 @@ export function useTargetMutations() {
     },
   }
   return {
+    remove: useMutation({
+      mutationFn: (ids: string[]) => removeFromQueue(ids),
+      onSuccess: () =>
+        Promise.all([
+          refresh(),
+          qc.invalidateQueries({ queryKey: ['inbox', 'videos'] }),
+          qc.invalidateQueries({ queryKey: ['alerts'] }),
+        ]),
+    }),
     cancel: useMutation({ mutationFn: cancelTarget, ...opts }),
     retry: useMutation({
       mutationFn: (v: { id: string; at?: string }) => retryTarget(v.id, v.at),

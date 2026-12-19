@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kho nội dung · Luồng chức năng</title>
+<style>
+:root{--paper:#f5f5f5;--ink:#2d3142;--muted:#4f5d75;--accent:#bf4520;--rule:#bfc0c0;--tint:rgba(191,69,32,.08)}
+*{box-sizing:border-box}body{margin:auto;max-width:1240px;padding:4vw 3vw;background:var(--paper);color:var(--ink);font:17px/1.55 "Segoe UI",Arial,sans-serif}h1,h2{font-family:Georgia,serif;line-height:1.16;letter-spacing:-.025em;margin:.25em 0}h1{font-size:clamp(44px,6vw,86px)}h2{font-size:clamp(26px,3vw,40px)}b,small{color:var(--accent);font:600 14px monospace;letter-spacing:.09em}nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr));gap:0 24px;margin:36px 0 60px}a{color:inherit;text-decoration:none;font-size:16px}a:hover,a:focus{color:var(--accent);text-decoration:underline}nav a{padding:12px 0;border-top:1px solid var(--rule)}nav b{margin-right:12px}section{border-top:2px solid;padding:30px 0 52px;break-inside:avoid}section>a{float:right;color:var(--muted)}p{max-width:86ch;color:var(--muted)}aside{padding:12px 20px;background:var(--tint);border-left:3px solid var(--accent);font-size:16px}figure{margin:12px 0 20px;overflow:auto}svg{display:block;width:100%;min-width:980px;fill:var(--ink);text-anchor:middle}text{font-size:17px;fill:var(--muted)}.step{font-size:19px;font-weight:650;fill:var(--ink)}.index{font:600 21px monospace;fill:var(--ink)}.focus .index,.focus .step{fill:var(--accent)}@media print{@page{size:A4 landscape;margin:12mm}section{break-before:page}section>a{display:none}svg{min-width:0}body{padding:0;print-color-adjust:exact}}
+</style>
+<body id="top">
+<header><small>05 &nbsp; / &nbsp; HƯỚNG DẪN SỬ DỤNG</small>
+<h1>Kho nội dung</h1>
+<p>Chọn một trong 11 luồng bên dưới. Đọc từ trái sang phải theo số thứ tự. Bước màu cam là điểm cần chú ý trong từng luồng.</p></header>
+<nav aria-label="Mục lục">
+<a href="#f0"><b>01</b>Quản lý kho</a>
+<a href="#f1"><b>02</b>Nhập văn bản và đường dẫn</a>
+<a href="#f2"><b>03</b>Nhập theo số thứ tự</a>
+<a href="#f3"><b>04</b>Viết nội dung bằng Gemini</a>
+<a href="#f4"><b>05</b>Gán kho cho trang hoặc nhóm</a>
+<a href="#f5"><b>06</b>Ghép đường dẫn vào nội dung</a>
+<a href="#f6"><b>07</b>Ảnh kèm bình luận</a>
+<a href="#f7"><b>08</b>Đổi tiểu sử Fanpage</a>
+<a href="#f8"><b>09</b>Khôi phục link từ tên tệp</a>
+<a href="#f9"><b>10</b>Thử Spintax và token</a>
+<a href="#f10"><b>11</b>Tạo caption từ tệp đầu vào</a>
+</nav>
+<section id="f0">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 01 / 11</small>
+<h2>Quản lý kho</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-01-title kho-noi-dung-01-desc">
+<title id="kho-noi-dung-01-title">Quản lý kho</title>
+<desc id="kho-noi-dung-01-desc">Chọn loại kho, Mở hoặc tạo, Chọn cách lấy, Thêm nội dung, Quản lý lại.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Chọn loại kho</text>
+<text x="120" y="168">Caption, Comment, Link</text>
+<text x="120" y="192">Tiểu sử hoặc Ảnh Comment</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Mở hoặc tạo</text>
+<text x="360" y="168">Chọn kho có sẵn</text>
+<text x="360" y="192">hoặc đặt tên kho mới</text>
+</g>
+<g class="focus">
+<rect x="480" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M480 44h240 M480 92h240" stroke="var(--accent)"/>
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Chọn cách lấy</text>
+<text x="600" y="168">Ngẫu nhiên hoặc</text>
+<text x="600" y="192">khớp số thứ tự (STT)</text>
+</g>
+<g class="stage">
+<rect x="720" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Thêm nội dung</text>
+<text x="840" y="168">Nhập chữ, đường dẫn</text>
+<text x="840" y="192">hoặc tải ảnh</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Quản lý lại</text>
+<text x="1080" y="168">Đổi tên, chỉnh cách lấy</text>
+<text x="1080" y="192">hoặc xóa kho</text>
+</g>
+</svg></figure>
+<aside>Chỉ Caption, Comment và Ảnh Comment có tùy chọn đổi cách lấy. Muốn giữ kho nhưng bỏ nội dung, hãy xóa các mục trong kho.</aside>
+</section>
+<section id="f1">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 02 / 11</small>
+<h2>Nhập văn bản và đường dẫn</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-02-title kho-noi-dung-02-desc">
+<title id="kho-noi-dung-02-title">Nhập văn bản và đường dẫn</title>
+<desc id="kho-noi-dung-02-desc">Chọn kho, Dán nội dung, Kiểm tra, Chọn cách lưu, Rà soát.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Chọn kho</text>
+<text x="120" y="168">Caption, Comment,</text>
+<text x="120" y="192">Link hoặc Bio</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Dán nội dung</text>
+<text x="360" y="168">Cách các mục bằng</text>
+<text x="360" y="192">một dòng trắng</text>
+</g>
+<g class="stage">
+<rect x="480" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Kiểm tra</text>
+<text x="600" y="168">Xem số mục và</text>
+<text x="600" y="192">cảnh báo dữ liệu</text>
+</g>
+<g class="focus">
+<rect x="720" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M720 44h240 M720 92h240" stroke="var(--accent)"/>
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Chọn cách lưu</text>
+<text x="840" y="168">Thêm vào kho hoặc</text>
+<text x="840" y="192">thay toàn bộ mục</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Rà soát</text>
+<text x="1080" y="168">Xem danh sách, xóa</text>
+<text x="1080" y="192">từng mục hoặc tất cả</text>
+</g>
+</svg></figure>
+<aside>Xuống dòng đơn vẫn thuộc cùng một mục. Bio dài quá 255 ký tự sẽ chặn lưu. Kho Link cảnh báo khi URL không dùng HTTP hoặc HTTPS.</aside>
+</section>
+<section id="f2">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 03 / 11</small>
+<h2>Nhập theo số thứ tự</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-03-title kho-noi-dung-03-desc">
+<title id="kho-noi-dung-03-title">Nhập theo số thứ tự</title>
+<desc id="kho-noi-dung-03-desc">Chọn Khớp STT, Đọc tệp, Kiểm tra STT, Nhập dữ liệu, Đối chiếu.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Chọn Khớp STT</text>
+<text x="120" y="168">Dùng kho Caption</text>
+<text x="120" y="192">hoặc Comment</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Đọc tệp</text>
+<text x="360" y="168">TXT hoặc CSV</text>
+<text x="360" y="192">có cột số thứ tự</text>
+</g>
+<g class="focus">
+<rect x="480" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M480 44h240 M480 92h240" stroke="var(--accent)"/>
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Kiểm tra STT</text>
+<text x="600" y="168">Số nguyên dương,</text>
+<text x="600" y="192">riêng cho từng mục</text>
+</g>
+<g class="stage">
+<rect x="720" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Nhập dữ liệu</text>
+<text x="840" y="168">Thêm vào kho hoặc</text>
+<text x="840" y="192">thay danh sách cũ</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Đối chiếu</text>
+<text x="1080" y="168">Kiểm tra STT và</text>
+<text x="1080" y="192">nội dung đã lưu</text>
+</g>
+</svg></figure>
+<aside>Với TXT, viết “1. Nội dung” và cách các mục bằng dòng trắng. Với CSV, dùng hai cột STT,NoiDung. Sửa các dòng trống nội dung hoặc trùng số trước khi nhập.</aside>
+</section>
+<section id="f3">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 04 / 11</small>
+<h2>Viết nội dung bằng Gemini</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-04-title kho-noi-dung-04-desc">
+<title id="kho-noi-dung-04-title">Viết nội dung bằng Gemini</title>
+<desc id="kho-noi-dung-04-desc">Mở công cụ AI, Nhập yêu cầu, Tạo bản nháp, Duyệt từng mục, Thêm vào kho.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Mở công cụ AI</text>
+<text x="120" y="168">Trong kho Caption,</text>
+<text x="120" y="192">Comment hoặc Bio</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Nhập yêu cầu</text>
+<text x="360" y="168">Thêm mẫu, chọn số</text>
+<text x="360" y="192">lượng và kiểu chữ</text>
+</g>
+<g class="stage">
+<rect x="480" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Tạo bản nháp</text>
+<text x="600" y="168">Gemini trả về các</text>
+<text x="600" y="192">phương án nội dung</text>
+</g>
+<g class="focus">
+<rect x="720" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M720 44h240 M720 92h240" stroke="var(--accent)"/>
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Duyệt từng mục</text>
+<text x="840" y="168">Sửa câu chữ và</text>
+<text x="840" y="192">chọn mục muốn giữ</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Thêm vào kho</text>
+<text x="1080" y="168">Lưu các bản nháp</text>
+<text x="1080" y="192">đã chọn</text>
+</g>
+</svg></figure>
+<aside>Cấu hình Gemini trước khi tạo. Với kho Khớp STT, các bản đã chọn được đánh số tiếp từ STT lớn nhất. Nếu trùng số, tải lại danh sách trước khi lưu.</aside>
+</section>
+<section id="f4">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 05 / 11</small>
+<h2>Gán kho cho trang hoặc nhóm</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-05-title kho-noi-dung-05-desc">
+<title id="kho-noi-dung-05-title">Gán kho cho trang hoặc nhóm</title>
+<desc id="kho-noi-dung-05-desc">Chọn loại, Chọn phạm vi, Chọn đối tượng, Đặt cấu hình, Lưu lựa chọn.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Chọn loại</text>
+<text x="120" y="168">Caption, Comment</text>
+<text x="120" y="192">hoặc Link</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Chọn phạm vi</text>
+<text x="360" y="168">Một đối tượng hoặc</text>
+<text x="360" y="192">cấu hình hàng loạt</text>
+</g>
+<g class="stage">
+<rect x="480" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Chọn đối tượng</text>
+<text x="600" y="168">Chọn trang hoặc nhóm</text>
+<text x="600" y="192">cần áp dụng</text>
+</g>
+<g class="focus">
+<rect x="720" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M720 44h240 M720 92h240" stroke="var(--accent)"/>
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Đặt cấu hình</text>
+<text x="840" y="168">Chọn nguồn phù hợp</text>
+<text x="840" y="192">với loại nội dung</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Lưu lựa chọn</text>
+<text x="1080" y="168">Kiểm tra lại cấu hình</text>
+<text x="1080" y="192">của từng đối tượng</text>
+</g>
+</svg></figure>
+<aside>Cấu hình riêng của trang được ưu tiên. Nếu trang chưa có cấu hình riêng, hệ thống dùng cấu hình nhóm. Với Caption và Comment, chọn “Dùng chung với nhóm trang” để dùng lại thiết lập nhóm.</aside>
+</section>
+<section id="f5">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 06 / 11</small>
+<h2>Ghép đường dẫn vào nội dung</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-06-title kho-noi-dung-06-desc">
+<title id="kho-noi-dung-06-title">Ghép đường dẫn vào nội dung</title>
+<desc id="kho-noi-dung-06-desc">Chuẩn bị link, Chọn kho chữ, Gắn kho Link, Gán kho chữ, Ghép nội dung.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Chuẩn bị link</text>
+<text x="120" y="168">Thêm các URL</text>
+<text x="120" y="192">vào kho Link</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Chọn kho chữ</text>
+<text x="360" y="168">Mở kho Caption</text>
+<text x="360" y="192">hoặc Comment</text>
+</g>
+<g class="focus">
+<rect x="480" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M480 44h240 M480 92h240" stroke="var(--accent)"/>
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Gắn kho Link</text>
+<text x="600" y="168">Chọn kho cung cấp</text>
+<text x="600" y="192">đường dẫn đi kèm</text>
+</g>
+<g class="stage">
+<rect x="720" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Gán kho chữ</text>
+<text x="840" y="168">Chọn nguồn cho</text>
+<text x="840" y="192">trang hoặc nhóm</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Ghép nội dung</text>
+<text x="1080" y="168">Lấy phần chữ và link</text>
+<text x="1080" y="192">khi tạo nội dung</text>
+</g>
+</svg></figure>
+<aside>Có thể gắn từ phía kho Link bằng cách chọn kho chữ đích. Gỡ liên kết khi không muốn kèm URL. Chế độ Tên tệp + Link lấy chữ từ tên tệp.</aside>
+</section>
+<section id="f6">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 07 / 11</small>
+<h2>Ảnh kèm bình luận</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-07-title kho-noi-dung-07-desc">
+<title id="kho-noi-dung-07-title">Ảnh kèm bình luận</title>
+<desc id="kho-noi-dung-07-desc">Tạo kho ảnh, Chọn nhiều ảnh, Kiểm tra và tải, Mở Comment, Lưu chế độ ảnh.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Tạo kho ảnh</text>
+<text x="120" y="168">Mở Ảnh Comment</text>
+<text x="120" y="192">và chọn cách lấy</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Chọn nhiều ảnh</text>
+<text x="360" y="168">Ví dụ 1_anh.jpg</text>
+<text x="360" y="192">cho chế độ Khớp STT</text>
+</g>
+<g class="stage">
+<rect x="480" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Kiểm tra và tải</text>
+<text x="600" y="168">Đối chiếu số rồi</text>
+<text x="600" y="192">lưu ảnh vào kho</text>
+</g>
+<g class="stage">
+<rect x="720" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Mở Comment</text>
+<text x="840" y="168">Chọn trang hoặc nhóm</text>
+<text x="840" y="192">và Ảnh kèm comment</text>
+</g>
+<g class="focus">
+<rect x="960" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M960 44h240 M960 92h240" stroke="var(--accent)"/>
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Lưu chế độ ảnh</text>
+<text x="1080" y="168">Khớp STT, dùng tên</text>
+<text x="1080" y="192">ảnh hoặc chỉ gửi ảnh</text>
+</g>
+</svg></figure>
+<aside>Kho ảnh được gán qua Comment. Khi khớp STT, tên ảnh phải bắt đầu bằng số và không được trùng với ảnh khác trong đợt tải hoặc trong kho.</aside>
+</section>
+<section id="f7">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 08 / 11</small>
+<h2>Đổi tiểu sử Fanpage</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-08-title kho-noi-dung-08-desc">
+<title id="kho-noi-dung-08-title">Đổi tiểu sử Fanpage</title>
+<desc id="kho-noi-dung-08-desc">Chuẩn bị tiểu sử, Mở Fanpage &amp; Nhóm, Đổi tiểu sử, Áp dụng, Xem lịch sử.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Chuẩn bị tiểu sử</text>
+<text x="120" y="168">Thêm tiểu sử vào</text>
+<text x="120" y="192">kho đã chọn</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Mở Fanpage &amp; Nhóm</text>
+<text x="360" y="168">Chọn một trang, nhiều</text>
+<text x="360" y="192">trang hoặc một nhóm</text>
+</g>
+<g class="stage">
+<rect x="480" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Đổi tiểu sử</text>
+<text x="600" y="168">Chọn kho Bio</text>
+<text x="600" y="192">làm nguồn</text>
+</g>
+<g class="focus">
+<rect x="720" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M720 44h240 M720 92h240" stroke="var(--accent)"/>
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Áp dụng</text>
+<text x="840" y="168">Theo dõi kết quả</text>
+<text x="840" y="192">của từng trang</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Xem lịch sử</text>
+<text x="1080" y="168">Kiểm tra đợt cập nhật</text>
+<text x="1080" y="192">và tùy chọn hoàn tác</text>
+</g>
+</svg></figure>
+<aside>Kho nội dung lưu các mẫu tiểu sử. Thao tác cập nhật trang nằm trong Fanpage &amp; Nhóm. Với một trang, bạn cũng có thể nhập trực tiếp.</aside>
+</section>
+<section id="f8">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 09 / 11</small>
+<h2>Khôi phục link từ tên tệp</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-09-title kho-noi-dung-09-desc">
+<title id="kho-noi-dung-09-title">Khôi phục link từ tên tệp</title>
+<desc id="kho-noi-dung-09-desc">Mở Định dạng link, Tạo quy tắc, Chỉnh phạm vi, Thử tên tệp, Lưu quy tắc.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Mở Định dạng link</text>
+<text x="120" y="168">Dán URL mẫu có</text>
+<text x="120" y="192">giao thức và tên miền</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Tạo quy tắc</text>
+<text x="360" y="168">Xác định tên miền</text>
+<text x="360" y="192">và đoạn cố định</text>
+</g>
+<g class="stage">
+<rect x="480" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Chỉnh phạm vi</text>
+<text x="600" y="168">Chọn có áp dụng cho</text>
+<text x="600" y="192">tên miền phụ hay không</text>
+</g>
+<g class="focus">
+<rect x="720" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M720 44h240 M720 92h240" stroke="var(--accent)"/>
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Thử tên tệp</text>
+<text x="840" y="168">Kiểm tra đường dẫn</text>
+<text x="840" y="192">hệ thống nhận diện</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Lưu quy tắc</text>
+<text x="1080" y="168">Dùng cấu hình khi</text>
+<text x="1080" y="192">xử lý tên tệp</text>
+</g>
+</svg></figure>
+<aside>Ví dụ, với https://phim.sbs/article/co-gai-nam-ay, tên miền là phim.sbs và đoạn cố định là article. Hãy thử tên tệp thực tế trước khi lưu.</aside>
+</section>
+<section id="f9">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 10 / 11</small>
+<h2>Thử Spintax và token</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-10-title kho-noi-dung-10-desc">
+<title id="kho-noi-dung-10-title">Thử Spintax và token</title>
+<desc id="kho-noi-dung-10-desc">Mở công cụ, Viết biến thể, Điền dữ liệu thử, Xem trước, Chỉnh lại mẫu.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Mở công cụ</text>
+<text x="120" y="168">Chọn mục</text>
+<text x="120" y="192">Spintax &amp; Token</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Viết biến thể</text>
+<text x="360" y="168">Nhập mẫu như</text>
+<text x="360" y="192">{Chào&#124;Xin chào}</text>
+</g>
+<g class="stage">
+<rect x="480" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Điền dữ liệu thử</text>
+<text x="600" y="168">Thêm caption và link</text>
+<text x="600" y="192">nếu mẫu cần dùng</text>
+</g>
+<g class="focus">
+<rect x="720" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M720 44h240 M720 92h240" stroke="var(--accent)"/>
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Xem trước</text>
+<text x="840" y="168">Tạo 5 kết quả</text>
+<text x="840" y="192">ngẫu nhiên</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Chỉnh lại mẫu</text>
+<text x="1080" y="168">Kiểm tra câu chữ</text>
+<text x="1080" y="192">và vị trí token</text>
+</g>
+</svg></figure>
+<aside>Dùng {caption} và {link} để thử thay nội dung mẫu. Sau khi kiểm tra, sao chép mẫu muốn dùng vào kho phù hợp.</aside>
+</section>
+<section id="f10">
+<a href="#top">↑ Mục lục</a><small>LUỒNG 11 / 11</small>
+<h2>Tạo caption từ tệp đầu vào</h2>
+<figure tabindex="0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" role="img" aria-labelledby="kho-noi-dung-11-title kho-noi-dung-11-desc">
+<title id="kho-noi-dung-11-title">Tạo caption từ tệp đầu vào</title>
+<desc id="kho-noi-dung-11-desc">Nhận tệp, Đọc cấu hình, Lấy phần chữ, Ghép link, Tạo bài.</desc>
+<g class="stage">
+<rect x="0" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="120" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="120" y="75">01</text>
+<text class="step" x="120" y="139">Nhận tệp</text>
+<text x="120" y="168">Xác định trang</text>
+<text x="120" y="192">sẽ đăng bài</text>
+</g>
+<g class="stage">
+<rect x="240" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="360" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="360" y="75">02</text>
+<text class="step" x="360" y="139">Đọc cấu hình</text>
+<text x="360" y="168">Ưu tiên trang rồi</text>
+<text x="360" y="192">đến nhóm</text>
+</g>
+<g class="focus">
+<rect x="480" y="44" width="240" height="48" fill="var(--tint)"/>
+<path d="M480 44h240 M480 92h240" stroke="var(--accent)"/>
+<circle cx="600" cy="68" r="35" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text class="index" x="600" y="75">03</text>
+<text class="step" x="600" y="139">Lấy phần chữ</text>
+<text x="600" y="168">Tên tệp, ngẫu nhiên</text>
+<text x="600" y="192">hoặc khớp STT</text>
+</g>
+<g class="stage">
+<rect x="720" y="44" width="240" height="48" fill="rgba(45,49,66,.09)"/>
+
+<circle cx="840" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="840" y="75">04</text>
+<text class="step" x="840" y="139">Ghép link</text>
+<text x="840" y="168">Kèm đường dẫn nếu</text>
+<text x="840" y="192">cấu hình yêu cầu</text>
+</g>
+<g class="stage">
+<rect x="960" y="44" width="240" height="48" fill="rgba(45,49,66,.05)"/>
+
+<circle cx="1080" cy="68" r="35" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="index" x="1080" y="75">05</text>
+<text class="step" x="1080" y="139">Tạo bài</text>
+<text x="1080" y="168">Dùng caption đã ghép</text>
+<text x="1080" y="192">cho bài được lên lịch</text>
+</g>
+</svg></figure>
+<aside>Nếu chọn Khớp STT mà thiếu kho, thiếu số đầu tên tệp hoặc thiếu mục tương ứng, hệ thống bỏ qua tệp. Ở chế độ ngẫu nhiên, nếu không lấy được caption, hệ thống dùng tên tệp.</aside>
+</section>
+</body></html>

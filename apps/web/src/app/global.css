@@ -71,6 +71,13 @@ body {
     margin-top: 0;
   }
   .app-shell > main {
-    padding: 26px clamp(14px, 3vw, 28px) 44px;
+    padding: 16px 10px 32px;
+  }
+}
+
+/* Điện thoại: panel bớt đệm để nội dung rộng hơn. */
+@media (max-width: 600px) {
+  :root {
+    --pad: 0.5;
   }
 }

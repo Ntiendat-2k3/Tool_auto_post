@@ -24,8 +24,8 @@ const DEFAULTS = {
   defaultPublishMode: 'tool' as const,
   missedPolicy: 'shift_next_slot' as const,
   inboxDir: 'data/inbox',
-  inboxCaptionSource: 'pool_then_filename' as const,
   cleanupAfterDays: 3,
+  repostCooldownDays: 3,
 }
 
 function num(raw: string | undefined, fallback: number): number {
@@ -48,13 +48,12 @@ export function createSettingsService(deps: {
       defaultPublishMode:
         kv.defaultPublishMode === 'facebook' ? 'facebook' : 'tool',
       inboxDir: kv.inboxDir ?? DEFAULTS.inboxDir,
-      inboxCaptionSource:
-        kv.inboxCaptionSource === 'filename' ||
-        kv.inboxCaptionSource === 'empty'
-          ? kv.inboxCaptionSource
-          : DEFAULTS.inboxCaptionSource,
       autoCleanup: kv.autoCleanup === 'true',
       cleanupAfterDays: num(kv.cleanupAfterDays, DEFAULTS.cleanupAfterDays),
+      repostCooldownDays: num(
+        kv.repostCooldownDays,
+        DEFAULTS.repostCooldownDays,
+      ),
       ...(kv.telegramChatId ? { telegramChatId: kv.telegramChatId } : {}),
       telegramDailySummary: kv.telegramDailySummary !== 'false',
       hasTelegramBot: Boolean(kv.telegramBotToken),
@@ -98,9 +97,9 @@ export function createSettingsService(deps: {
         defaultPublishMode: rest.defaultPublishMode,
         missedPolicy: rest.missedPolicy,
         inboxDir: rest.inboxDir,
-        inboxCaptionSource: rest.inboxCaptionSource,
         autoCleanup: String(rest.autoCleanup),
         cleanupAfterDays: String(rest.cleanupAfterDays),
+        repostCooldownDays: String(rest.repostCooldownDays),
         telegramChatId: rest.telegramChatId ?? '',
         telegramDailySummary: String(rest.telegramDailySummary),
       }

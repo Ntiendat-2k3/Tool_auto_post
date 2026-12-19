@@ -22,7 +22,6 @@ import {
 import { TZDate } from '@date-fns/tz'
 import {
   type CreatePost,
-  captionFromFilename,
   composeCaptionWithLink,
   extractSeqFromFilename,
   type GroupDto,
@@ -33,12 +32,13 @@ import {
   renderSpintax,
   type ScheduleRule,
   type SettingsResponse,
+  type VideoCaptionResult,
   type VideoFilters,
   type VideoList,
 } from '@tap/shared'
 import { describeError } from '../../lib/describe-error'
-import type { MediaStore } from '../media/media.repository'
-import { checkMedia, extForMime, type MediaPurpose } from '../media/media-rules'
+import { HttpError } from '../../lib/http-error'
+import { checkMedia, extForMime } from '../media/media-rules'
 import { readMp4Info } from '../media/mp4-info'
 import {
   type CommentResolverPools,
@@ -62,7 +62,6 @@ import type { Claim, VideoImportStore } from './video-imports.repository'
 import {
   captionFor,
   hasLegacyCaption,
-  isCaption,
   isVideo,
   type SavedCaption,
 } from './video-library'
@@ -71,8 +70,6 @@ import { sha256Of, transferVideo } from './video-transfer'
 class MissingComment extends Error {}
 class DestinationChanged extends Error {}
 const TZ = 'Asia/Ho_Chi_Minh'
-const DUPLICATE_DIR = '_trung'
-const FAILED_DIR = '_loi'
 const SKIPPED_DIR = '_bo_qua'
 
 export type InboxOverview = {
@@ -85,12 +82,6 @@ export type InboxOverview = {
   }[]
   recent: InboxRecent[]
   legacyFiles: string[]
-}
-
-const PURPOSE: Record<InboxKind, MediaPurpose> = {
-  reel: 'reel',
-  video: 'video',
-  photos: 'image',
 }
 
 /** rename; khác ổ đĩa (EXDEV) thì chép rồi xoá. */
@@ -125,9 +116,24 @@ async function listFiles(dir: string): Promise<string[]> {
 export function createInboxService(deps: {
   imports: VideoImportStore
   listVideos?: (filters: VideoFilters) => Promise<VideoList>
-  captionVideo: (mediaId: string) => Promise<string>
+  removeVideos?: (
+    ids: string[],
+  ) => Promise<{ removed: number; skipped: number }>
+  /** `avoid` = caption đã viết cho các lần nhập trước của cùng video. */
+  captionVideo: (mediaId: string, avoid?: string[]) => Promise<string>
+  /** Sửa nội dung và xếp lịch bài nháp khi video có caption mới. */
+  targets?: {
+    update(
+      id: string,
+      patch: { renderedContent: string },
+    ): Promise<{ status: string }>
+    schedule(id: string): Promise<{ scheduledAt: string }>
+  }
   settings: {
-    get(): Promise<Pick<SettingsResponse, 'inboxDir' | 'inboxCaptionSource'>>
+    get(): Promise<
+      Pick<SettingsResponse, 'inboxDir'> &
+        Partial<Pick<SettingsResponse, 'repostCooldownDays'>>
+    >
   }
   pages: { list(): Promise<PageDto[]> }
   groups: { list(): Promise<GroupDto[]> }
@@ -140,20 +146,20 @@ export function createInboxService(deps: {
     ): Promise<string | null>
     getEffectiveContentConfig?(pageId: string): Promise<EffectiveContentConfig>
     getEffectivePool?(pageId: string, kind: PoolKind): Promise<PoolDto | null>
-    pickSequential?(poolId: string, seq: number): Promise<string | null>
     pickFromPool?(poolId: string): Promise<string | null>
   } & Partial<CommentResolverPools>
   resolvePageComments?: typeof resolvePageComments
   linkFormat?: {
     getRules(): Promise<LinkFormatRule[]>
   }
-  media: Pick<MediaStore, 'insert' | 'findBySha256' | 'remove'>
   posts: {
     create(
       input: CreatePost & { sourceFilename?: string | null },
       opts?: { draft?: boolean },
     ): Promise<{ postId: string; targetIds: string[] }>
     busyByPage(pageIds: string[]): Promise<Record<string, Date[]>>
+    /** Các lần cùng video (theo sha256) đã hẹn hoặc đã đăng. */
+    sameVideoHistory?(sha256: string): Promise<{ pageId: string; at: Date }[]>
   }
   mediaDir: string
   /** Mở thư mục bằng trình quản lý file (mặc định explorer.exe). */
@@ -215,9 +221,17 @@ export function createInboxService(deps: {
     return Object.keys(chosen)[0] ?? null
   }
 
-  async function plan(pageId: string): Promise<Date | null> {
+  /** Lệch giờ ngẫu nhiên 0–12 phút để giờ đăng không đều tăm tắp như máy. */
+  const JITTER_MINUTES = 12
+
+  async function plan(
+    pageId: string,
+    notBefore: Date | null = null,
+  ): Promise<Date | null> {
     const rule = await deps.rules.getEffectiveRule(pageId)
     if (!rule) return null
+    const from =
+      notBefore && notBefore.getTime() > now().getTime() ? notBefore : now()
     const busy = (await deps.posts.busyByPage([pageId]))[pageId] ?? []
     const last = busy.length
       ? new Date(Math.max(...busy.map((d) => d.getTime())))
@@ -225,7 +239,7 @@ export function createInboxService(deps: {
     const [planned] = planSchedule({
       mode: 'rule',
       pageIds: [pageId],
-      now: now(),
+      now: from,
       spacing: { minMinutes: 0, maxMinutes: 0 },
       slotsByPage: {},
       rulesByPage: { [pageId]: rule },
@@ -233,25 +247,32 @@ export function createInboxService(deps: {
       busyByPage: { [pageId]: busy },
       rng,
     })
-    return planned?.scheduledAt ?? null
+    if (!planned) return null
+    const jitter = Math.floor(rng() * (JITTER_MINUTES + 1)) * 60_000
+    return new Date(planned.scheduledAt.getTime() + jitter)
+  }
+
+  /** Lịch sử đăng cùng video; thiếu dữ liệu thì coi như chưa đăng lần nào. */
+  async function historyOf(sha256: string) {
+    return deps.posts.sameVideoHistory
+      ? await deps.posts.sameVideoHistory(sha256)
+      : []
   }
 
   async function ingestFile(filePath: string): Promise<string> {
     const settings = await deps.settings.get()
     const rel = relative(resolve(settings.inboxDir), resolve(filePath))
     const parts = rel.split(sep)
-    if (filePath.endsWith('.inbox-part') || isCaption(filePath))
-      return 'bỏ qua: file caption'
-    const video = isVideo(filePath)
+    if (!isVideo(filePath)) return 'bỏ qua: chỉ nhận video MP4 hoặc MOV'
     if (
       parts[0] === '..' ||
       isAbsolute(rel) ||
       !(await lstat(filePath)).isFile()
     )
       return 'bỏ qua: không phải file trong thư mục nhập'
-    if (video && (await hasLegacyCaption(filePath)))
+    if (await hasLegacyCaption(filePath))
       return 'bỏ qua: cặp video và caption cũ'
-    const rootVideo = video && parts.length === 1
+    const rootVideo = parts.length === 1
     const folder = parseFolderName(parts[0] ?? '')
     let candidates: PageDto[] = []
     let groupId: string | null = null
@@ -279,10 +300,7 @@ export function createInboxService(deps: {
     }
 
     const mime = mimeFromPath(filePath)
-    const info =
-      mime === 'video/mp4' || mime === 'video/quicktime'
-        ? await readMp4Info(filePath)
-        : null
+    const info = await readMp4Info(filePath)
     const kind = classifyFile(filePath, mime, info)
     if (!kind) {
       const err = await park(
@@ -297,11 +315,8 @@ export function createInboxService(deps: {
       )
     }
 
-    const sha256 = await sha256Of(filePath)
-    if (!video && (await deps.media.findBySha256(sha256)))
-      return duplicate(filePath, resolve(settings.inboxDir))
     const size = (await stat(filePath)).size
-    const check = checkMedia({ mime, size, info }, PURPOSE[kind])
+    const check = checkMedia({ mime, size, info }, kind)
     if (!check.ok) {
       const err = await park(
         filePath,
@@ -315,9 +330,11 @@ export function createInboxService(deps: {
       )
     }
 
-    if (rootVideo && kind !== 'photos')
-      return receiveVideo(filePath, '', kind, sha256, null, null)
-    const pageId = await pickPage(candidates, filePath)
+    const sha256 = await sha256Of(filePath)
+    if (rootVideo) return receiveVideo(filePath, '', kind, sha256, null, null)
+    const postedOn = new Set((await historyOf(sha256)).map((h) => h.pageId))
+    const fresh = candidates.filter((p) => !postedOn.has(p.id))
+    const pageId = await pickPage(fresh.length ? fresh : candidates, filePath)
     if (!pageId) return await record(filePath, 'bỏ qua: không chọn được trang')
 
     const commentConfig = deps.pools.getEffectiveCommentConfig
@@ -361,79 +378,7 @@ export function createInboxService(deps: {
       }
     }
 
-    if (kind !== 'photos')
-      return receiveVideo(
-        filePath,
-        parts[0] ?? '',
-        kind,
-        sha256,
-        pageId,
-        groupId,
-      )
-    const contentConfig =
-      (await deps.pools.getEffectiveContentConfig?.(pageId)) ?? null
-    let prePickedSeqCaption: string | null = null
-    if (contentConfig?.mode === 'sequential') {
-      if (!contentConfig.pool) {
-        return skipFile('bỏ qua: không tìm thấy STT (chưa gắn kho caption)')
-      }
-      const seq = extractSeqFromFilename(filePath)
-      if (seq === null) {
-        return skipFile('bỏ qua: không tìm thấy STT ở đầu tên tệp')
-      }
-      prePickedSeqCaption = deps.pools.pickSequential
-        ? await deps.pools.pickSequential(contentConfig.pool.id, seq)
-        : null
-      if (prePickedSeqCaption === null) {
-        return skipFile(
-          `bỏ qua: không tìm thấy STT ${seq} trong kho "${contentConfig.pool.name}"`,
-        )
-      }
-    }
-
-    const relPath = newRelPath(mime)
-    const dest = join(root, relPath)
-    await moveFile(filePath, dest)
-    let mediaId: string | undefined
-    try {
-      const row = await deps.media.insert({
-        path: relPath,
-        mime,
-        size,
-        kind: 'image',
-        width: null,
-        height: null,
-        durationSec: null,
-        sha256,
-        source: 'inbox',
-      })
-      mediaId = row.id
-      return await createPost({
-        filePath,
-        mediaId,
-        pageId,
-        kind,
-        contentConfig,
-        prePickedSeqCaption,
-      })
-    } catch (e) {
-      if (mediaId) await deps.media.remove(mediaId).catch(() => {})
-      const skipped = e instanceof MissingComment
-      const sub = skipped ? SKIPPED_DIR : FAILED_DIR
-      const err = await park(
-        dest,
-        resolve(settings.inboxDir),
-        sub,
-        basename(filePath),
-      )
-      return record(
-        filePath,
-        (skipped
-          ? e.message
-          : `lỗi: ${describeError(e)} (file chuyển sang ${sub})`) +
-          (err ? ` ${err}` : ''),
-      )
-    }
+    return receiveVideo(filePath, parts[0] ?? '', kind, sha256, pageId, groupId)
   }
 
   async function completeImport(claim: Claim): Promise<string> {
@@ -492,7 +437,10 @@ export function createInboxService(deps: {
           reason: claim.reason,
         }
       } else {
-        caption = await captionFor(mediaId, claim.filename, deps.captionVideo)
+        const avoid = (await deps.imports.previousCaptions?.(sha256, 3)) ?? []
+        caption = await captionFor(mediaId, claim.filename, (mid) =>
+          deps.captionVideo(mid, avoid),
+        )
         await update({
           stage: 'ready',
           caption: caption.text,
@@ -523,29 +471,17 @@ export function createInboxService(deps: {
         mediaId,
         pageId,
         kind: claim.kind,
+        sha256,
+        fromGroup: groupId !== null,
         caption,
         contentConfig: config,
         checkDestination,
       })
       await update({ stage: 'linked' })
-      // Bản thả lại từ kho chỉ được đưa vào _trung sau khi đã có bài.
-      if (
-        claim.originalFolder === '' &&
-        claim.folder &&
-        (await sha256Of(filePath).catch(() => null)) === sha256
-      ) {
-        const err = await park(
-          filePath,
-          await inboxRoot(),
-          DUPLICATE_DIR,
-          claim.filename,
-        )
-        if (err) log(`Không chuyển được bản trùng: ${err}`)
-      }
       return result
     } catch (err) {
       // Nếu giao dịch tạo bài đã commit thì tuyệt đối không tạo lần nữa.
-      const current = await imports.lookup(sha256)
+      const current = await imports.lookup(id)
       if (current?.postId) {
         if (current.stage !== 'linked') await update({ stage: 'linked' })
         return record(filePath, 'đã nhập: đã liên kết bài')
@@ -583,26 +519,7 @@ export function createInboxService(deps: {
       path: newRelPath(mimeFromPath(filePath)),
     })
     if (claim) return completeImport(claim)
-    const other = await deps.imports.lookup(sha256)
-    if (
-      other &&
-      other.stage !== 'linked' &&
-      (other.stage !== 'stored' || pageId)
-    ) {
-      return record(
-        filePath,
-        'bỏ qua: video đang xử lý hoặc cần kiểm tra trong kho',
-      )
-    }
-    return duplicate(filePath, await inboxRoot())
-  }
-
-  async function duplicate(filePath: string, dir: string) {
-    const err = await park(filePath, dir, DUPLICATE_DIR, basename(filePath))
-    return record(
-      filePath,
-      `bỏ qua: trùng nội dung với file đã nhập${err ? ` (không chuyển được file: ${err})` : ''}`,
-    )
+    return 'bỏ qua: file đang được chuyển vào kho'
   }
 
   async function createPost({
@@ -610,28 +527,40 @@ export function createInboxService(deps: {
     mediaId,
     pageId,
     kind,
+    sha256,
+    fromGroup,
     caption,
     contentConfig,
-    prePickedSeqCaption,
     checkDestination,
   }: {
     filePath: string
     mediaId: string
     pageId: string
     kind: InboxKind
-    caption?: SavedCaption
+    sha256: string
+    /** Thả vào thư mục nhóm: tool tự chọn trang nên mới giãn cách giữa các trang. */
+    fromGroup: boolean
+    caption: SavedCaption
     contentConfig: EffectiveContentConfig | null
-    prePickedSeqCaption?: string | null
-    checkDestination?: () => Promise<void>
+    checkDestination: () => Promise<void>
   }) {
-    const settings = await deps.settings.get()
-    const scheduledAt = await plan(pageId)
+    const needsAiCaption = caption.source !== 'gemini'
+    const history = await historyOf(sha256)
+    const repeatOnPage = history.some((h) => h.pageId === pageId)
+    const cooldownDays = (await deps.settings.get()).repostCooldownDays ?? 0
+    const latest = history[0]?.at ?? null
+    // Thư mục một trang là người dùng tự chọn trang nên không lùi lịch.
+    const notBefore =
+      fromGroup && latest && cooldownDays > 0
+        ? new Date(latest.getTime() + cooldownDays * 86_400_000)
+        : null
+    const scheduledAt =
+      needsAiCaption || repeatOnPage ? null : await plan(pageId, notBefore)
     const linkRules = deps.linkFormat ? await deps.linkFormat.getRules() : []
-    const fromName = captionFromFilename(filePath, linkRules)
-
-    let baseCaption = ''
-    let content = ''
-    const notes: string[] = []
+    const baseCaption = caption.text
+    const notes = [`caption: ${caption.source}`]
+    if (notBefore && !repeatOnPage && !needsAiCaption)
+      notes.push(`giãn cách ${cooldownDays} ngày sau lần đăng trước`)
 
     const pickLinkedLink = async (
       linkPoolId: string,
@@ -644,64 +573,14 @@ export function createInboxService(deps: {
       return link
     }
 
-    if (caption) {
-      baseCaption = caption.text
-      notes.push(`caption: ${caption.source}`)
-      const link = contentConfig?.linkPool
-        ? await pickLinkedLink(contentConfig.linkPool.id)
-        : null
-      content = composeCaptionWithLink(
-        baseCaption,
-        link,
-        contentConfig?.mode === 'filename_link_inline',
-      )
-    } else if (contentConfig?.mode) {
-      switch (contentConfig.mode) {
-        case 'filename': {
-          baseCaption = fromName
-          content = baseCaption
-          break
-        }
-        case 'filename_link':
-        case 'filename_link_inline': {
-          baseCaption = fromName
-          const inline = contentConfig.mode === 'filename_link_inline'
-          const link = contentConfig.linkPool
-            ? await pickLinkedLink(contentConfig.linkPool.id)
-            : null
-          content = composeCaptionWithLink(baseCaption, link, inline)
-          break
-        }
-        case 'random': {
-          const picked =
-            contentConfig.pool && deps.pools.pickFromPool
-              ? await deps.pools.pickFromPool(contentConfig.pool.id)
-              : await deps.pools.pick(pageId, 'caption')
-          baseCaption = picked ?? fromName
-          const link = contentConfig.linkPool
-            ? await pickLinkedLink(contentConfig.linkPool.id)
-            : null
-          content = composeCaptionWithLink(baseCaption, link, false)
-          break
-        }
-        case 'sequential': {
-          baseCaption = prePickedSeqCaption ?? ''
-          const link = contentConfig.linkPool
-            ? await pickLinkedLink(contentConfig.linkPool.id)
-            : null
-          content = composeCaptionWithLink(baseCaption, link, false)
-          break
-        }
-      }
-    } else {
-      baseCaption =
-        settings.inboxCaptionSource === 'empty'
-          ? ''
-          : settings.inboxCaptionSource === 'filename'
-            ? fromName
-            : ((await deps.pools.pick(pageId, 'caption')) ?? fromName)
-      content = baseCaption
-    }
+    const link = contentConfig?.linkPool
+      ? await pickLinkedLink(contentConfig.linkPool.id)
+      : null
+    const content = composeCaptionWithLink(
+      baseCaption,
+      link,
+      contentConfig?.mode === 'filename_link_inline',
+    )
 
     const sourceFilename = basename(filePath)
     const useResolver =
@@ -764,7 +643,7 @@ export function createInboxService(deps: {
       }
     }
 
-    await checkDestination?.()
+    await checkDestination()
     const draft = scheduledAt === null
     await deps.posts.create(
       {
@@ -786,9 +665,13 @@ export function createInboxService(deps: {
       },
       draft ? { draft: true } : undefined,
     )
-    const baseResult = draft
-      ? 'đã nhập: bản nháp (trang chưa có quy tắc)'
-      : 'đã nhập: đã hẹn lịch'
+    const baseResult = needsAiCaption
+      ? 'đã nhập: bản nháp (chưa có caption AI)'
+      : repeatOnPage
+        ? 'đã nhập: bản nháp (video đã đăng ở trang này, không tự đăng lại)'
+        : draft
+          ? 'đã nhập: bản nháp (trang chưa có quy tắc)'
+          : 'đã nhập: đã hẹn lịch'
     return await record(
       filePath,
       notes.length > 0 ? `${baseResult} (${notes.join('; ')})` : baseResult,
@@ -806,9 +689,8 @@ export function createInboxService(deps: {
     ) {
       const before = pending.length
       for (const file of files) {
-        if (file.endsWith('.inbox-part') || isCaption(file)) continue
-        if (isVideo(file) && (await hasLegacyCaption(file)))
-          legacyFiles.push(file)
+        if (!isVideo(file)) continue
+        if (await hasLegacyCaption(file)) legacyFiles.push(file)
         else pending.push(file)
       }
       folders.push({ name, pageOrGroup, pendingFiles: pending.length - before })
@@ -826,7 +708,76 @@ export function createInboxService(deps: {
     return { folders, pending, legacyFiles }
   }
 
+  /**
+   * Ghi caption mới cho video, thay caption cũ trong bài (giữ link, hashtag đã
+   * ghép), rồi xếp lịch nếu bài đang là nháp. Trang chưa có quy tắc thì để nháp.
+   */
+  async function applyCaption(
+    videoId: string,
+    text: string,
+    source: 'gemini' | 'manual',
+  ): Promise<VideoCaptionResult> {
+    const video = await findVideo(videoId)
+    if (!(await deps.imports.setCaption(videoId, text, source)))
+      throw new HttpError(
+        409,
+        'video_busy',
+        'Video đang xử lý hoặc đã bị xóa khỏi kho.',
+      )
+    if (!video.targetId || !deps.targets)
+      return { caption: text, scheduledAt: null, note: null }
+    const old = video.caption ?? ''
+    const current = video.renderedContent ?? old
+    const content =
+      old && current.includes(old) ? current.replace(old, () => text) : text
+    const { status } = await deps.targets.update(video.targetId, {
+      renderedContent: content,
+    })
+    if (status !== 'draft')
+      return { caption: text, scheduledAt: null, note: null }
+    try {
+      const { scheduledAt } = await deps.targets.schedule(video.targetId)
+      return { caption: text, scheduledAt, note: null }
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 400)
+        return { caption: text, scheduledAt: null, note: e.message }
+      throw e
+    }
+  }
+
+  async function findVideo(id: string) {
+    if (!deps.listVideos) throw new Error('Kho video chưa được kết nối')
+    const [video] = (await deps.listVideos({ id, page: 1 })).items
+    if (!video || video.captionSource === 'legacy')
+      throw new HttpError(404, 'not_found', 'Không tìm thấy video trong kho')
+    if (['publishing', 'published'].includes(video.status))
+      throw new HttpError(
+        409,
+        'video_published',
+        'Bài của video này đã đăng, không đổi được caption.',
+      )
+    return video
+  }
+
   return {
+    async updateCaption(id: string, text: string) {
+      return applyCaption(id, text, 'manual')
+    },
+    async regenerateCaption(id: string) {
+      const video = await findVideo(id)
+      if (!video.mediaId || !video.available)
+        throw new HttpError(
+          409,
+          'video_missing',
+          'File video đã được dọn, không gửi được cho Gemini.',
+        )
+      const text = (await deps.captionVideo(video.mediaId)).trim()
+      return applyCaption(id, text, 'gemini')
+    },
+    async removeVideos(ids: string[]) {
+      if (!deps.removeVideos) throw new Error('Kho video chưa được kết nối')
+      return deps.removeVideos(ids)
+    },
     async videos(filters: VideoFilters) {
       if (!deps.listVideos) throw new Error('Kho video chưa được kết nối')
       return deps.listVideos(filters)

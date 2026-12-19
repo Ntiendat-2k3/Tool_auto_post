@@ -92,18 +92,80 @@ const samplePages: PageDto[] = [
   },
 ]
 
-function renderWithQuery() {
+function renderWithQuery(filter: queueApi.TargetFilter = {}) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={qc}>
-      <QueueTable filter={{}} onFilterChange={vi.fn()} />
+      <QueueTable filter={filter} onFilterChange={vi.fn()} />
     </QueryClientProvider>,
   )
 }
 
 describe('QueueTable', () => {
+  it('xóa bài đã tích chỉ sau xác nhận, bỏ qua bài đang đăng và giữ bài chưa chọn', async () => {
+    const first = sampleTargets[0]
+    if (!first) throw new Error('Thiếu dữ liệu bài mẫu')
+    const rows: TargetDto[] = [
+      first,
+      { ...first, id: 't-2', status: 'publishing' },
+      { ...first, id: 't-3', status: 'queued' },
+    ]
+    vi.spyOn(queueApi, 'fetchTargets').mockResolvedValue(rows)
+    vi.spyOn(pagesHook, 'usePages').mockReturnValue({
+      data: samplePages,
+    } as ReturnType<typeof pagesHook.usePages>)
+    vi.spyOn(groupsApi, 'useGroups').mockReturnValue({
+      data: [],
+    } as unknown as ReturnType<typeof groupsApi.useGroups>)
+    const remove = vi
+      .spyOn(queueApi, 'removeFromQueue')
+      .mockResolvedValue({ removed: 1, skipped: 0 })
+    renderWithQuery()
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Chọn .*t-1/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Chọn .*t-2/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Xóa khỏi hàng đợi/ }))
+    expect(await screen.findByText(/1 bài đang đăng/)).toBeTruthy()
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Xóa khỏi hàng đợi/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Xóa 1 bài' }))
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(['t-1']))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /Xóa khỏi hàng đợi/ }),
+      ).toBeNull(),
+    )
+  })
+
+  it('lọc đúng ID từ kho và mở toàn bộ nội dung bài lỗi', async () => {
+    const target = sampleTargets[0]
+    if (!target) throw new Error('Thiếu dữ liệu bài mẫu')
+    const fetch = vi.spyOn(queueApi, 'fetchTargets').mockResolvedValue([
+      {
+        ...target,
+        status: 'failed',
+        renderedContent: 'Dòng đầu\nDòng sau',
+        errorMessage: 'Lỗi video',
+      },
+    ])
+    vi.spyOn(pagesHook, 'usePages').mockReturnValue({
+      data: samplePages,
+    } as ReturnType<typeof pagesHook.usePages>)
+    vi.spyOn(groupsApi, 'useGroups').mockReturnValue({
+      data: [],
+    } as unknown as ReturnType<typeof groupsApi.useGroups>)
+    renderWithQuery({ targetId: target.id })
+    expect(await screen.findByText(/Dòng sau/)).toBeTruthy()
+    expect(screen.getByText(/Lỗi video/)).toBeTruthy()
+    expect(fetch).toHaveBeenCalledWith(
+      expect.objectContaining({ targetId: target.id }),
+    )
+    expect(screen.queryByLabelText('Lọc theo trạng thái')).toBeNull()
+  })
+
   it('hiển thị tiến độ comment, số ảnh, lỗi và cho chọn bài published để mở BackfillCommentModal', async () => {
     vi.spyOn(queueApi, 'fetchTargets').mockResolvedValue(sampleTargets)
     vi.spyOn(pagesHook, 'usePages').mockReturnValue({

@@ -6,6 +6,7 @@ import {
   fetchCandidates,
   fetchPages,
   importPages,
+  removePages,
   setPageStatus,
   setPublishMode,
 } from './pages.api'
@@ -24,6 +25,19 @@ export function useImportPages() {
     mutationFn: (v: { userToken: string; pageIds: string[] }) =>
       importPages(v.userToken, v.pageIds),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pages'] }),
+  })
+}
+
+export function useRemovePages() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: removePages,
+    onSuccess: () =>
+      Promise.all(
+        ['pages', 'groups', 'targets', 'inbox', 'dashboard', 'alerts'].map(
+          (key) => qc.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
   })
 }
 

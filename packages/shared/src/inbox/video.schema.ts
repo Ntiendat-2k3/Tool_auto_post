@@ -2,7 +2,17 @@ import { z } from 'zod'
 import { TARGET_STATUSES } from '../posts/post.enums'
 
 export const VIDEO_PAGE_SIZE = 20
-export const VIDEO_SOURCES = ['gemini', 'filename', 'legacy'] as const
+export const VIDEO_SOURCES = ['gemini', 'filename', 'manual', 'legacy'] as const
+/** Nhóm trạng thái dùng cho các tab trong Kho nội dung. */
+export const VIDEO_GROUPS = [
+  'processing',
+  'needs_caption',
+  'draft',
+  'scheduled',
+  'published',
+  'failed',
+] as const
+export type VideoGroup = (typeof VIDEO_GROUPS)[number]
 export const VIDEO_STATUSES = [
   ...TARGET_STATUSES,
   'moving',
@@ -21,9 +31,8 @@ export const videoFiltersSchema = z.object({
     .trim()
     .transform((v) => v || undefined)
     .optional(),
-  folder: z.preprocess(emptyToUndefined, z.string().optional()),
-  status: z.preprocess(emptyToUndefined, z.enum(VIDEO_STATUSES).optional()),
-  source: z.preprocess(emptyToUndefined, z.enum(VIDEO_SOURCES).optional()),
+  pageId: z.preprocess(emptyToUndefined, z.string().max(100).optional()),
+  group: z.preprocess(emptyToUndefined, z.enum(VIDEO_GROUPS).optional()),
 })
 export type VideoFilters = z.infer<typeof videoFiltersSchema>
 
@@ -33,6 +42,7 @@ export const videoCardSchema = z.object({
   available: z.boolean(),
   filename: z.string(),
   folder: z.string(),
+  pageId: z.string().nullable(),
   pageName: z.string().nullable(),
   caption: z.string().nullable(),
   captionSource: z.enum(VIDEO_SOURCES).nullable(),
@@ -50,11 +60,27 @@ const count = z.number().int().nonnegative()
 export const videoListSchema = z.object({
   items: z.array(videoCardSchema).max(VIDEO_PAGE_SIZE),
   total: count,
-  folders: z.array(z.string()),
+  pages: z.array(z.object({ id: z.string(), name: z.string() })),
+  /** Số video theo tab, tính trên tìm kiếm và trang nhận đang lọc. */
   counts: z.object({
-    analyzing: count,
-    filename: count,
+    all: count,
+    processing: count,
+    needs_caption: count,
+    draft: count,
+    scheduled: count,
+    published: count,
     failed: count,
   }),
 })
 export type VideoList = z.infer<typeof videoListSchema>
+
+export const updateVideoCaptionSchema = z.object({
+  text: z.string().trim().min(1).max(2200),
+})
+/** Kết quả sau khi ghi caption mới vào video và bài nháp của nó. */
+export const videoCaptionResultSchema = z.object({
+  caption: z.string(),
+  scheduledAt: z.iso.datetime().nullable(),
+  note: z.string().nullable(),
+})
+export type VideoCaptionResult = z.infer<typeof videoCaptionResultSchema>

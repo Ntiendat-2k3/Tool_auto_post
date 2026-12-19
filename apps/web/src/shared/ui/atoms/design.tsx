@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import type { CSSProperties, ReactNode } from 'react'
+import { useState } from 'react'
 import { AVATAR_COLORS, PALETTE, type Palette } from '../../../app/theme'
 import { useThemeMode } from '../../../app/theme-mode'
 
@@ -50,7 +51,7 @@ export function PageHeader({
         <h1
           style={{
             margin: 0,
-            fontSize: size,
+            fontSize: `clamp(34px, 10vw, ${size}px)`,
             lineHeight: size >= 60 ? 1 : 1.05,
             letterSpacing: size >= 60 ? '-0.045em' : '-0.035em',
             fontWeight: 800,
@@ -87,10 +88,16 @@ export function fieldLabelStyle(p: Palette): CSSProperties {
   }
 }
 
+/** Padding co lại trên điện thoại qua biến --pad (global.css). */
+export function scalePad(padding: number | string): string {
+  const s = typeof padding === 'number' ? `${padding}px` : padding
+  return s.replace(/(\d+(?:\.\d+)?)px/g, 'calc($1px * var(--pad, 1))')
+}
+
 export function panelStyle(p: Palette, padding: number | string = 28) {
   return {
     boxSizing: 'border-box' as const,
-    padding,
+    padding: scalePad(padding),
     borderRadius: 10,
     background: p.panel,
   }
@@ -208,13 +215,16 @@ export function PageAvatar({
   round?: boolean
 }) {
   const radius = round ? size / 2 : size >= 50 ? 8 : 6
-  if (pictureUrl) {
+  // Link ảnh Facebook hết hạn sau vài ngày: lỗi thì quay về chữ cái đầu.
+  const [broken, setBroken] = useState<string | null>(null)
+  if (pictureUrl && broken !== pictureUrl) {
     return (
       <img
         src={pictureUrl}
         alt=""
         width={size}
         height={size}
+        onError={() => setBroken(pictureUrl)}
         style={{ flex: 'none', borderRadius: radius, objectFit: 'cover' }}
       />
     )

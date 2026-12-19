@@ -1,11 +1,20 @@
-import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import {
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
 import { media } from './media'
 
 export const videoImports = pgTable(
   'video_imports',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    sha256: text('sha256').notNull().unique(),
+    // Chỉ xác minh file trong khi chuyển và khôi phục.
+    sha256: text('sha256').notNull(),
     filename: text('filename').notNull(),
     folder: text('folder').notNull(),
     originalFilename: text('original_filename').notNull(),
@@ -20,8 +29,11 @@ export const videoImports = pgTable(
     groupId: uuid('group_id'),
     kind: text('kind').$type<'video' | 'reel'>().notNull(),
     caption: text('caption'),
-    captionSource: text('caption_source').$type<'gemini' | 'filename'>(),
+    captionSource: text('caption_source').$type<
+      'gemini' | 'filename' | 'manual'
+    >(),
     reason: text('reason'),
+    removedAt: timestamp('removed_at', { withTimezone: true }),
     stage: text('stage')
       .$type<
         'moving' | 'analyzing' | 'ready' | 'stored' | 'linked' | 'failed'
@@ -36,6 +48,9 @@ export const videoImports = pgTable(
       .defaultNow(),
   },
   (t) => [
+    uniqueIndex('video_imports_moving_source_idx')
+      .on(t.sourcePath)
+      .where(sql`${t.stage} = 'moving'`),
     index('video_imports_created_id_idx').on(t.createdAt, t.id),
     index('video_imports_lease_idx').on(t.stage, t.leaseExpiresAt),
   ],

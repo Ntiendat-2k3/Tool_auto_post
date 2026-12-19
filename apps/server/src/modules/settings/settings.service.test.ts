@@ -37,13 +37,13 @@ describe('settings service', () => {
       defaultPublishMode: 'tool',
       missedPolicy: 'shift_next_slot',
       inboxDir: 'data/inbox',
-      inboxCaptionSource: 'pool_then_filename',
       autoCleanup: false,
       cleanupAfterDays: 3,
+      repostCooldownDays: 3,
       telegramDailySummary: true,
       hasTelegramBot: false,
       hasGeminiApiKey: false,
-      geminiModel: 'gemini-2.5-flash',
+      geminiModel: 'gemini-3.5-flash-lite',
     })
     expect(await svc.getAppCredentials()).toBeNull()
   })

@@ -35,6 +35,7 @@ import {
   enqueueDueComment,
   enqueueTarget,
   ensureQueues,
+  INSIGHTS_SYNC,
   MEDIA_CLEANUP,
   POST_DUE_COMMENT,
   PUBLISH_TARGET,
@@ -52,6 +53,7 @@ import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
 import { createVideoImportsRepository } from './modules/inbox/video-imports.repository'
 import { videoCaptioner } from './modules/inbox/video-library'
+import { INSIGHTS_SYNC_CRON } from './modules/insights/insights.sync'
 import { createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createPostsService } from './modules/posts/posts.service'
@@ -256,6 +258,16 @@ async function startWithBackoff(): Promise<{
           console.error('[worker] daily-summary lỗi:', describeError(err))
         }
       })
+      await started.schedule(INSIGHTS_SYNC, INSIGHTS_SYNC_CRON, null, {
+        tz: 'Asia/Ho_Chi_Minh',
+      })
+      await started.work(INSIGHTS_SYNC, async () => {
+        try {
+          await c.insightsSync.run()
+        } catch (err) {
+          console.error('[worker] insights-sync lỗi:', describeError(err))
+        }
+      })
       await started.schedule(MEDIA_CLEANUP, MEDIA_CLEANUP_CRON, null, {
         tz: 'Asia/Ho_Chi_Minh',
       })
@@ -293,10 +305,10 @@ async function startWithBackoff(): Promise<{
           rules: c.rulesRepo,
           pools: c.pools,
           linkFormat: c.linkFormat,
-          media: c.mediaRepo,
           posts: {
             create: postsService.create,
             busyByPage: c.postsRepo.busyByPage,
+            sameVideoHistory: c.postsRepo.sameVideoHistory,
           },
           mediaDir: c.mediaDir,
           recent: createInboxRecentStore(c.db),

@@ -15,6 +15,8 @@ import { ComposerForm } from '../features/composer/ui/ComposerForm'
 import { VideoAiBatch } from '../features/composer/ui/VideoAiBatch'
 import { usePages } from '../features/pages/use-pages'
 import { fetchPoolSummary, poolSummaryKey } from '../features/pools/pools.api'
+import { PoolDrawer } from '../features/pools/ui/PoolDrawer'
+import { SpacingInline } from '../features/settings/ui/InlineSettings'
 import { Accent, PageHeader } from '../shared/ui/atoms/design'
 
 export const Route = createFileRoute('/soan-bai')({
@@ -24,6 +26,7 @@ export const Route = createFileRoute('/soan-bai')({
 function ComposePage() {
   const [videoMode, setVideoMode] = useState(false)
   const [hasPending, setHasPending] = useState(false)
+  const [captionPools, setCaptionPools] = useState(false)
   useBlocker({
     disabled: !hasPending,
     enableBeforeUnload: hasPending,
@@ -48,8 +51,20 @@ function ComposePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
+      <PoolDrawer
+        title="Kho caption"
+        kinds={['caption']}
+        showAssign
+        open={captionPools}
+        onClose={() => setCaptionPools(false)}
+      />
       <PageHeader
         size={52}
+        actions={
+          <Button shape="round" onClick={() => setCaptionPools(true)}>
+            Kho caption
+          </Button>
+        }
         eyebrow="Soạn bài mới"
         title={
           videoMode ? (
@@ -92,6 +107,9 @@ function ComposePage() {
         <ComposerForm
           pages={pages.data ?? []}
           poolSummaries={poolSummaries}
+          spacingControl={(onChanged) => (
+            <SpacingInline onChanged={onChanged} />
+          )}
           onUpload={uploadMedia}
           onPreview={previewPost}
           onConfirm={async (body) => {

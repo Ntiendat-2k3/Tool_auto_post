@@ -47,6 +47,29 @@ afterEach(async () => {
   await rm(tmp, { recursive: true, force: true })
 })
 
+// MP4 tối giản có thông tin kích thước và thời lượng cho bộ đọc của inbox.
+function videoBytes(content: string) {
+  function box(type: string, payload: Buffer) {
+    const header = Buffer.alloc(8)
+    header.writeUInt32BE(8 + payload.length)
+    header.write(type, 4)
+    return Buffer.concat([header, payload])
+  }
+  const mvhd = Buffer.alloc(100)
+  mvhd.writeUInt32BE(1000, 12)
+  mvhd.writeUInt32BE(12000, 16)
+  const tkhd = Buffer.alloc(84)
+  tkhd.writeUInt32BE(1280 * 65536, 76)
+  tkhd.writeUInt32BE(720 * 65536, 80)
+  return Buffer.concat([
+    box(
+      'moov',
+      Buffer.concat([box('mvhd', mvhd), box('trak', box('tkhd', tkhd))]),
+    ),
+    box('mdat', Buffer.from(content)),
+  ])
+}
+
 function fakeImports(rows: { id: string; sha256?: string }[] = []) {
   const items: Claim[] = []
   function getItem(id: string) {
@@ -55,19 +78,16 @@ function fakeImports(rows: { id: string; sha256?: string }[] = []) {
     return item
   }
   const imports: VideoImportStore = {
-    async lookup(hash) {
-      return items.find((x) => x.sha256 === hash) ?? null
+    async lookup(id) {
+      return items.find((x) => x.id === id) ?? null
     },
     async claim(input) {
-      const existing = items.find((x) => x.sha256 === input.sha256)
-      if (existing) {
-        if (existing.stage !== 'stored' || !input.pageId) return null
-        return Object.assign(existing, {
-          ...input,
-          path: existing.path,
-          stage: 'ready' as const,
-        })
-      }
+      if (
+        items.some(
+          (x) => x.sourcePath === input.sourcePath && x.stage === 'moving',
+        )
+      )
+        return null
       const item = {
         ...input,
         id: String(items.length + 1),
@@ -100,6 +120,10 @@ function fakeImports(rows: { id: string; sha256?: string }[] = []) {
     async update(id, _, patch) {
       Object.assign(getItem(id), patch)
     },
+    async setCaption(id, caption, captionSource) {
+      Object.assign(getItem(id), { caption, captionSource, reason: null })
+      return true
+    },
   }
   return { items, imports }
 }
@@ -110,7 +134,6 @@ function setup(
     pool?: string | null
     store?: InboxRecentStore
     contentConfig?: EffectiveContentConfig
-    pickSequential?: (poolId: string, seq: number) => Promise<string | null>
     pickFromPool?: (poolId: string) => Promise<string | null>
     pick?: (pageId: string, kind: PoolKind) => Promise<string | null>
     getEffectivePool?: (
@@ -118,6 +141,10 @@ function setup(
       kind: PoolKind,
     ) => Promise<PoolDto | null>
     linkRules?: LinkFormatRule[]
+    history?: { pageId: string; at: Date }[]
+    repostCooldownDays?: number
+    /** Trang thuộc nhóm "Nhom"; dropToGroup thả vào thư mục group_Nhom. */
+    inGroup?: boolean
   } = {},
 ) {
   const entries: InboxRecent[] = []
@@ -133,7 +160,7 @@ function setup(
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
-    groupId: null,
+    groupId: opts.inGroup ? 'g1' : null,
     rule: null,
   }
   const inbox = join(tmp, 'inbox')
@@ -145,7 +172,6 @@ function setup(
     }),
   )
   const pickFn = vi.fn(opts.pick ?? (async () => opts.pool ?? null))
-  const pickSequentialFn = vi.fn(opts.pickSequential ?? (async () => null))
   const pickFromPoolFn = vi.fn(opts.pickFromPool ?? (async () => null))
   const { items, imports } = fakeImports(rows)
   const svc = createInboxService({
@@ -154,11 +180,14 @@ function setup(
     settings: {
       get: async () => ({
         inboxDir: inbox,
-        inboxCaptionSource: 'pool_then_filename' as const,
+        repostCooldownDays: opts.repostCooldownDays ?? 3,
       }),
     },
     pages: { list: async () => [page] },
-    groups: { list: async () => [] },
+    groups: {
+      list: async () =>
+        opts.inGroup ? [{ id: 'g1', name: 'Nhom', pageIds: ['123'] }] : [],
+    },
     rules: { getEffectiveRule: async () => opts.rule ?? null },
     pools: {
       pick: pickFn,
@@ -168,7 +197,6 @@ function setup(
               opts.contentConfig as EffectiveContentConfig,
           }
         : {}),
-      ...(opts.pickSequential ? { pickSequential: pickSequentialFn } : {}),
       ...(opts.pickFromPool ? { pickFromPool: pickFromPoolFn } : {}),
       ...(opts.getEffectivePool
         ? { getEffectivePool: opts.getEffectivePool }
@@ -177,26 +205,25 @@ function setup(
     ...(opts.linkRules
       ? { linkFormat: { getRules: async () => opts.linkRules ?? [] } }
       : {}),
-    media: {
-      insert: async (r) => {
-        const row = { ...r, id: `m${rows.length + 1}` }
-        rows.push(row)
-        return row
-      },
-      findBySha256: async (h) => rows.find((r) => r.sha256 === h)?.id ?? null,
-      remove: async () => {},
+    posts: {
+      create,
+      busyByPage: async () => ({}),
+      sameVideoHistory: async () => opts.history ?? [],
     },
-    posts: { create, busyByPage: async () => ({}) },
     mediaDir: join(tmp, 'media'),
     recent: store,
     now: () => NOW,
     rng: () => 0,
   })
-  const drop = async (name: string, content: string) => {
-    const dir = join(inbox, 'Trang A_123')
+  const drop = async (
+    name: string,
+    content: string,
+    folder = 'Trang A_123',
+  ) => {
+    const dir = join(inbox, folder)
     await mkdir(dir, { recursive: true })
     const p = join(dir, name)
-    await writeFile(p, content)
+    await writeFile(p, /\.(mp4|mov)$/i.test(p) ? videoBytes(content) : content)
     return p
   }
   return {
@@ -210,7 +237,6 @@ function setup(
     inbox,
     store,
     pickFn,
-    pickSequentialFn,
     pickFromPoolFn,
   }
 }
@@ -222,21 +248,22 @@ describe('inboxService.ingest', () => {
       release = r
     })
     const captionVideo = vi.fn(async (_id: string) => wait)
-    const { svc, create, drop, pickSequentialFn, items, inbox } = setup({
+    const { svc, create, drop, pickFn, items, inbox } = setup({
       captionVideo,
       rule: RULE,
       contentConfig: { mode: 'sequential', pool: null, linkPool: null },
-      pickSequential: async () => 'khác',
     })
     const file = await drop('hồ.mp4', 'video')
     const result = svc.ingest(file)
     try {
-      await vi.waitFor(() => expect(captionVideo).toHaveBeenCalledWith('m1'))
+      await vi.waitFor(() =>
+        expect(captionVideo).toHaveBeenCalledWith('m1', []),
+      )
       expect(items[0]?.stage).toBe('analyzing')
       expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
-      expect(
-        await readFile(join(tmp, 'media', items[0]?.path ?? ''), 'utf8'),
-      ).toBe('video')
+      expect(await readFile(join(tmp, 'media', items[0]?.path ?? ''))).toEqual(
+        videoBytes('video'),
+      )
       expect(create).not.toHaveBeenCalled()
     } finally {
       release('Một chiều bên hồ')
@@ -250,17 +277,31 @@ describe('inboxService.ingest', () => {
     expect(create.mock.calls[0]?.[0].targets[0]?.renderedContent).toBe(
       'Một chiều bên hồ',
     )
-    expect(pickSequentialFn).not.toHaveBeenCalled()
+    expect(pickFn).not.toHaveBeenCalledWith('123', 'caption')
     expect(await svc.pendingFiles()).toEqual([])
     expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
     await svc.ingest(await drop('hồ.mp4', 'khác'))
     expect(items).toHaveLength(2)
     await svc.ingest(await drop('trùng.mp4', 'video'))
-    expect(create).toHaveBeenCalledTimes(2)
-    expect(captionVideo).toHaveBeenCalledTimes(2)
+    await svc.ingest(await drop('trùng.mp4', 'video'))
+    expect(create).toHaveBeenCalledTimes(4)
+    expect(captionVideo).toHaveBeenCalledTimes(4)
+    expect(new Set(items.map((item) => item.mediaId)).size).toBe(4)
+    expect(await readdir(inbox)).not.toContain('_trung')
   })
-  it('AI lỗi vẫn lưu tên file nguyên vẹn, không lộ lỗi', async () => {
+  it('tắt đăng ngay thì hẹn video đầu sau 120 phút với caption AI', async () => {
+    const { svc, create, drop } = setup({
+      rule: { ...RULE, intervalMinutes: 120, firstPostImmediately: false },
+    })
+    await svc.ingest(await drop('clip.mp4', 'data'))
+    expect(create.mock.calls[0]?.[0].targets[0]).toMatchObject({
+      renderedContent: 'Caption video',
+      scheduledAt: '2026-12-08T12:00:00.000Z',
+    })
+  })
+  it('AI lỗi chỉ lưu tên file vào nháp kể cả khi bật đăng ngay, không lộ lỗi', async () => {
     const { svc, create, drop, items } = setup({
+      rule: RULE,
       captionVideo: async () => {
         throw Error('secret')
       },
@@ -269,6 +310,7 @@ describe('inboxService.ingest', () => {
     const file = await drop('07_Đẹp__quá.v2.MOV', 'data')
     expect(await svc.ingest(file)).not.toContain('secret')
     expect(create.mock.calls[0]?.[0].content).toBe('07_Đẹp__quá.v2')
+    expect(create.mock.calls[0]?.[1]).toEqual({ draft: true })
     expect(items[0]).toMatchObject({
       caption: '07_Đẹp__quá.v2',
       captionSource: 'filename',
@@ -279,12 +321,12 @@ describe('inboxService.ingest', () => {
         (await captionFor('m1', 'A_b.mp4', async () => response)).text,
       ).toBe('A_b')
   })
-  it('gốc lưu kho, thả lại vào trang dùng đúng video và caption cũ', async () => {
+  it('gốc lưu kho, thả lại vào trang tạo video và caption riêng', async () => {
     const captionVideo = vi.fn(async () => 'Caption gốc')
     const { svc, create, inbox, items, rows, drop } = setup({ captionVideo })
     await svc.syncFolders()
     const file = join(inbox, 'gốc.mp4')
-    await writeFile(file, 'data')
+    await writeFile(file, videoBytes('data'))
     expect(await svc.pendingFiles()).toContain(file)
     await svc.ingest(file)
     expect(items[0]?.stage).toBe('stored')
@@ -292,12 +334,13 @@ describe('inboxService.ingest', () => {
     expect(await svc.pendingFiles()).toEqual([])
     expect(await readdir(inbox)).toEqual(['Trang A_123'])
     await svc.ingest(await drop('gốc.mp4', 'data'))
-    expect(rows).toHaveLength(1)
-    expect(items[0]?.stage).toBe('linked')
+    expect(rows).toHaveLength(2)
+    expect(items[0]?.stage).toBe('stored')
+    expect(items[1]?.stage).toBe('linked')
     expect(create.mock.calls[0]?.[0].content).toBe('Caption gốc')
     expect(create.mock.calls[0]?.[1]).toEqual({ draft: true })
-    expect(captionVideo).toHaveBeenCalledTimes(1)
-    expect(await readdir(join(inbox, '_trung'))).toHaveLength(1)
+    expect(captionVideo).toHaveBeenCalledTimes(2)
+    expect(await readdir(inbox)).not.toContain('_trung')
   })
   it('không nhập lại cặp file cũ', async () => {
     const { svc, create, drop } = setup()
@@ -345,16 +388,16 @@ describe('inboxService.ingest', () => {
     expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
     expect(create).toHaveBeenCalledTimes(1)
   })
-  it('kho thiếu media, không chuyển file thả lại vào thư mục trùng', async () => {
+  it('file đang do worker khác nhận thì để nguyên', async () => {
     const { svc, imports, drop, inbox, create } = setup()
     await svc.syncFolders()
     const file = join(inbox, 'a.mp4')
-    await writeFile(file, 'a')
+    await writeFile(file, videoBytes('a'))
     await svc.ingest(file)
     vi.spyOn(imports, 'claim').mockResolvedValueOnce(null)
     const second = await drop('a.mp4', 'a')
     await svc.ingest(second)
-    expect(await readFile(second, 'utf8')).toBe('a')
+    expect(await readFile(second)).toEqual(videoBytes('a'))
     expect(create).not.toHaveBeenCalled()
   })
   it('khôi phục sau commit không tạo bài hoặc gọi Gemini lại', async () => {
@@ -374,46 +417,61 @@ describe('inboxService.ingest', () => {
     expect(pickFn).not.toHaveBeenCalled()
     expect(captionVideo).not.toHaveBeenCalled()
   })
-  it('cùng nội dung khác tên: lần hai bị bỏ qua, chỉ có 1 media', async () => {
-    const { svc, rows, create, drop, inbox } = setup({ rule: RULE })
-    await svc.ingest(await drop('a.jpg', 'noi dung'))
-    await svc.ingest(await drop('b.jpg', 'noi dung'))
-    expect(rows).toHaveLength(1)
+  it('không tính ảnh vào file chờ, không di chuyển ảnh, không gọi AI hay tạo bài', async () => {
+    const captionVideo = vi.fn(async () => 'Không được gọi')
+    const { svc, rows, create, drop, inbox } = setup({
+      rule: RULE,
+      captionVideo,
+    })
+    const images = await Promise.all(
+      ['a.JPG', 'b.jpeg', 'c.png', 'd.webp', 'ảnh.gif', 'ghi chú.txt'].map(
+        (name) => drop(name, 'ảnh'),
+      ),
+    )
+    const clip = await drop('video.MOV', 'video')
+    await writeFile(join(inbox, 'goc.jpg'), 'ảnh')
+    expect(await svc.pendingFiles()).toEqual([clip])
+    for (const file of images) {
+      await svc.ingest(file)
+      expect(await readFile(file, 'utf8')).toBe('ảnh')
+    }
+    expect((await svc.overview()).recent).toEqual([])
+    expect(rows).toHaveLength(0)
+    expect(create).not.toHaveBeenCalled()
+    expect(captionVideo).not.toHaveBeenCalled()
+    const fake = await drop('anh.mp4', 'placeholder')
+    await writeFile(fake, Buffer.from([0xff, 0xd8, 0xff, 0xd9]))
+    await svc.ingest(fake)
+    expect(captionVideo).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    await svc.ingest(clip)
     expect(create).toHaveBeenCalledTimes(1)
-    expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
+    expect(captionVideo).toHaveBeenCalledTimes(1)
   })
 
   it('trang không có quy tắc: target draft, không enqueue', async () => {
     const { svc, create, drop } = setup({ rule: null })
-    await svc.ingest(await drop('a.jpg', 'x'))
+    await svc.ingest(await drop('a.mp4', 'x'))
     expect(create).toHaveBeenCalledTimes(1)
     expect(create.mock.calls[0]?.[1]).toEqual({ draft: true })
   })
 
-  it('kho rỗng và pool_then_filename: caption lấy từ tên file', async () => {
-    const { svc, create, drop } = setup({ rule: RULE, pool: null })
-    await svc.ingest(await drop('canh_chua_ngay_mua.jpg', 'khong phai mp4'))
-    const input = create.mock.calls[0]?.[0]
-    expect(input?.content).toBe('canh chua ngay mua')
-    expect(input?.targets[0]?.renderedContent).toBe('canh chua ngay mua')
-  })
-
-  it('create lỗi: file sang _loi, không trả về thư mục trang, có ghi kết quả', async () => {
-    const { svc, create, drop, inbox } = setup({ rule: RULE })
+  it('create lỗi giữ video trong kho và ghi lỗi cho đúng lần nhập', async () => {
+    const { svc, create, drop, items } = setup({ rule: RULE })
+    await svc.ingest(await drop('a.mp4', 'x'))
     create.mockRejectedValueOnce(new Error('db down'))
-    await svc.ingest(await drop('a.jpg', 'x'))
-    expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
-    expect(await readdir(join(inbox, '_loi'))).toHaveLength(1)
-    expect((await svc.overview()).recent[0]?.result).toContain('db down')
+    await svc.ingest(await drop('a.mp4', 'x'))
+    expect(items.map((item) => item.stage)).toEqual(['linked', 'failed'])
+    expect((await svc.overview()).recent[0]?.result).toContain('lỗi:')
   })
 
   it('kết quả ghi bởi một service đọc được từ service khác dùng chung kho', async () => {
     const a = setup({ rule: RULE })
     const b = setup({ store: a.store })
-    await a.svc.ingest(await a.drop('a.jpg', 'x'))
+    await a.svc.ingest(await a.drop('a.mp4', 'x'))
     const seen = (await b.svc.overview()).recent
     expect(seen).toHaveLength(1)
-    expect(seen[0]?.file).toContain('a.jpg')
+    expect(seen[0]?.file).toContain('a.mp4')
   })
 })
 
@@ -432,51 +490,11 @@ const makePool = (
 })
 
 describe('inboxService content modes, sequential STT, link restore & comment placeholders', () => {
-  it('mode = sequential: khớp 07_clip.jpg lấy seq=7; thiếu số đầu hoặc thiếu seq thì sang _bo_qua, không fallback, không tiêu thụ linkPool', async () => {
-    const capPool = makePool('cap-seq', 'caption', {
-      strategy: 'sequential',
-      linkedLinkPoolId: 'lp-1',
-    })
-    const linkPool = makePool('lp-1', 'link')
-    const pickSequential = vi.fn(async (_id: string, seq: number) =>
-      seq === 7 ? 'Câu số bảy #phim' : null,
-    )
-    const pickFromPool = vi.fn(async () => 'https://s.vn/7')
-
-    const { svc, rows, create, drop, inbox } = setup({
-      rule: RULE,
-      contentConfig: { mode: 'sequential', pool: capPool, linkPool },
-      pickSequential,
-      pickFromPool,
-    })
-
-    await svc.ingest(await drop('07_clip.jpg', 'video-7'))
-    expect(pickSequential).toHaveBeenCalledWith('cap-seq', 7)
-    expect(pickFromPool).toHaveBeenCalledTimes(1)
-    expect(create).toHaveBeenCalledTimes(1)
-    expect(create.mock.calls[0]?.[0]?.content).toBe(
-      'Câu số bảy\nhttps://s.vn/7\n#phim',
-    )
-
-    // Thiếu số đầu tên tệp -> _bo_qua, không tạo media/post, không pickFromPool
-    await svc.ingest(await drop('clip.jpg', 'video-no-seq'))
-    // Không tìm thấy seq=99 trong kho -> _bo_qua, không fallback, không pickFromPool
-    await svc.ingest(await drop('99_clip.jpg', 'video-99'))
-
-    expect(create).toHaveBeenCalledTimes(1)
-    expect(rows).toHaveLength(1)
-    expect(pickFromPool).toHaveBeenCalledTimes(1)
-    expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
-    expect(await readdir(join(inbox, '_bo_qua'))).toHaveLength(2)
-    const recent = (await svc.overview()).recent
-    expect(recent[0]?.result).toContain('bỏ qua')
-    expect(recent[1]?.result).toContain('bỏ qua')
-  })
-
   it('mode = filename_link & filename_link_inline: chèn link trước #hashtag; Link Pool rỗng vẫn đăng không link kèm ghi chú', async () => {
     const linkPool = makePool('lp-1', 'link')
 
     const inlineCase = setup({
+      captionVideo: async () => 'Phim hay #phim #hot',
       rule: RULE,
       contentConfig: {
         mode: 'filename_link_inline',
@@ -486,13 +504,14 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
       pickFromPool: async () => 'https://s.vn/inline',
     })
     await inlineCase.svc.ingest(
-      await inlineCase.drop('Phim_hay_#phim_#hot.jpg', 'v1'),
+      await inlineCase.drop('Phim_hay_#phim_#hot.mp4', 'v1'),
     )
     expect(inlineCase.create.mock.calls[0]?.[0]?.content).toBe(
       'Phim hay https://s.vn/inline\n#phim #hot',
     )
 
     const blockCase = setup({
+      captionVideo: async () => 'Phim hay #phim',
       rule: RULE,
       contentConfig: {
         mode: 'filename_link',
@@ -501,12 +520,13 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
       },
       pickFromPool: async () => 'https://s.vn/newline',
     })
-    await blockCase.svc.ingest(await blockCase.drop('Phim_hay_#phim.jpg', 'v2'))
+    await blockCase.svc.ingest(await blockCase.drop('Phim_hay_#phim.mp4', 'v2'))
     expect(blockCase.create.mock.calls[0]?.[0]?.content).toBe(
       'Phim hay\nhttps://s.vn/newline\n#phim',
     )
 
     const emptyLinkCase = setup({
+      captionVideo: async () => 'Phim khong link',
       rule: RULE,
       contentConfig: {
         mode: 'filename_link',
@@ -516,7 +536,7 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
       pickFromPool: async () => null,
     })
     await emptyLinkCase.svc.ingest(
-      await emptyLinkCase.drop('Phim_khong_link.jpg', 'v3'),
+      await emptyLinkCase.drop('Phim_khong_link.mp4', 'v3'),
     )
     expect(emptyLinkCase.create).toHaveBeenCalledTimes(1)
     expect(emptyLinkCase.create.mock.calls[0]?.[0]?.content).toBe(
@@ -527,7 +547,7 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
     )
   })
 
-  it('mode = random + linkedLinkPoolId: nối link trước hashtag, fallback tên tệp khi kho rỗng; comment giải {caption} (không link/hashtag) và {link} ưu tiên CommentPool.linkedLinkPoolId', async () => {
+  it('caption video nối link trước hashtag; comment giải {caption} (không link/hashtag) và {link} ưu tiên CommentPool.linkedLinkPoolId', async () => {
     const capPool = makePool('cap-rnd', 'caption', {
       linkedLinkPoolId: 'lp-cap',
     })
@@ -550,13 +570,14 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
 
     const { svc, create, drop } = setup({
       rule: RULE,
+      captionVideo: async () => 'Nội dung gốc hay #phim #hot',
       contentConfig: { mode: 'random', pool: capPool, linkPool: capLinkPool },
       pickFromPool,
       pick,
       getEffectivePool: async (_p, kind) =>
         kind === 'comment' ? commentPool : null,
     })
-    const file = await drop('ten_tep_fallback.jpg', 'vid')
+    const file = await drop('ten_tep_fallback.mp4', 'vid')
 
     await svc.ingest(file)
     const input = create.mock.calls[0]?.[0]
@@ -571,6 +592,7 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
     // Khi Comment Pool không có linkedLinkPoolId -> fallback kho link của Page/Nhóm;
     // Khi comment KHÔNG chứa {link} -> không pick link pool.
     const commentNoLink = setup({
+      captionVideo: async () => 'Ten tep #tag',
       rule: RULE,
       contentConfig: { mode: 'random', pool: capPool, linkPool: null },
       pickFromPool: vi.fn(async (poolId: string) =>
@@ -581,7 +603,7 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
       ),
       getEffectivePool: async () => makePool('cmt-2', 'comment'),
     })
-    const file2 = await commentNoLink.drop('Ten_tep_#tag.jpg', 'vid2')
+    const file2 = await commentNoLink.drop('Ten_tep_#tag.mp4', 'vid2')
     await commentNoLink.svc.ingest(file2)
     expect(commentNoLink.create.mock.calls[0]?.[0]?.content).toBe(
       'Ten tep #tag',
@@ -602,29 +624,13 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
       ),
       getEffectivePool: async () => makePool('cmt-3', 'comment'),
     })
-    const file3 = await commentFallbackLink.drop('Bai_moi.jpg', 'vid3')
+    const file3 = await commentFallbackLink.drop('Bai_moi.mp4', 'vid3')
     await commentFallbackLink.svc.ingest(file3)
     expect(
       commentFallbackLink.create.mock.calls[0]?.[0]?.targets[0]
         ?.renderedComment,
     ).toBe('Link đây https://page-link.vn/fallback')
     expect(commentFallbackLink.pickFn).toHaveBeenCalledWith('123', 'link')
-  })
-
-  it('phục hồi URL bị lược ký tự trong tên tệp bằng linkFormat rules', async () => {
-    const { svc, create, drop } = setup({
-      rule: RULE,
-      contentConfig: { mode: 'filename', pool: null, linkPool: null },
-      linkRules: [
-        { domain: 'phim.sbs', prefix: 'article', includeSubdomains: true },
-      ],
-    })
-    await svc.ingest(
-      await drop('httpsphim.sbsarticleco-gai-nam-ay_#phim.jpg', 'vid'),
-    )
-    expect(create.mock.calls[0]?.[0]?.content).toBe(
-      'https://phim.sbs/article/co-gai-nam-ay #phim',
-    )
   })
 
   it('escaped \\{link\\} và \\[r] trong Comment Pool chỉ render 1 lần, không tiêu thụ Link Pool và không thay URL', async () => {
@@ -670,7 +676,6 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
       settings: {
         get: async () => ({
           inboxDir: inbox,
-          inboxCaptionSource: 'pool_then_filename',
         }),
       },
       pages: {
@@ -689,11 +694,6 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
       groups: { list: async () => [] },
       rules: { getEffectiveRule: async () => RULE },
       pools: poolsSvc,
-      media: {
-        insert: async (r) => ({ ...r, id: 'm1' }),
-        findBySha256: async () => null,
-        remove: async () => {},
-      },
       posts: {
         create: async (input) => {
           created.push(input)
@@ -710,7 +710,7 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
     const dir = join(inbox, 'Trang A_123')
     await mkdir(dir, { recursive: true })
     const filePath = join(dir, 'Bai_test.mp4')
-    await writeFile(filePath, 'vid-escaped-link')
+    await writeFile(filePath, videoBytes('vid-escaped-link'))
 
     await svc.ingest(filePath)
     expect(created[0]?.targets[0]?.renderedComment).toBe(
@@ -796,7 +796,6 @@ function setupWithPoolsService(opts: {
     settings: {
       get: async () => ({
         inboxDir: inbox,
-        inboxCaptionSource: 'pool_then_filename',
       }),
     },
     pages: {
@@ -815,16 +814,6 @@ function setupWithPoolsService(opts: {
     groups: { list: async () => [] },
     rules: { getEffectiveRule: async () => RULE },
     pools: poolsSvc,
-    media: {
-      insert: async (r) => {
-        const row = { ...r, id: `m${mediaRows.length + 1}` }
-        mediaRows.push(row)
-        return row
-      },
-      findBySha256: async (h) =>
-        mediaRows.find((r) => r.sha256 === h)?.id ?? null,
-      remove: async () => {},
-    },
     posts: {
       create: async (input, createOpts) => {
         created.push({ input, opts: createOpts })
@@ -847,7 +836,7 @@ function setupWithPoolsService(opts: {
     const dir = join(inbox, 'Trang A_123')
     await mkdir(dir, { recursive: true })
     const p = join(dir, name)
-    await writeFile(p, content)
+    await writeFile(p, /\.(mp4|mov)$/i.test(p) ? videoBytes(content) : content)
     return p
   }
 
@@ -1001,5 +990,104 @@ describe('inboxService comment nâng cao (sequential/stt pre-check, folder_named
       },
     ])
     expect(silent.imageItems[0]?.usedRound).toBe(1)
+  })
+})
+
+describe('inboxService chống đăng trùng video', () => {
+  it('video đã lên chính trang này thì giữ nháp, không tự đăng lại', async () => {
+    const { svc, create, drop } = setup({
+      rule: RULE,
+      history: [{ pageId: '123', at: new Date('2026-12-01T10:00:00Z') }],
+    })
+    const result = await svc.ingest(await drop('clip.mp4', 'data'))
+    expect(create.mock.calls[0]?.[1]).toEqual({ draft: true })
+    expect(result).toContain('không tự đăng lại')
+  })
+
+  it('thư mục nhóm: đã lên trang khác thì hẹn sau lần đăng gần nhất ít nhất N ngày', async () => {
+    const { svc, create, drop } = setup({
+      rule: RULE,
+      repostCooldownDays: 3,
+      inGroup: true,
+      history: [{ pageId: 'khac', at: new Date('2026-12-07T10:00:00Z') }],
+    })
+    const result = await svc.ingest(
+      await drop('clip.mp4', 'data', 'group_Nhom'),
+    )
+    const at = new Date(
+      create.mock.calls[0]?.[0].targets[0]?.scheduledAt ?? '',
+    ).getTime()
+    expect(at).toBeGreaterThanOrEqual(
+      new Date('2026-12-10T10:00:00Z').getTime(),
+    )
+    expect(result).toContain('giãn cách 3 ngày')
+  })
+})
+
+describe('inboxService caption mới cho video trong kho', () => {
+  it('sửa caption thay vào bài nháp (giữ link) rồi tự xếp lịch', async () => {
+    const update = vi.fn(async () => ({ status: 'draft' }))
+    const schedule = vi.fn(async () => ({
+      scheduledAt: '2026-12-20T01:30:00.000Z',
+    }))
+    const setCaption = vi.fn(async () => true)
+    const video = {
+      id: 'v1',
+      mediaId: 'm1',
+      available: true,
+      filename: 'clip.mp4',
+      folder: 'Trang A',
+      pageId: '123',
+      pageName: 'Trang A',
+      caption: 'clip',
+      captionSource: 'filename',
+      reason: 'Gemini lỗi',
+      status: 'draft',
+      targetId: 't1',
+      renderedContent: 'clip\nhttps://x.test/a',
+      scheduledAt: null,
+      durationSec: 10,
+      createdAt: '2026-12-19T00:00:00.000Z',
+    } as const
+    const svc = createInboxService({
+      imports: { setCaption } as unknown as VideoImportStore,
+      listVideos: async () => ({
+        items: [video],
+        total: 1,
+        pages: [],
+        counts: {
+          all: 1,
+          processing: 0,
+          needs_caption: 1,
+          draft: 0,
+          scheduled: 0,
+          published: 0,
+          failed: 0,
+        },
+      }),
+      targets: { update, schedule },
+      captionVideo: async () => 'Caption Gemini',
+      settings: { get: async () => ({ inboxDir: tmp }) },
+      pages: { list: async () => [] },
+      groups: { list: async () => [] },
+      rules: { getEffectiveRule: async () => null },
+      pools: { pick: async () => null },
+      posts: { create: vi.fn(), busyByPage: async () => ({}) },
+      mediaDir: tmp,
+      recent: { add: async () => {}, list: async () => [] },
+    })
+
+    const result = await svc.updateCaption('v1', 'Caption mới')
+
+    expect(setCaption).toHaveBeenCalledWith('v1', 'Caption mới', 'manual')
+    expect(update).toHaveBeenCalledWith('t1', {
+      renderedContent: 'Caption mới\nhttps://x.test/a',
+    })
+    expect(schedule).toHaveBeenCalledWith('t1')
+    expect(result).toEqual({
+      caption: 'Caption mới',
+      scheduledAt: '2026-12-20T01:30:00.000Z',
+      note: null,
+    })
   })
 })

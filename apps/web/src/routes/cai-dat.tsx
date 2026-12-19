@@ -1,7 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import type { SettingsResponse } from '@tap/shared'
 import { Alert, Button } from 'antd'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   detectTelegramChats,
   type SettingsPatch,
@@ -11,7 +10,7 @@ import {
 import { CleanupSettings } from '../features/settings/ui/CleanupSettings'
 import { GeminiSettings } from '../features/settings/ui/GeminiSettings'
 import { MetaAppGuide } from '../features/settings/ui/MetaAppGuide'
-import { SchedulingDefaults } from '../features/settings/ui/SchedulingDefaults'
+import { PostingSettings } from '../features/settings/ui/PostingSettings'
 import { SettingsForm } from '../features/settings/ui/SettingsForm'
 import { TelegramSettings } from '../features/settings/ui/TelegramSettings'
 import { useSaveSettings, useSettings } from '../features/settings/use-settings'
@@ -20,15 +19,12 @@ import {
   PageHeader,
   panelStyle,
   SectionTitle,
-  Segmented,
   usePalette,
 } from '../shared/ui/atoms/design'
 
 export const Route = createFileRoute('/cai-dat')({
   component: SettingsPage,
 })
-
-type CaptionSource = SettingsResponse['inboxCaptionSource']
 
 function Panel({
   title,
@@ -69,21 +65,41 @@ function Panel({
   )
 }
 
+function SubSection({
+  title,
+  note,
+  children,
+}: {
+  title: string
+  note: string
+  children: ReactNode
+}) {
+  const p = usePalette()
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+        flex: '1 1 320px',
+        minWidth: 0,
+      }}
+    >
+      <div>
+        <div style={{ fontSize: 16, fontWeight: 700 }}>{title}</div>
+        <div style={{ fontSize: 12, color: p.dim, marginTop: 2 }}>{note}</div>
+      </div>
+      {children}
+    </div>
+  )
+}
+
 function SettingsPage() {
   const p = usePalette()
   const settings = useSettings()
   const save = useSaveSettings()
   const onSave = (patch: SettingsPatch) => save.mutateAsync(patch)
   const s = settings.data
-  const [captionError, setCaptionError] = useState<string | null>(null)
-  const changeCaption = async (v: CaptionSource) => {
-    setCaptionError(null)
-    try {
-      await onSave({ inboxCaptionSource: v })
-    } catch (e) {
-      setCaptionError(e instanceof Error ? e.message : 'Có lỗi xảy ra')
-    }
-  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
@@ -142,32 +158,27 @@ function SettingsPage() {
                 onTest={testGeminiConnection}
               />
             </Panel>
-            <Panel title="Lịch mặc định">
-              <SchedulingDefaults settings={s} onSave={onSave} />
-            </Panel>
-            <Panel
-              title="Dọn file"
-              hint="File ảnh/video của bài đã đăng chiếm chỗ trên ổ đĩa."
-            >
-              <CleanupSettings settings={s} onSave={onSave} />
-            </Panel>
-            <Panel
-              title="Thư mục nhập"
-              hint="Tùy chọn này áp dụng cho ảnh. Video dùng caption từ Gemini hoặc tên file khi AI không tạo được caption."
-            >
-              <CaptionSource
-                value={s.inboxCaptionSource}
-                busy={save.isPending}
-                onChange={(v) => void changeCaption(v)}
-              />
-              {captionError && (
-                <Alert
-                  type="error"
-                  showIcon
-                  style={{ marginTop: 16 }}
-                  message={captionError}
-                />
-              )}
+            <Panel title="Vận hành">
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '28px 48px',
+                }}
+              >
+                <SubSection
+                  title="Bài lỡ giờ khi máy tắt"
+                  note="Giờ đăng chỉnh ở Fanpage, giãn cách nhiều trang ở Soạn bài, chống đăng trùng (thư mục nhóm) ở Kho nội dung."
+                >
+                  <PostingSettings settings={s} onSave={onSave} />
+                </SubSection>
+                <SubSection
+                  title="Dọn file đã đăng"
+                  note="File ảnh/video của bài đã đăng chiếm chỗ trên ổ đĩa."
+                >
+                  <CleanupSettings settings={s} onSave={onSave} />
+                </SubSection>
+              </div>
             </Panel>
           </>
         ) : (
@@ -175,31 +186,5 @@ function SettingsPage() {
         )}
       </div>
     </div>
-  )
-}
-
-function CaptionSource({
-  value,
-  busy,
-  onChange,
-}: {
-  value: CaptionSource
-  busy: boolean
-  onChange: (v: CaptionSource) => void
-}) {
-  return (
-    <Segmented<CaptionSource>
-      label="Nguồn caption"
-      stretch
-      value={value}
-      onChange={(v) => {
-        if (!busy) onChange(v)
-      }}
-      options={[
-        { value: 'pool_then_filename', label: 'Kho caption, hết thì tên file' },
-        { value: 'filename', label: 'Tên file' },
-        { value: 'empty', label: 'Để trống' },
-      ]}
-    />
   )
 }

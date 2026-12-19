@@ -50,6 +50,7 @@ function setup(rows: TargetRow[], failDelete: string[] = []) {
     },
     upcoming: async () => [],
     recentPublished: async () => [],
+    removeFromQueue: async () => [],
     failedCount: async () => 0,
   }
   const { graph, calls } = fakeGraph((c) => {
@@ -135,6 +136,7 @@ describe('fb-schedule-sync', () => {
       },
       upcoming: async () => [],
       recentPublished: async () => [],
+      removeFromQueue: async () => [],
       failedCount: async () => 0,
     }
     const { graph } = fakeGraph(() => ({ success: true }))
@@ -208,6 +210,7 @@ describe('fb-schedule-sync', () => {
       },
       upcoming: async () => [],
       recentPublished: async () => [],
+      removeFromQueue: async () => [],
       failedCount: async () => 0,
     }
     const { graph } = fakeGraph((c) => {

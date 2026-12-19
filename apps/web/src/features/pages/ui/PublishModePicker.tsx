@@ -26,6 +26,7 @@ export function PublishModePicker({
   pages,
   onChange,
   disabled = false,
+  note,
 }: {
   /** Các trang đang chọn; chế độ khác nhau ⇒ không thẻ nào được đánh dấu. */
   pages: Pick<PageDto, 'id' | 'publishMode'>[]
@@ -38,6 +39,8 @@ export function PublishModePicker({
     mode: PublishMode,
   ) => Promise<{ failed: PublishModeFailure[] }>
   disabled?: boolean
+  /** Chú thích sau "Ai giữ lịch?", vd "(mặc định cho trang chưa chọn)". */
+  note?: string
 }) {
   const p = usePalette()
   const [failed, setFailed] = useState<PublishModeFailure[]>([])
@@ -67,6 +70,7 @@ export function PublishModePicker({
         }}
       >
         Ai giữ lịch?
+        {note && <span style={{ fontWeight: 500, color: p.dim }}> {note}</span>}
         {value === null && (
           <span style={{ fontWeight: 500, color: p.dim }}>
             {' '}

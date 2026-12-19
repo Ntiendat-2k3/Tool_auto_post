@@ -84,7 +84,9 @@ export async function withGeminiVideo<T>(
       )
     }
     if (file.state !== 'ACTIVE' || file.uri !== remote)
-      throw fail('Gemini không xử lý được video này.')
+      throw fail(
+        'Gemini không xử lý được video này (file hỏng hoặc không phải MP4/MOV thật).',
+      )
     return await generate({ mimeType: mime, fileUri: remote })
   } catch (e) {
     if (e instanceof HttpError) throw e

@@ -1,6 +1,8 @@
+import { DownOutlined } from '@ant-design/icons'
 import { createFileRoute } from '@tanstack/react-router'
-import { Modal, message } from 'antd'
+import { Dropdown, Modal, message } from 'antd'
 import { useState } from 'react'
+import { z } from 'zod'
 import { usePages } from '../features/pages/use-pages'
 import {
   downloadTargetsCsv,
@@ -17,6 +19,7 @@ import {
 } from '../shared/ui/atoms/design'
 
 export const Route = createFileRoute('/hang-doi')({
+  validateSearch: z.object({ targetId: z.uuid().optional().catch(undefined) }),
   component: QueuePage,
 })
 
@@ -25,9 +28,14 @@ function formatMb(bytes: number): string {
 }
 
 function QueuePage() {
+  const { targetId } = Route.useSearch()
+  return <QueueView key={targetId} targetId={targetId} />
+}
+
+function QueueView({ targetId }: { targetId?: string }) {
   const p = usePalette()
   const pages = usePages()
-  const [filter, setFilter] = useState<TargetFilter>({})
+  const [filter, setFilter] = useState<TargetFilter>({ targetId })
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [backfillOpen, setBackfillOpen] = useState(false)
   const { cleanup } = useTargetMutations()
@@ -67,58 +75,65 @@ function QueuePage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
       <PageHeader
-        eyebrow={n === undefined ? 'Mọi bài đăng' : `Mọi bài đăng · ${n} trang`}
+        eyebrow={
+          targetId
+            ? 'Chi tiết bài đăng · Kho nội dung'
+            : n === undefined
+              ? 'Mọi bài đăng'
+              : `Mọi bài đăng · ${n} trang`
+        }
         title={
           <>
             Hàng đợi<Accent>.</Accent>
           </>
         }
         actions={
-          <>
-            <span
-              id="csv-hint"
-              style={{
-                alignSelf: 'center',
-                maxWidth: 200,
-                fontSize: 12,
-                lineHeight: 1.4,
-                color: p.dim,
-              }}
-            >
-              CSV theo bộ lọc trạng thái, trang, nhóm; không theo ô tìm kiếm.
-            </span>
-            <button
-              type="button"
-              aria-describedby="csv-hint"
-              onClick={() => downloadTargetsCsv(filter)}
-              style={outline}
-            >
-              Xuất CSV
-            </button>
-            <button
-              type="button"
-              disabled={selectedIds.length === 0}
-              onClick={() => setBackfillOpen(true)}
-              style={{
-                ...outline,
-                opacity: selectedIds.length === 0 ? 0.5 : 1,
-                cursor: selectedIds.length === 0 ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {selectedIds.length > 0
-                ? `Rải bù comment (${selectedIds.length})`
-                : 'Rải bù comment'}
-            </button>
-            <button
-              type="button"
-              disabled={cleanup.isPending}
-              onClick={confirmCleanup}
-              style={outline}
-            >
-              Dọn file đã đăng
-            </button>
-            <PillLink to="/soan-bai">+ Soạn bài</PillLink>
-          </>
+          targetId ? (
+            <PillLink to="/hang-doi">Xem tất cả bài</PillLink>
+          ) : (
+            <>
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    {
+                      key: 'csv',
+                      label: 'Xuất CSV',
+                      extra: 'theo bộ lọc trạng thái, trang, nhóm',
+                    },
+                    {
+                      key: 'backfill',
+                      disabled: selectedIds.length === 0,
+                      label:
+                        selectedIds.length > 0
+                          ? `Rải bù comment (${selectedIds.length} bài)`
+                          : 'Rải bù comment',
+                      extra:
+                        selectedIds.length === 0
+                          ? 'tích chọn bài trước'
+                          : undefined,
+                    },
+                    {
+                      key: 'cleanup',
+                      label: 'Dọn file đã đăng',
+                      disabled: cleanup.isPending,
+                    },
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'csv') downloadTargetsCsv(filter)
+                    else if (key === 'backfill') setBackfillOpen(true)
+                    else if (key === 'cleanup') confirmCleanup()
+                  },
+                }}
+              >
+                <button type="button" style={outline}>
+                  Công cụ{' '}
+                  <DownOutlined style={{ fontSize: 12, marginLeft: 6 }} />
+                </button>
+              </Dropdown>
+              <PillLink to="/soan-bai">+ Soạn bài</PillLink>
+            </>
+          )
         }
       />
       <QueueTable

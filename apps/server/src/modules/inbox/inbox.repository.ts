@@ -2,13 +2,13 @@ import { desc, lt, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { inboxRecent } from '../../db/schema'
 
-export const MAX_RECENT = 50
+export const MAX_RECENT = 500
 
 export type InboxRecent = { file: string; result: string; at: string }
 
 export type InboxRecentStore = {
   add(entry: InboxRecent): Promise<void>
-  /** Mới nhất trước, tối đa 50. */
+  /** Mới nhất trước, tối đa MAX_RECENT dòng. */
   list(): Promise<InboxRecent[]>
 }
 

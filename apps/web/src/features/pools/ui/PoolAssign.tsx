@@ -485,7 +485,7 @@ function StrategyPoolPicker({
   )
 }
 
-function CommentConfigFields({
+export function CommentConfigFields({
   ownerType,
   allPools,
   draft,
@@ -769,7 +769,7 @@ function CommentConfigFields({
   )
 }
 
-/** Khối chọn chế độ lấy nội dung và kho tương ứng, dùng chung cho PoolAssign và BulkContentConfigModal. */
+/** Khối chọn chế độ lấy nội dung và kho tương ứng, dùng trong PoolAssign. */
 export function ContentConfigFields({
   kind,
   ownerType,

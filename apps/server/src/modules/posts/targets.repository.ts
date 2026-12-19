@@ -1,7 +1,7 @@
 import type { PostKind, TargetCommentDto, TargetStatus } from '@tap/shared'
-import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
-import { pages, posts, postTargets } from '../../db/schema'
+import { pages, posts, postTargetComments, postTargets } from '../../db/schema'
 import { toMediaUrl } from '../pools/comment-resolver'
 import {
   createTargetCommentsRepository,
@@ -51,7 +51,9 @@ export type TargetPatch = Partial<{
 }>
 
 export type TargetsRepository = {
+  removeFromQueue(ids: string[]): Promise<string[]>
   list(filter: {
+    targetId?: string
     pageId?: string
     status?: TargetStatus
     groupId?: string
@@ -124,6 +126,7 @@ export function createTargetsRepository(
   },
 ): TargetsRepository {
   const targetComments = deps?.targetComments
+  const inQueue = isNull(postTargets.removedFromQueueAt)
 
   const base = () =>
     db
@@ -142,8 +145,55 @@ export function createTargetsRepository(
   }
 
   return {
-    async list({ pageId, status, groupId, limit = 500 }) {
+    async removeFromQueue(ids) {
+      if (!ids.length) return []
+      return db.transaction(async (tx) => {
+        const now = new Date()
+        // Cùng một UPDATE kiểm tra trạng thái và hủy lịch để tránh tranh chấp
+        // với worker đang chuyển queued sang publishing.
+        const removed = await tx
+          .update(postTargets)
+          .set({
+            removedFromQueueAt: now,
+            updatedAt: now,
+            status: sql`case when ${postTargets.status} = 'published' then 'published' else 'cancelled' end`,
+          })
+          .where(
+            and(
+              inQueue,
+              inArray(postTargets.id, ids),
+              inArray(postTargets.status, [
+                'draft',
+                'queued',
+                'failed',
+                'missed',
+                'cancelled',
+                'published',
+              ]),
+            ),
+          )
+          .returning({ id: postTargets.id, status: postTargets.status })
+        const cancelled = removed
+          .filter((r) => r.status === 'cancelled')
+          .map((r) => r.id)
+        if (cancelled.length) {
+          await tx
+            .update(postTargetComments)
+            .set({ status: 'cancelled', updatedAt: now })
+            .where(
+              and(
+                inArray(postTargetComments.targetId, cancelled),
+                inArray(postTargetComments.status, ['pending', 'failed']),
+              ),
+            )
+        }
+        return removed.map((r) => r.id)
+      })
+    },
+    async list({ targetId, pageId, status, groupId, limit = 500 }) {
       const conds = [
+        inQueue,
+        targetId ? eq(postTargets.id, targetId) : undefined,
         pageId ? eq(postTargets.pageId, pageId) : undefined,
         status ? eq(postTargets.status, status) : undefined,
         groupId ? eq(pages.groupId, groupId) : undefined,
@@ -156,21 +206,23 @@ export function createTargetsRepository(
     },
     async get(id) {
       if (!UUID.test(id)) return null
-      const rows = await base().where(eq(postTargets.id, id))
+      const rows = await base().where(and(inQueue, eq(postTargets.id, id)))
       const withComments = await attachComments(rows)
       return withComments[0] ?? null
     },
     async getMany(ids) {
       const validIds = [...new Set(ids)].filter((id) => UUID.test(id))
       if (validIds.length === 0) return []
-      const rows = await base().where(inArray(postTargets.id, validIds))
+      const rows = await base().where(
+        and(inQueue, inArray(postTargets.id, validIds)),
+      )
       return attachComments(rows)
     },
     async lockTargetsForUpdate(ids) {
       const validIds = [...new Set(ids)].filter((id) => UUID.test(id))
       if (validIds.length === 0) return []
       const rows = await base()
-        .where(inArray(postTargets.id, validIds))
+        .where(and(inQueue, inArray(postTargets.id, validIds)))
         .orderBy(asc(postTargets.id))
         .for('update', { of: postTargets })
       return attachComments(rows)
@@ -181,7 +233,11 @@ export function createTargetsRepository(
         .update(postTargets)
         .set({ ...patch, updatedAt: new Date() })
         .where(
-          and(eq(postTargets.id, id), inArray(postTargets.status, statuses)),
+          and(
+            inQueue,
+            eq(postTargets.id, id),
+            inArray(postTargets.status, statuses),
+          ),
         )
         .returning({ id: postTargets.id })
       return rows.length > 0

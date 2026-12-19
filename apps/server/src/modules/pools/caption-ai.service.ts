@@ -11,7 +11,6 @@ import {
 } from '@tap/shared'
 import { z } from 'zod'
 import { HttpError } from '../../lib/http-error'
-import { scrubToken } from '../facebook/graph-error'
 import type { MediaService } from '../media/media.service'
 import type { SettingsService } from '../settings/settings.service'
 import type { PoolsRepository } from './pools.repository'
@@ -118,7 +117,7 @@ export function createCaptionAiService({
     return { apiKey, model }
   }
   async function call(
-    body?: unknown,
+    body: unknown,
     credentials?: { apiKey: string; model: string },
   ) {
     const { apiKey, model } = credentials ?? (await config())
@@ -126,29 +125,48 @@ export function createCaptionAiService({
       'https://generativelanguage.googleapis.com/v1beta/models/' +
       encodeURIComponent(model)
     try {
-      const response = await request(body ? `${url}:generateContent` : url, {
-        method: body ? 'POST' : 'GET',
+      const response = await request(`${url}:generateContent`, {
+        method: 'POST',
         headers: {
           'x-goog-api-key': apiKey,
           'Content-Type': 'application/json',
         },
-        body: body ? JSON.stringify(body) : undefined,
+        body: JSON.stringify(body),
         redirect: 'error',
         signal: AbortSignal.timeout(credentials ? 180000 : 60000),
       })
-      if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`)
-      if (!body) return { model, texts: [] }
+      if (response.status === 404)
+        throw new HttpError(
+          502,
+          'gemini_model_unavailable',
+          'Mô hình Gemini không khả dụng cho khóa hiện tại (HTTP 404). Hãy đổi mô hình trong Cài đặt → Gemini AI.',
+        )
+      if (!response.ok) {
+        const reason =
+          response.status === 429
+            ? 'Gemini đã hết hạn mức hoặc nhận quá nhiều yêu cầu'
+            : [401, 403].includes(response.status)
+              ? 'Gemini từ chối truy cập. Hãy kiểm tra khóa API'
+              : 'Gemini không tạo được nội dung'
+        throw new HttpError(
+          502,
+          'gemini_request_failed',
+          `${reason} (HTTP ${response.status}).`,
+        )
+      }
       const raw: unknown = await response.json().catch(() => {
         throw invalid()
       })
       return { model, texts: decode(raw) }
     } catch (error) {
-      const message = scrubToken(
-        error instanceof Error ? error.message : 'Lỗi Gemini',
-        [apiKey],
+      if (error instanceof HttpError) throw error
+      throw new HttpError(
+        502,
+        'gemini_request_failed',
+        error instanceof Error && error.name === 'TimeoutError'
+          ? 'Gemini phản hồi quá lâu.'
+          : 'Không kết nối được với Gemini.',
       )
-      if (error instanceof HttpError) throw invalid(message)
-      throw new HttpError(502, 'gemini_request_failed', message)
     }
   }
   return {
@@ -197,7 +215,16 @@ export function createCaptionAiService({
       return { ready: Boolean(apiKey), source, model }
     },
     async testConnection() {
-      const { model } = await call()
+      const { model } = await call({
+        contents: [
+          { parts: [{ text: 'Return one caption containing only OK.' }] },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: schema,
+          temperature: 0,
+        },
+      })
       return { ok: true, model }
     },
     async getPoolContext(poolId: string) {

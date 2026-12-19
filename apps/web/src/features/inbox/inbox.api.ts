@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type VideoFilters, videoListSchema } from '@tap/shared'
+import {
+  type VideoFilters,
+  videoCaptionResultSchema,
+  videoListSchema,
+} from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
 import { saveSettingsPatch } from '../settings/settings.api'
@@ -43,11 +47,12 @@ export async function changeInboxDir(inboxDir: string) {
   return saved
 }
 
-export function useInbox() {
+export function useInbox(refetchInterval = 15_000) {
   return useQuery({
     queryKey: ['inbox'],
     queryFn: fetchInbox,
-    refetchInterval: 15_000,
+    refetchInterval,
+    refetchOnWindowFocus: 'always',
   })
 }
 
@@ -66,7 +71,7 @@ export function useInboxVideos(filters: VideoFilters, enabled = true) {
       })
     },
     refetchInterval: ({ state }) =>
-      state.data?.counts.analyzing ? 3000 : 15000,
+      state.data?.counts.processing ? 3000 : 15000,
     refetchOnWindowFocus: 'always',
   })
 }
@@ -74,6 +79,9 @@ export function useInboxVideos(filters: VideoFilters, enabled = true) {
 export function useInboxActions() {
   const qc = useQueryClient()
   const refresh = () => qc.invalidateQueries({ queryKey: ['inbox'] })
+  // Caption mới có thể xếp lịch bài nháp nên làm mới cả Hàng đợi.
+  const refreshAll = () =>
+    Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['targets'] })])
   const sync = useMutation({ mutationFn: syncInbox, onSuccess: refresh })
   const open = useMutation({ mutationFn: openInbox })
   const changeDir = useMutation({
@@ -83,5 +91,38 @@ export function useInboxActions() {
       await refresh()
     },
   })
-  return { sync, open, changeDir }
+  const removeVideos = useMutation({
+    mutationFn: (videoIds: string[]) =>
+      http('/api/inbox/videos/remove', {
+        method: 'POST',
+        json: { videoIds },
+        schema: z.object({ removed: z.number(), skipped: z.number() }),
+      }),
+    onSuccess: refresh,
+  })
+  const updateCaption = useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) =>
+      http(`/api/inbox/videos/${encodeURIComponent(id)}/caption`, {
+        method: 'PATCH',
+        json: { text },
+        schema: videoCaptionResultSchema,
+      }),
+    onSuccess: refreshAll,
+  })
+  const regenerateCaption = useMutation({
+    mutationFn: (id: string) =>
+      http(`/api/inbox/videos/${encodeURIComponent(id)}/regenerate-caption`, {
+        method: 'POST',
+        schema: videoCaptionResultSchema,
+      }),
+    onSuccess: refreshAll,
+  })
+  return {
+    sync,
+    open,
+    changeDir,
+    removeVideos,
+    updateCaption,
+    regenerateCaption,
+  }
 }

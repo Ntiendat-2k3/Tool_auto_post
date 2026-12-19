@@ -101,6 +101,7 @@ const app = createApp({
       updateIf: async () => false,
       upcoming: async () => [],
       recentPublished: async () => [],
+      removeFromQueue: async () => [],
       failedCount: async () => 0,
     },
     posts: { get: async () => null },

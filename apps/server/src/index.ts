@@ -20,7 +20,10 @@ import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
 import { createVideoImportsRepository } from './modules/inbox/video-imports.repository'
 import { videoCaptioner } from './modules/inbox/video-library'
-import { createVideoListRepository } from './modules/inbox/video-list.repository'
+import {
+  createVideoListRepository,
+  removeLibraryVideos,
+} from './modules/inbox/video-list.repository'
 import { createMediaCleanup } from './modules/media/cleanup'
 import { createMediaService } from './modules/media/media.service'
 import { createBioService } from './modules/pages/bio.service'
@@ -59,6 +62,7 @@ const {
   rules,
   pools,
   alerts,
+  insights,
   makeTelegramClient,
   rulesRepo,
   postsRepo,
@@ -83,8 +87,23 @@ const postsService = createPostsService({
   enqueue,
 })
 
+const targetsService = createTargetsService({
+  targets: targetsRepo,
+  posts: postsRepo,
+  pages,
+  enqueue,
+  enqueueBackfill: (id, at) => enqueueBackfillComment(boss, id, at),
+  rules: rulesRepo,
+  busyByPage: postsRepo.busyByPage,
+  fbSync,
+  targetComments,
+  pools,
+  linkFormat,
+})
+
 const mediaService = createMediaService({ repo: mediaRepo, mediaDir })
 const app = createApp({
+  insights,
   captionAi,
   bio: createBioService({
     repo: bioRepo,
@@ -94,17 +113,19 @@ const app = createApp({
   inbox: createInboxService({
     imports: createVideoImportsRepository(db),
     listVideos: createVideoListRepository(db),
+    removeVideos: (ids) => removeLibraryVideos(db, ids),
     captionVideo: videoCaptioner(captionAi, mediaService),
+    targets: targetsService,
     settings,
     pages,
     groups,
     rules: rulesRepo,
     pools,
     linkFormat,
-    media: mediaRepo,
     posts: {
       create: postsService.create,
       busyByPage: postsRepo.busyByPage,
+      sameVideoHistory: postsRepo.sameVideoHistory,
     },
     mediaDir,
     recent: createInboxRecentStore(db),
@@ -126,19 +147,7 @@ const app = createApp({
     log: (m) => console.log(`[media] ${m}`),
   }),
   posts: postsService,
-  targets: createTargetsService({
-    targets: targetsRepo,
-    posts: postsRepo,
-    pages,
-    enqueue,
-    enqueueBackfill: (id, at) => enqueueBackfillComment(boss, id, at),
-    rules: rulesRepo,
-    busyByPage: postsRepo.busyByPage,
-    fbSync,
-    targetComments,
-    pools,
-    linkFormat,
-  }),
+  targets: targetsService,
   allowedHosts,
   webDistDir: resolve(import.meta.dirname, '../../web/dist'),
 })

@@ -1,3 +1,4 @@
+import { DeleteOutlined } from '@ant-design/icons'
 import type { PageDto, PageStatus } from '@tap/shared'
 import { type CSSProperties, useEffect, useRef } from 'react'
 import type { Palette } from '../../../app/theme'
@@ -36,6 +37,7 @@ export function PagesTable({
   onBio,
   onCheck,
   onToggle,
+  onRemove,
 }: {
   pages: PageDto[]
   selectedIds: string[]
@@ -50,6 +52,7 @@ export function PagesTable({
   onBio?: (page: PageDto) => void
   onCheck: (id: string) => void
   onToggle: (page: PageDto) => void
+  onRemove?: (page: PageDto) => void
 }) {
   const p = usePalette()
   // Kéo chuột qua các thẻ để chọn nhiều: nhớ thẻ bắt đầu và đã kéo hay chưa.
@@ -190,8 +193,21 @@ export function PagesTable({
                   gap: 4,
                 }}
               >
-                <span style={{ fontSize: 17, fontWeight: 700 }}>
-                  {page.name}
+                <span
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ fontSize: 17, fontWeight: 700 }}>
+                    {page.name}
+                  </span>
+                  <ModeTag mode={page.publishMode} />
+                  <Tag color={color} bg={`${color}24`}>
+                    {st.tag}
+                  </Tag>
                 </span>
                 <span style={{ fontSize: 13, color: p.muted }}>
                   {ruleSummary[page.id] ?? '…'} · {pending} bài chờ · {group}
@@ -215,15 +231,11 @@ export function PagesTable({
                   Tiểu sử
                 </button>
               )}
-              <ModeTag mode={page.publishMode} />
-              <Tag color={color} bg={`${color}24`}>
-                {st.tag}
-              </Tag>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => onCheck(page.id)}
-                style={{ ...smallBtn(busy), marginLeft: 6 }}
+                style={smallBtn(busy)}
               >
                 {busy ? 'Đang kiểm tra...' : 'Kiểm tra'}
               </button>
@@ -235,6 +247,18 @@ export function PagesTable({
               >
                 {page.status === 'disabled' ? 'Bật' : 'Tắt'}
               </button>
+              {onRemove && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Xóa ${page.name} khỏi ứng dụng`}
+                  title="Xóa khỏi ứng dụng"
+                  onClick={() => onRemove(page)}
+                  style={{ ...smallBtn(busy), color: p.rose }}
+                >
+                  <DeleteOutlined />
+                </button>
+              )}
             </div>
           </div>
         )

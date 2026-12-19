@@ -10,12 +10,14 @@ import { csvFilename, toCsv } from './export-csv'
 import type { TargetsService } from './targets.service'
 
 const filterSchema = z.object({
+  targetId: z.uuid().optional(),
   pageId: z.string().min(1).optional(),
   status: z.enum(TARGET_STATUSES).optional(),
   groupId: z.string().min(1).optional(),
 })
 const queryFilter = (c: { req: { query(k: string): string | undefined } }) =>
   parse(filterSchema, {
+    targetId: c.req.query('targetId'),
     pageId: c.req.query('pageId'),
     status: c.req.query('status'),
     groupId: c.req.query('groupId'),
@@ -23,6 +25,7 @@ const queryFilter = (c: { req: { query(k: string): string | undefined } }) =>
 /** Mức trần an toàn cho xuất CSV (danh sách thường vẫn giới hạn 500). */
 const EXPORT_LIMIT = 50_000
 const retryBody = z.object({ at: z.iso.datetime().optional() })
+const removeBody = z.object({ targetIds: z.array(z.uuid()).min(1).max(500) })
 
 export function targetsRoutes(svc: TargetsService) {
   return new Hono()
@@ -35,6 +38,10 @@ export function targetsRoutes(svc: TargetsService) {
           'content-disposition': `attachment; filename="${csvFilename(new Date())}"`,
         },
       })
+    })
+    .post('/remove', async (c) => {
+      const { targetIds } = parse(removeBody, await readJson(c))
+      return c.json(await svc.removeFromQueue(targetIds))
     })
     .post('/backfill-comment', async (c) =>
       c.json(

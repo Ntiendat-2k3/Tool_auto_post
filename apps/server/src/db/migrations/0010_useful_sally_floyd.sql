@@ -1,0 +1,2 @@
+ALTER TABLE "video_imports" DROP CONSTRAINT "video_imports_sha256_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "video_imports_moving_source_idx" ON "video_imports" USING btree ("source_path") WHERE "video_imports"."stage" = 'moving';

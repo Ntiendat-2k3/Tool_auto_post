@@ -195,6 +195,13 @@ export function createPagesService(deps: {
       return Promise.all((await repo.getMany(ids)).map(withRule))
     },
 
+    async removeMany(pageIds: string[]) {
+      if (!repo.removeMany) throw new Error('Chưa kết nối kho trang')
+      const ids = [...new Set(pageIds)]
+      const removed = await repo.removeMany(ids)
+      return { removed: removed.length, skipped: ids.length - removed.length }
+    },
+
     async list(): Promise<PageDto[]> {
       const [rows, pageRules] = await Promise.all([
         repo.list(),

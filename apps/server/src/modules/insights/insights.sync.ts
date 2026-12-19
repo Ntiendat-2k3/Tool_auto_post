@@ -1,0 +1,517 @@
+import type { GraphClient } from '../facebook/graph-client'
+import { GraphError } from '../facebook/graph-error'
+
+/** Cron 3 giờ một lần: số liệu Facebook cập nhật chậm, gọi dày hơn chỉ tốn hạn mức. */
+export const INSIGHTS_SYNC_CRON = '15 */3 * * *'
+const DAYS = 30
+const PAGE_SIZE = 50
+/** Chặn trên để một trang đăng quá dày không làm một lượt đồng bộ kéo dài vô hạn. */
+const MAX_POSTS = 500
+
+export type DailyRow = {
+  pageId: string
+  day: string
+  followers?: number | null
+  views?: number | null
+  reach?: number | null
+  engagements?: number | null
+  newFollows?: number | null
+  unfollows?: number | null
+}
+
+export type PostKind = 'reel' | 'video' | 'photo' | 'link' | 'text'
+
+export type VideoStats = {
+  plays: number | null
+  replays: number | null
+  followsGained: number | null
+  viewTimeMs: number | null
+  avgWatchMs: number | null
+  views3s: number | null
+  views60s: number | null
+  retention: number[] | null
+}
+
+export type PostRow = {
+  id: string
+  pageId: string
+  createdTime: Date
+  message: string | null
+  picture: string | null
+  permalink: string | null
+  kind: PostKind
+  videoId: string | null
+  lengthSec: number | null
+  views: number | null
+  viewers: number | null
+  reactions: number
+  comments: number
+  shares: number
+} & VideoStats
+
+export type InsightsRepo = {
+  upsertDaily(rows: DailyRow[]): Promise<void>
+  upsertPosts(rows: PostRow[]): Promise<void>
+  setSync(pageId: string, at: Date, error: string | null): Promise<void>
+}
+
+type DailyField =
+  | 'followers'
+  | 'views'
+  | 'reach'
+  | 'engagements'
+  | 'newFollows'
+  | 'unfollows'
+
+/**
+ * Meta đổi tên chỉ số nhiều lần (impressions → views, fans → follows).
+ * Thử lần lượt, tên nào được nhận thì dùng.
+ */
+const PAGE_METRICS: Record<DailyField, string[]> = {
+  // Tổng follower cuối mỗi ngày: có lịch sử 30 ngày ngay lần đồng bộ đầu.
+  followers: ['page_follows', 'page_fans'],
+  views: ['page_media_view', 'page_impressions'],
+  reach: ['page_total_media_view_unique', 'page_impressions_unique'],
+  engagements: ['page_post_engagements'],
+  newFollows: [
+    'page_daily_follows_unique',
+    'page_daily_follows',
+    'page_fan_adds_unique',
+  ],
+  unfollows: ['page_daily_unfollows_unique', 'page_daily_unfollows'],
+}
+/**
+ * Chỉ số lấy kèm danh sách bài/video (field expansion: một lần gọi cho cả lô).
+ * Một tên sai làm hỏng cả lần gọi, nên mỗi nhóm có bản dự phòng gồm tên đã
+ * kiểm chứng; hết dự phòng thì lấy bài không kèm số liệu.
+ */
+const POST_INSIGHT_SETS = [
+  ['post_media_view', 'post_total_media_view_unique'],
+  ['post_impressions', 'post_impressions_unique'],
+]
+const VIDEO_INSIGHT_SETS = [
+  [
+    'blue_reels_play_count',
+    'fb_reels_replay_count',
+    'post_video_avg_time_watched',
+    'post_video_view_time',
+    'post_video_followers',
+    'post_video_retention_graph',
+    'total_video_views',
+    'total_video_avg_time_watched',
+    'total_video_view_total_time',
+    'total_video_60s_excludes_shorter_views',
+  ],
+  [
+    'blue_reels_play_count',
+    'fb_reels_replay_count',
+    'post_video_avg_time_watched',
+    'post_video_view_time',
+    'post_video_followers',
+    'post_video_retention_graph',
+  ],
+]
+/** Trường số liệu video ← các tên chỉ số theo thứ tự ưu tiên (reel trước, video thường sau). */
+const VIDEO_FIELDS: Record<Exclude<keyof VideoStats, 'retention'>, string[]> = {
+  plays: ['blue_reels_play_count', 'total_video_views'],
+  replays: ['fb_reels_replay_count'],
+  followsGained: ['post_video_followers'],
+  viewTimeMs: ['post_video_view_time', 'total_video_view_total_time'],
+  avgWatchMs: ['post_video_avg_time_watched', 'total_video_avg_time_watched'],
+  views3s: ['total_video_views'],
+  views60s: ['total_video_60s_excludes_shorter_views'],
+}
+
+type InsightsResponse = {
+  data?: { name: string; values?: { value: unknown; end_time?: string }[] }[]
+}
+type Insight = {
+  name: string
+  period?: string
+  values?: { value: unknown }[]
+}
+type Paged<T> = {
+  data?: T[]
+  paging?: { cursors?: { after?: string }; next?: string }
+}
+type FbPost = {
+  id: string
+  message?: string
+  created_time: string
+  full_picture?: string
+  permalink_url?: string
+  status_type?: string
+  attachments?: {
+    data?: { media_type?: string; type?: string; target?: { id?: string } }[]
+  }
+  shares?: { count?: number }
+  comments?: { summary?: { total_count?: number } }
+  reactions?: { summary?: { total_count?: number } }
+  insights?: { data?: Insight[] }
+}
+type FbVideo = {
+  id: string
+  length?: number
+  created_time?: string
+  video_insights?: { data?: Insight[] }
+}
+
+/** Giá trị trọn đời của một chỉ số (Facebook có thể trả kèm bản theo ngày). */
+function lifetime(list: Insight[] | undefined, name: string): unknown {
+  const all = (list ?? []).filter((i) => i.name === name)
+  const pick = all.find((i) => i.period === 'lifetime') ?? all[0]
+  return pick?.values?.[0]?.value
+}
+
+/** {"0":1,"1":0.8,...} → [1, 0.8, ...] theo thứ tự mốc. */
+function retentionOf(v: unknown): number[] | null {
+  if (!v || typeof v !== 'object') return null
+  const pts = Object.entries(v as Record<string, unknown>)
+    .map(([k, x]) => [Number(k), num(x)] as const)
+    .filter(
+      (e): e is readonly [number, number] =>
+        Number.isFinite(e[0]) && e[1] !== null,
+    )
+    .sort((a, b) => a[0] - b[0])
+  return pts.length ? pts.map((e) => e[1]) : null
+}
+
+function kindOf(
+  p: FbPost,
+  reelIds: Set<string>,
+): { kind: PostKind; videoId: string | null } {
+  const a = p.attachments?.data?.[0]
+  const media = a?.media_type ?? ''
+  if (media === 'video' || p.status_type === 'added_video') {
+    const videoId = a?.target?.id ?? null
+    return { kind: videoId && reelIds.has(videoId) ? 'reel' : 'video', videoId }
+  }
+  if (
+    media === 'photo' ||
+    media === 'album' ||
+    p.status_type === 'added_photos'
+  )
+    return { kind: 'photo', videoId: null }
+  if (media === 'link' || a?.type === 'share')
+    return { kind: 'link', videoId: null }
+  return { kind: 'text', videoId: null }
+}
+
+export function videoStatsOf(list: Insight[] | undefined): VideoStats {
+  const out = {
+    retention: retentionOf(lifetime(list, 'post_video_retention_graph')),
+  } as VideoStats
+  for (const [field, names] of Object.entries(VIDEO_FIELDS) as [
+    keyof typeof VIDEO_FIELDS,
+    string[],
+  ][]) {
+    out[field] = null
+    for (const n of names) {
+      const v = num(lifetime(list, n))
+      if (v !== null) {
+        out[field] = v
+        break
+      }
+    }
+  }
+  return out
+}
+
+const EMPTY_VIDEO: VideoStats = {
+  plays: null,
+  replays: null,
+  followsGained: null,
+  viewTimeMs: null,
+  avgWatchMs: null,
+  views3s: null,
+  views60s: null,
+  retention: null,
+}
+
+const VN_OFFSET_MS = 7 * 3_600_000
+
+/** Ngày (YYYY-MM-DD, giờ VN) mà một giá trị period=day thuộc về; end_time là cuối ngày. */
+export function dayOf(endTime: string): string {
+  const t = new Date(endTime).getTime() - 1000 + VN_OFFSET_MS
+  return new Date(t).toISOString().slice(0, 10)
+}
+
+export function todayVn(now: Date): string {
+  return new Date(now.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+/** Lỗi phải dừng cả trang (token hỏng, bị giới hạn) chứ không thử chỉ số khác. */
+function isFatal(e: unknown): boolean {
+  return (
+    e instanceof GraphError &&
+    (e.kind === 'token' || e.kind === 'rate_limit' || e.kind === 'network')
+  )
+}
+
+function describe(e: unknown): string {
+  if (e instanceof GraphError) {
+    if (e.kind === 'token') return 'Token hết hạn hoặc bị thu hồi'
+    if (e.kind === 'rate_limit') return 'Facebook đang giới hạn số lần gọi'
+    if (e.kind === 'permission')
+      return 'Token thiếu quyền read_insights (nhập lại token có quyền này)'
+    return e.fbMessage ?? e.message
+  }
+  return e instanceof Error ? e.message : String(e)
+}
+
+export function createInsightsSync(deps: {
+  graph: GraphClient
+  listPages: () => Promise<{ id: string; token: string }[]>
+  repo: InsightsRepo
+  now?: () => Date
+  log?: (msg: string) => void
+}) {
+  const now = deps.now ?? (() => new Date())
+  const log = deps.log ?? (() => {})
+  // Ghi nhớ tên chỉ số dùng được để lượt sau không phải thử lại tên đã bị bỏ.
+  const working = new Map<string, string>()
+
+  async function firstWorking<T>(
+    key: string,
+    names: string[],
+    call: (name: string) => Promise<T>,
+  ): Promise<{ value: T | null; error: unknown }> {
+    const known = working.get(key)
+    const order = known ? [known, ...names.filter((n) => n !== known)] : names
+    let lastError: unknown = null
+    for (const name of order) {
+      try {
+        const value = await call(name)
+        working.set(key, name)
+        return { value, error: null }
+      } catch (e) {
+        if (isFatal(e)) throw e
+        lastError = e
+      }
+    }
+    return { value: null, error: lastError }
+  }
+
+  /** Đọc hết các trang kết quả cho tới khi gặp mục cũ hơn mốc thời gian. */
+  async function pageThrough<T extends { created_time?: string }>(
+    path: string,
+    params: Record<string, string>,
+    token: string,
+    sinceSec: number,
+  ): Promise<T[]> {
+    const out: T[] = []
+    let after: string | undefined
+    while (out.length < MAX_POSTS) {
+      const res = await deps.graph.get<Paged<T>>(
+        path,
+        { ...params, limit: String(PAGE_SIZE), ...(after ? { after } : {}) },
+        token,
+      )
+      const items = res.data ?? []
+      let older = false
+      for (const it of items) {
+        const t = it.created_time
+          ? Date.parse(it.created_time) / 1000
+          : Number.POSITIVE_INFINITY
+        if (t < sinceSec) older = true
+        else out.push(it)
+      }
+      after = res.paging?.cursors?.after
+      if (older || !res.paging?.next || !after || items.length === 0) break
+    }
+    return out
+  }
+
+  /** Thử lần lượt các bộ chỉ số; bộ đầu tiên được nhận thì dùng (và nhớ cho lượt sau). */
+  async function withInsightSets<T>(
+    key: string,
+    sets: string[][],
+    call: (metrics: string[] | null) => Promise<T>,
+  ): Promise<T> {
+    const names = [...sets.map((x) => x.join(',')), '']
+    const { value, error } = await firstWorking(key, names, (n) =>
+      call(n ? n.split(',') : null),
+    )
+    if (value === null) throw error
+    return value
+  }
+
+  async function syncPosts(
+    page: { id: string; token: string },
+    sinceSec: number,
+  ): Promise<PostRow[]> {
+    const base =
+      'id,message,created_time,full_picture,permalink_url,status_type,attachments{media_type,type,target},shares,comments.summary(true).limit(0),reactions.summary(true).limit(0)'
+    const posts = await withInsightSets('post:list', POST_INSIGHT_SETS, (m) =>
+      pageThrough<FbPost>(
+        `/${page.id}/published_posts`,
+        {
+          fields: m
+            ? `${base},insights.metric(${m.join(',')}){name,period,values}`
+            : base,
+          since: String(sinceSec),
+        },
+        page.token,
+        sinceSec,
+      ),
+    )
+    const postNames = (p: FbPost) => {
+      const list = p.insights?.data
+      const first = (names: string[]) => {
+        for (const n of names) {
+          const v = num(lifetime(list, n))
+          if (v !== null) return v
+        }
+        return null
+      }
+      return {
+        views: first(POST_INSIGHT_SETS.map((x) => x[0] as string)),
+        viewers: first(POST_INSIGHT_SETS.map((x) => x[1] as string)),
+      }
+    }
+
+    const hasVideo = posts.some((p) => kindOf(p, new Set()).videoId)
+    const videos = new Map<string, FbVideo>()
+    const reelIds = new Set<string>()
+    if (hasVideo) {
+      // Video cũ hơn mốc vẫn có thể gắn với bài mới (hiếm), nên lùi thêm 1 ngày.
+      const vids = await withInsightSets(
+        'video:list',
+        VIDEO_INSIGHT_SETS,
+        (m) =>
+          pageThrough<FbVideo>(
+            `/${page.id}/videos`,
+            {
+              fields: m
+                ? `id,length,created_time,video_insights.metric(${m.join(',')}){name,period,values}`
+                : 'id,length,created_time',
+            },
+            page.token,
+            sinceSec - 86_400,
+          ),
+      )
+      for (const v of vids) videos.set(v.id, v)
+      try {
+        const reels = await pageThrough<{ id: string; created_time?: string }>(
+          `/${page.id}/video_reels`,
+          { fields: 'id,created_time' },
+          page.token,
+          sinceSec - 86_400,
+        )
+        for (const x of reels) reelIds.add(x.id)
+      } catch (e) {
+        if (isFatal(e)) throw e
+      }
+    }
+
+    return posts.map((p) => {
+      const { kind, videoId } = kindOf(p, reelIds)
+      const v = videoId ? videos.get(videoId) : undefined
+      return {
+        id: p.id,
+        pageId: page.id,
+        createdTime: new Date(p.created_time),
+        message: p.message ?? null,
+        picture: p.full_picture ?? null,
+        permalink: p.permalink_url ?? null,
+        kind,
+        videoId,
+        lengthSec: num(v?.length),
+        ...postNames(p),
+        reactions: p.reactions?.summary?.total_count ?? 0,
+        comments: p.comments?.summary?.total_count ?? 0,
+        shares: p.shares?.count ?? 0,
+        ...(v ? videoStatsOf(v.video_insights?.data) : EMPTY_VIDEO),
+      }
+    })
+  }
+
+  async function syncPage(page: { id: string; token: string }) {
+    const at = now()
+    const since = Math.floor(at.getTime() / 1000) - DAYS * 86_400
+    const until = Math.floor(at.getTime() / 1000)
+    const byDay = new Map<string, DailyRow>()
+    const row = (day: string) => {
+      let r = byDay.get(day)
+      if (!r) {
+        r = { pageId: page.id, day }
+        byDay.set(day, r)
+      }
+      return r
+    }
+    const problems: string[] = []
+    let gotValues = false
+
+    const info = await deps.graph.get<{ followers_count?: number }>(
+      `/${page.id}`,
+      { fields: 'followers_count' },
+      page.token,
+    )
+    for (const field of Object.keys(PAGE_METRICS) as DailyField[]) {
+      const { value, error } = await firstWorking(
+        `page:${field}`,
+        PAGE_METRICS[field],
+        (metric) =>
+          deps.graph.get<InsightsResponse>(
+            `/${page.id}/insights`,
+            {
+              metric,
+              period: 'day',
+              since: String(since),
+              until: String(until),
+            },
+            page.token,
+          ),
+      )
+      if (!value) {
+        problems.push(describe(error))
+        continue
+      }
+      for (const v of value.data?.[0]?.values ?? []) {
+        if (v.end_time) {
+          row(dayOf(v.end_time))[field] = num(v.value)
+          gotValues = true
+        }
+      }
+    }
+    if (!gotValues && problems.length === 0)
+      problems.push(
+        'Facebook chưa có số liệu cho trang này (trang còn ít người theo dõi, hoặc token thiếu quyền read_insights)',
+      )
+    // Số follower hiện tại chính xác hơn số theo ngày (Facebook chốt chậm).
+    const current = num(info.followers_count)
+    if (current !== null) row(todayVn(at)).followers = current
+    await deps.repo.upsertDaily([...byDay.values()])
+
+    const rows = await syncPosts(page, since)
+    await deps.repo.upsertPosts(rows)
+    const error = problems.length ? [...new Set(problems)].join('; ') : null
+    await deps.repo.setSync(page.id, at, error)
+  }
+
+  let running: Promise<void> | null = null
+  /** Đồng bộ mọi trang; lỗi một trang không chặn trang khác. Gọi trùng thì dùng lượt đang chạy. */
+  function run(): Promise<void> {
+    running ??= (async () => {
+      try {
+        for (const page of await deps.listPages()) {
+          try {
+            await syncPage(page)
+          } catch (e) {
+            log(`trang ${page.id}: ${describe(e)}`)
+            await deps.repo.setSync(page.id, now(), describe(e))
+          }
+        }
+      } finally {
+        running = null
+      }
+    })()
+    return running
+  }
+
+  return { run }
+}

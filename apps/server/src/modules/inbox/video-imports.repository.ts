@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, exists, gt, inArray, isNull, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { media, videoImports } from '../../db/schema'
 import type { MediaInsert } from '../media/media.repository'
@@ -25,12 +25,20 @@ type Patch = Partial<
 >
 
 export interface VideoImportStore {
-  lookup(sha256: string): Promise<Claim | null>
+  lookup(id: string): Promise<Claim | null>
   claim(input: ImportInput): Promise<Claim | null>
   attachMedia(id: string, lease: string, row: MediaInsert): Promise<string>
   resumeExpired(): Promise<Claim | null>
   renew(id: string, lease: string): Promise<boolean>
   update(id: string, lease: string, patch: Patch): Promise<void>
+  /** Ghi caption mới cho video đã nhập xong; false nếu video đang xử lý hoặc đã xóa. */
+  setCaption(
+    id: string,
+    caption: string,
+    source: 'gemini' | 'manual',
+  ): Promise<boolean>
+  /** Caption đã viết cho những lần nhập trước của cùng video, mới nhất trước. */
+  previousCaptions?(sha256: string, limit: number): Promise<string[]>
 }
 
 const active = inArray(videoImports.stage, ['moving', 'analyzing', 'ready'])
@@ -48,73 +56,42 @@ function owned(id: string, lease: string) {
 
 export function createVideoImportsRepository(db: Db): VideoImportStore {
   return {
-    async lookup(sha256) {
+    async previousCaptions(sha256, limit) {
+      const rows = await db
+        .select({ caption: videoImports.caption })
+        .from(videoImports)
+        .where(
+          and(
+            eq(videoImports.sha256, sha256),
+            inArray(videoImports.captionSource, ['gemini', 'manual']),
+          ),
+        )
+        .orderBy(desc(videoImports.createdAt))
+        .limit(limit)
+      return rows.flatMap((r) => (r.caption ? [r.caption] : []))
+    },
+    async lookup(id) {
       const [row] = await db
         .select({ item: videoImports, postId: media.postId })
         .from(videoImports)
         .leftJoin(media, eq(videoImports.mediaId, media.id))
-        .where(eq(videoImports.sha256, sha256))
+        .where(eq(videoImports.id, id))
       return row ? { ...row.item, postId: row.postId } : null
     },
 
     async claim(input) {
-      const { sha256, filename, folder, pageId, groupId, sourcePath, kind } =
-        input
-      if (pageId) {
-        const [promoted] = await db
-          .update(videoImports)
-          .set({
-            filename,
-            folder,
-            pageId,
-            groupId,
-            sourcePath,
-            kind,
-            stage: 'ready',
-            ...newLease(),
-          })
-          .where(
-            and(
-              eq(videoImports.sha256, sha256),
-              eq(videoImports.stage, 'stored'),
-              exists(
-                db
-                  .select({ id: media.id })
-                  .from(media)
-                  .where(
-                    and(
-                      eq(media.id, videoImports.mediaId),
-                      eq(media.sha256, sha256),
-                      eq(media.path, videoImports.path),
-                      isNull(media.deletedAt),
-                      isNull(media.postId),
-                    ),
-                  ),
-              ),
-            ),
-          )
-          .returning()
-        if (promoted) return { ...promoted, postId: null }
-      }
-
-      // Bài cũ chỉ lưu SHA trên media, kể cả sau khi đã dọn file.
-      const [legacy] = await db
-        .select({ id: media.id })
-        .from(media)
-        .where(eq(media.sha256, sha256))
-        .limit(1)
-      if (legacy) return null
-
+      // Mỗi lần thả có một ID và media mới. Chỉ chặn hai worker
+      // cùng chuyển một đường dẫn nguồn trong cùng thời điểm.
       const [item] = await db
         .insert(videoImports)
         .values({
           ...input,
-          originalFilename: filename,
-          originalFolder: folder,
+          originalFilename: input.filename,
+          originalFolder: input.folder,
           stage: 'moving',
           ...newLease(),
         })
-        .onConflictDoNothing({ target: videoImports.sha256 })
+        .onConflictDoNothing()
         .returning()
       return item ? { ...item, postId: null } : null
     },
@@ -203,6 +180,20 @@ export function createVideoImportsRepository(db: Db): VideoImportStore {
         )
         .returning({ id: videoImports.id })
       if (!updated) throw new Error('Không còn quyền cập nhật video này')
+    },
+    async setCaption(id, caption, source) {
+      const rows = await db
+        .update(videoImports)
+        .set({ caption, captionSource: source, reason: null })
+        .where(
+          and(
+            eq(videoImports.id, id),
+            isNull(videoImports.removedAt),
+            inArray(videoImports.stage, ['stored', 'linked']),
+          ),
+        )
+        .returning({ id: videoImports.id })
+      return rows.length > 0
     },
   }
 }

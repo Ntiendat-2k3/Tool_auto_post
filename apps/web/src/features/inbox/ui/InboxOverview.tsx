@@ -1,4 +1,4 @@
-import { Input } from 'antd'
+import { Input, Table } from 'antd'
 import { useState } from 'react'
 import type { Palette } from '../../../app/theme'
 import { alpha } from '../../../app/theme'
@@ -11,6 +11,7 @@ import {
   Tag,
   usePalette,
 } from '../../../shared/ui/atoms/design'
+import { RepostInline } from '../../settings/ui/InlineSettings'
 import type { InboxRecent, InboxOverview as Overview } from '../inbox.api'
 
 /** Phân loại dòng nhật ký theo tiền tố kết quả mà máy chủ ghi. */
@@ -19,8 +20,6 @@ function recentTone(
   result: string,
 ): { label: string; color: string } {
   if (result.startsWith('đã nhập')) return { label: 'ĐÃ NHẬP', color: p.mint }
-  if (result.startsWith('bỏ qua: trùng'))
-    return { label: 'TRÙNG', color: p.amber }
   if (result.startsWith('bỏ qua')) return { label: 'BỎ QUA', color: p.muted }
   return { label: 'LỖI', color: p.rose }
 }
@@ -35,47 +34,16 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() || path
 }
 
-function RecentRow({ entry, first }: { entry: InboxRecent; first: boolean }) {
-  const p = usePalette()
-  const tone = recentTone(p, entry.result)
-  return (
-    <li
-      style={{
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 14,
-        padding: '14px 0',
-        borderTop: first ? 0 : `1px solid ${p.rowLine}`,
-      }}
-    >
-      <span style={{ flex: 'none', width: 86 }}>
-        <Tag color={tone.color} bg={alpha(tone.color)}>
-          {tone.label}
-        </Tag>
-      </span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          title={entry.file}
-          style={{ fontSize: 15, fontWeight: 600, wordBreak: 'break-all' }}
-        >
-          {baseName(entry.file)}
-        </div>
-        <div style={{ fontSize: 13, color: p.muted, marginTop: 2 }}>
-          {resultDetail(entry.result)}
-        </div>
-      </div>
-      <span
-        style={{
-          flex: 'none',
-          fontSize: 13,
-          color: p.dim,
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {formatVn(entry.at, 'DD/MM HH:mm')}
-      </span>
-    </li>
-  )
+/** Thư mục con chứa file, tính từ thư mục gốc; '' = nằm ngay ở gốc. */
+function folderOf(dir: string, file: string): string {
+  const norm = (x: string) => x.replace(/\\/g, '/').replace(/\/+$/, '')
+  const root = norm(dir)
+  const path = norm(file)
+  const rest = path.toLowerCase().startsWith(`${root.toLowerCase()}/`)
+    ? path.slice(root.length + 1)
+    : path
+  const parts = rest.split('/')
+  return parts.length > 1 ? (parts[0] ?? '') : ''
 }
 
 export function InboxOverview({
@@ -97,6 +65,22 @@ export function InboxOverview({
 }) {
   const p = usePalette()
   const [editingDir, setEditingDir] = useState<string | null>(null)
+  const [onlyErrors, setOnlyErrors] = useState(false)
+  const [folder, setFolder] = useState<string | null>(null)
+  const [logPage, setLogPage] = useState(1)
+  const folderName = (name: string, kind: string) =>
+    kind === 'root' ? '' : name
+  const recent = data.recent.filter(
+    (r) =>
+      (!onlyErrors || recentTone(p, r.result).label === 'LỖI') &&
+      (folder === null || folderOf(data.dir, r.file) === folder),
+  )
+  const countFor = (name: string) =>
+    data.recent.filter((r) => folderOf(data.dir, r.file) === name).length
+  const pickFolder = (name: string | null) => {
+    setFolder(name)
+    setLogPage(1)
+  }
   const pending = data.folders.reduce((n, f) => n + f.pendingFiles, 0)
 
   const saveDir = async () => {
@@ -201,24 +185,23 @@ export function InboxOverview({
           )}
         </div>
         <p style={{ margin: 0, fontSize: 13, color: p.muted, lineHeight: 1.6 }}>
-          Thả MP4 hoặc MOV vào thư mục gốc để chỉ lưu trong kho. Thả vào thư mục
-          trang hoặc nhóm để tạo bản nháp hoặc hẹn lịch theo quy tắc. Video được
-          chuyển khỏi inbox. Khi có khóa API, ứng dụng gửi video cho Google
-          Gemini để viết caption và có thể phát sinh phí. Nếu thiếu khóa hoặc AI
-          gặp lỗi, caption sẽ là tên file bỏ phần đuôi.
+          Thả MP4 / MOV vào thư mục gốc → chỉ lưu kho. Thả vào thư mục của trang
+          hoặc nhóm → tạo bài theo quy tắc. Gemini viết caption (có thể tính
+          phí); lỗi thì dùng tên file và chỉ lưu nháp.
         </p>
-        <p style={{ margin: 0, fontSize: 13, color: p.muted, lineHeight: 1.6 }}>
-          Thả lại video đang ở trạng thái “Chỉ lưu kho” vào thư mục trang hoặc
-          nhóm để dùng lại caption đã lưu. File trùng chuyển sang{' '}
-          <code>_trung</code>. Nếu nhập lỗi, xem nhật ký bên dưới hoặc bấm vào
-          dòng “Cần kiểm tra” trong Kho nội dung.
-        </p>
+        <RepostInline />
       </section>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
         <section
           aria-label="File chờ theo thư mục"
-          style={{ ...panelStyle(p), flex: '2 1 340px', minWidth: 0 }}
+          style={{
+            ...panelStyle(p),
+            flex: '1 1 300px',
+            maxWidth: 380,
+            minWidth: 0,
+            alignSelf: 'flex-start',
+          }}
         >
           <SectionTitle>File chờ theo thư mục</SectionTitle>
           <div style={{ fontSize: 13, color: p.muted, marginBottom: 8 }}>
@@ -230,66 +213,118 @@ export function InboxOverview({
               nhóm.
             </div>
           ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {data.folders.map((f, i) => (
-                <li
-                  key={f.name}
-                  style={{
-                    display: 'block',
-                    padding: '12px 0',
-                    borderTop: i === 0 ? 0 : `1px solid ${p.rowLine}`,
-                  }}
+            <ul
+              aria-label="Lọc nhật ký theo thư mục"
+              style={{ listStyle: 'none', margin: 0, padding: 0 }}
+            >
+              <li>
+                <button
+                  type="button"
+                  aria-pressed={folder === null}
+                  onClick={() => pickFolder(null)}
+                  style={folderButton(p, folder === null)}
                 >
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 10,
-                      alignItems: 'center',
-                    }}
-                  >
-                    <Tag
-                      color={f.pageOrGroup === 'group' ? p.lilac : p.text}
-                      bg={f.pageOrGroup === 'group' ? alpha(p.lilac) : p.chip}
+                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>
+                    Tất cả thư mục
+                  </span>
+                  <span style={{ fontSize: 13, color: p.dim }}>
+                    {data.recent.length} lượt
+                  </span>
+                </button>
+              </li>
+              {data.folders.map((f) => {
+                const key = folderName(f.name, f.pageOrGroup)
+                const active = folder === key
+                return (
+                  <li key={f.name}>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => pickFolder(active ? null : key)}
+                      style={folderButton(p, active)}
                     >
-                      {f.pageOrGroup === 'group'
-                        ? 'NHÓM'
-                        : f.pageOrGroup === 'root'
-                          ? 'KHO'
-                          : 'TRANG'}
-                    </Tag>
-                    <span
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        fontSize: 14,
-                        fontWeight: 600,
-                        wordBreak: 'break-all',
-                      }}
-                    >
-                      {f.name}
-                    </span>
-                    <span
-                      style={{
-                        flex: 'none',
-                        fontSize: 13,
-                        fontWeight: f.pendingFiles > 0 ? 700 : 500,
-                        color: f.pendingFiles > 0 ? p.amber : p.dim,
-                      }}
-                    >
-                      {f.pendingFiles} chờ
-                    </span>
-                  </div>
-                </li>
-              ))}
+                      <Tag
+                        color={f.pageOrGroup === 'group' ? p.lilac : p.text}
+                        bg={f.pageOrGroup === 'group' ? alpha(p.lilac) : p.chip}
+                      >
+                        {f.pageOrGroup === 'group'
+                          ? 'NHÓM'
+                          : f.pageOrGroup === 'root'
+                            ? 'KHO'
+                            : 'TRANG'}
+                      </Tag>
+                      <span
+                        style={{
+                          flex: '1 1 auto',
+                          minWidth: 0,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 14,
+                            fontWeight: 600,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {f.name}
+                        </span>
+                        <small
+                          style={{
+                            fontSize: 12,
+                            fontWeight: f.pendingFiles > 0 ? 700 : 500,
+                            color: f.pendingFiles > 0 ? p.amber : p.dim,
+                          }}
+                        >
+                          {f.pendingFiles} chờ nhập · {countFor(key)} lượt
+                        </small>
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </section>
 
         <section
-          aria-label="Nhập gần đây"
-          style={{ ...panelStyle(p), flex: '3 1 440px', minWidth: 0 }}
+          aria-label="Nhật ký nhập"
+          style={{ ...panelStyle(p), flex: '999 1 520px', minWidth: 0 }}
         >
-          <SectionTitle>Nhập gần đây</SectionTitle>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <SectionTitle>
+              Nhật ký nhập
+              {folder !== null && (
+                <span style={{ fontSize: 14, fontWeight: 500, color: p.muted }}>
+                  {' '}
+                  · {folder || 'thư mục gốc'}
+                </span>
+              )}
+            </SectionTitle>
+            <label
+              style={{ fontSize: 13, color: p.muted, display: 'flex', gap: 6 }}
+            >
+              <input
+                type="checkbox"
+                checked={onlyErrors}
+                onChange={(e) => {
+                  setOnlyErrors(e.target.checked)
+                  setLogPage(1)
+                }}
+              />
+              Chỉ lỗi
+            </label>
+          </div>
           {!!data.legacyFiles?.length && (
             <details style={{ marginBottom: 16, overflowWrap: 'anywhere' }}>
               <summary style={{ cursor: 'pointer', color: p.amber }}>
@@ -304,23 +339,101 @@ export function InboxOverview({
               ))}
             </details>
           )}
-          {data.recent.length === 0 ? (
-            <div style={{ color: p.muted, fontSize: 14 }}>
-              Chưa nhập file nào.
-            </div>
-          ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {data.recent.map((r, i) => (
-                <RecentRow
-                  key={`${r.at}-${r.file}`}
-                  entry={r}
-                  first={i === 0}
-                />
-              ))}
-            </ul>
-          )}
+          <Table<InboxRecent>
+            size="small"
+            rowKey={(r) => `${r.at}-${r.file}`}
+            dataSource={recent}
+            scroll={{ x: 560 }}
+            locale={{
+              emptyText: onlyErrors ? 'Không có lỗi.' : 'Chưa nhập file nào.',
+            }}
+            pagination={{
+              current: logPage,
+              pageSize: 20,
+              onChange: setLogPage,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              showTotal: (total, [from, to]) => `${from}–${to} / ${total} lượt`,
+            }}
+            columns={[
+              {
+                title: 'Kết quả',
+                key: 'tone',
+                width: 104,
+                render: (_, r) => {
+                  const tone = recentTone(p, r.result)
+                  return (
+                    <Tag color={tone.color} bg={alpha(tone.color)}>
+                      {tone.label}
+                    </Tag>
+                  )
+                },
+              },
+              {
+                title: 'File',
+                key: 'file',
+                render: (_, r) => (
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      title={r.file}
+                      style={{ fontWeight: 600, wordBreak: 'break-all' }}
+                    >
+                      {baseName(r.file)}
+                    </div>
+                    <div style={{ fontSize: 12, color: p.muted }}>
+                      {resultDetail(r.result)}
+                    </div>
+                  </div>
+                ),
+              },
+              ...(folder === null
+                ? [
+                    {
+                      title: 'Thư mục',
+                      key: 'folder',
+                      width: 180,
+                      render: (_: unknown, r: InboxRecent) => (
+                        <span style={{ fontSize: 13, wordBreak: 'break-all' }}>
+                          {folderOf(data.dir, r.file) || 'Gốc'}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                title: 'Thời gian',
+                key: 'at',
+                width: 130,
+                render: (_, r) => (
+                  <span
+                    style={{ fontSize: 13, color: p.dim, whiteSpace: 'nowrap' }}
+                  >
+                    {formatVn(r.at, 'DD/MM HH:mm:ss')}
+                  </span>
+                ),
+              },
+            ]}
+          />
         </section>
       </div>
     </div>
   )
+}
+
+function folderButton(p: Palette, active: boolean) {
+  return {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    padding: '10px 12px',
+    margin: '2px 0',
+    border: 0,
+    borderRadius: 10,
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    color: p.text,
+    background: active ? p.sel : 'transparent',
+    outline: active ? `1px solid ${p.accent}` : 'none',
+  } as const
 }

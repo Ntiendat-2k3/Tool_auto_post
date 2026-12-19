@@ -198,12 +198,19 @@ export function createTargetsService(deps: {
 
   return {
     async list(filter: {
+      targetId?: string
       pageId?: string
       status?: TargetStatus
       groupId?: string
       limit?: number
     }) {
       return (await targets.list(filter)).map(toDto)
+    },
+
+    async removeFromQueue(targetIds: string[]) {
+      const ids = [...new Set(targetIds)]
+      const removed = await targets.removeFromQueue(ids)
+      return { removed: removed.length, skipped: ids.length - removed.length }
     },
 
     async cancel(id: string): Promise<TargetDto> {

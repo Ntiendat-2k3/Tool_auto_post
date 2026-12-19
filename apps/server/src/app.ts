@@ -10,6 +10,10 @@ import { healthRoutes } from './modules/health/health.routes'
 import type { HealthService } from './modules/health/health.service'
 import { inboxRoutes } from './modules/inbox/inbox.routes'
 import type { InboxService } from './modules/inbox/inbox.service'
+import {
+  type InsightsService,
+  insightsRoutes,
+} from './modules/insights/insights.routes'
 import type { MediaCleanup } from './modules/media/cleanup'
 import { mediaRoutes } from './modules/media/media.routes'
 import type { MediaService } from './modules/media/media.service'
@@ -48,6 +52,7 @@ export function createApp(deps: {
   inbox: InboxService
   targets: TargetsService
   alerts: AlertsService
+  insights?: InsightsService
   telegram: Parameters<typeof telegramRoutes>[0]
   allowedHosts: string[]
   webDistDir?: string
@@ -70,6 +75,7 @@ export function createApp(deps: {
   app.route('/api/alerts', alertsRoutes(deps.alerts))
   app.route('/api/telegram', telegramRoutes(deps.telegram))
   app.route('/api/dashboard', dashboardRoutes(deps.targets))
+  if (deps.insights) app.route('/api/overview', insightsRoutes(deps.insights))
   if (deps.webDistDir) serveWeb(app, deps.webDistDir)
   app.notFound((c) =>
     c.json({ error: { code: 'not_found', message: 'Không tìm thấy' } }, 404),

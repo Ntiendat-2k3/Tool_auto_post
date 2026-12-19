@@ -29,6 +29,7 @@ export type BackfillCommentsResult = z.infer<
 >
 
 export type TargetFilter = {
+  targetId?: string
   pageId?: string
   status?: TargetStatus
   groupId?: string
@@ -38,6 +39,7 @@ const enc = encodeURIComponent
 
 function filterQuery(filter: TargetFilter): string {
   const qs = new URLSearchParams()
+  if (filter.targetId) qs.set('targetId', filter.targetId)
   if (filter.pageId) qs.set('pageId', filter.pageId)
   if (filter.status) qs.set('status', filter.status)
   if (filter.groupId) qs.set('groupId', filter.groupId)
@@ -80,6 +82,14 @@ async function guard<T>(run: Promise<T>): Promise<T> {
     }
     throw e
   }
+}
+
+export function removeFromQueue(targetIds: string[]) {
+  return http('/api/targets/remove', {
+    method: 'POST',
+    json: { targetIds },
+    schema: z.object({ removed: z.number().int(), skipped: z.number().int() }),
+  })
 }
 
 export function cancelTarget(id: string): Promise<TargetDto> {

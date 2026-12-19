@@ -64,19 +64,15 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
   const nowMs = now.getTime()
   const shift = (ms: number) => (rule.quietHours ? applyQuietHours(ms, tz) : ms)
 
-  if (rule.type === 'interval') {
-    if (isFirst && rule.firstPostImmediately) return new Date(shift(nowMs))
-    const raw =
-      lastScheduled === null
-        ? nowMs
-        : Math.max(
-            nowMs,
-            lastScheduled.getTime() + rule.intervalMinutes * MINUTE_MS,
-          )
-    return new Date(shift(raw))
-  }
-
   if (isFirst && rule.firstPostImmediately) return new Date(shift(nowMs))
+
+  if (rule.type === 'interval') {
+    // Bài quá hạn đang dời lịch có thể không có mốc trước, nhưng đã chờ rồi.
+    if (!isFirst && !lastScheduled) return new Date(shift(nowMs))
+    const next =
+      (lastScheduled?.getTime() ?? nowMs) + rule.intervalMinutes * MINUTE_MS
+    return new Date(shift(Math.max(nowMs, next)))
+  }
 
   const busy = new Set(input.busy.map((d) => minuteKey(d.getTime())))
   const fromMs = Math.max(nowMs, lastScheduled?.getTime() ?? 0)

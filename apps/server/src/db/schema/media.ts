@@ -30,6 +30,9 @@ export const media = pgTable(
       .default('upload'),
     order: integer('order').notNull().default(0),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    removedFromLibraryAt: timestamp('removed_from_library_at', {
+      withTimezone: true,
+    }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

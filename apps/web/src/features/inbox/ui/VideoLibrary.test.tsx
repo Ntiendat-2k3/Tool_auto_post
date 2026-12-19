@@ -9,6 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Route as inboxRoute } from '../../../routes/thu-muc-nhap'
 import { fixRoute } from '../../alerts/alerts.api'
+import type { InboxRecent } from '../inbox.api'
 import { VideoLibrary } from './VideoLibrary'
 
 const clip = {
@@ -17,6 +18,7 @@ const clip = {
   available: true,
   filename: 'Biển.mp4',
   folder: 'group_Du lịch',
+  pageId: 'p1',
   pageName: 'Khám phá',
   caption: 'Mùa hè',
   captionSource: 'gemini',
@@ -32,28 +34,66 @@ function library(items: unknown[], total = items.length) {
   return {
     items,
     total,
-    folders: [clip.folder],
-    counts: { analyzing: 0, filename: 0, failed: 0 },
+    pages: [{ id: 'p1', name: 'Khám phá' }],
+    counts: {
+      all: total,
+      processing: 0,
+      needs_caption: 0,
+      draft: 0,
+      scheduled: total,
+      published: 0,
+      failed: 0,
+    },
   }
 }
 
-function mount(list: (params: URLSearchParams) => unknown) {
+function mount(
+  list: (params: URLSearchParams) => unknown,
+  recent: InboxRecent[] = [],
+) {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+  }))
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  vi.stubGlobal('fetch', async (url: string) => {
-    const { pathname, searchParams } = new URL(url, 'http://localhost')
-    if (pathname === '/api/inbox/videos')
-      return Response.json(list(searchParams))
-    if (pathname === '/api/inbox')
-      return Response.json({
-        dir: 'D:/inbox',
-        folders: [{ name: 'Travel', pageOrGroup: 'page', pendingFiles: 3 }],
-        recent: [],
-        legacyFiles: ['Travel/old.mp4'],
-      })
-    return Response.json([])
-  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const { pathname, searchParams } = new URL(url, 'http://localhost')
+      if (pathname.endsWith('/caption'))
+        return Response.json({
+          caption: 'Biển xanh',
+          scheduledAt: '2026-12-20T01:00:00.000Z',
+          note: null,
+        })
+      if (pathname === '/api/inbox/videos/remove')
+        return Response.json({ removed: 1, skipped: 0 })
+      if (pathname === '/api/inbox/videos')
+        return Response.json(list(searchParams))
+      if (pathname === '/api/inbox')
+        return Response.json({
+          dir: 'D:/inbox',
+          folders: [{ name: 'Travel', pageOrGroup: 'page', pendingFiles: 3 }],
+          recent,
+          legacyFiles: ['Travel/old.mp4'],
+        })
+      return Response.json([])
+    }),
+  )
   render(
     <QueryClientProvider client={client}>
       <VideoLibrary />
@@ -68,6 +108,84 @@ afterEach(() => {
 })
 
 describe('Kho nội dung', () => {
+  it('chọn video để xóa, không chọn video đang xử lý và chỉ gửi sau xác nhận', async () => {
+    mount(() =>
+      library([
+        clip,
+        {
+          ...clip,
+          id: crypto.randomUUID(),
+          filename: 'Bận.mp4',
+          status: 'analyzing',
+        },
+      ]),
+    )
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: /Chọn tất cả video/ }),
+    )
+    expect(
+      (
+        screen.getByRole('checkbox', {
+          name: 'Chọn Bận.mp4',
+        }) as HTMLInputElement
+      ).disabled,
+    ).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa khỏi kho (1)' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(/Biển.mp4/)).toBeTruthy()
+    expect(dialog.queryByText(/Bận.mp4/)).toBeNull()
+    fireEvent.click(dialog.getByRole('button', { name: 'Quay lại' }))
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([url]) => String(url).includes('/remove')),
+    ).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa khỏi kho (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Xóa 1 video' }))
+    await vi.waitFor(() =>
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(
+            ([url, init]) =>
+              String(url).includes('/videos/remove') &&
+              init?.body === JSON.stringify({ videoIds: [clip.id] }),
+          ),
+      ).toBe(true),
+    )
+  })
+
+  it('mở đúng bài lỗi trong Hàng đợi và làm nổi bật trang nhận', async () => {
+    mount(() =>
+      library([{ ...clip, status: 'failed', reason: 'Đăng bài thất bại.' }]),
+    )
+    fireEvent.click(await screen.findByText('Biển.mp4'))
+    const detail = within(await screen.findByRole('dialog'))
+    expect(
+      detail
+        .getByRole('link', { name: /Mở trong Hàng đợi/ })
+        .getAttribute('href'),
+    ).toBe(`/hang-doi?targetId=${clip.targetId}`)
+    expect(detail.getByText('Khám phá').tagName).toBe('STRONG')
+  })
+
+  it('nêu rõ video chỉ lưu nháp khi AI lỗi', async () => {
+    mount(() =>
+      library([
+        {
+          ...clip,
+          status: 'draft',
+          captionSource: 'filename',
+          scheduledAt: null,
+        },
+      ]),
+    )
+    fireEvent.click(await screen.findByText('Biển.mp4'))
+    expect(
+      within(await screen.findByRole('dialog')).getByText(/bài chỉ là nháp/),
+    ).toBeTruthy()
+  })
+
   it('đưa liên kết cảnh báo và địa chỉ thư mục cũ về kho', () => {
     expect(fixRoute('/inbox')).toBe('/kho-noi-dung')
     expect(() => inboxRoute.options.beforeLoad?.({} as never)).toThrow(
@@ -95,7 +213,7 @@ describe('Kho nội dung', () => {
     const detail = within(await screen.findByRole('dialog'))
     fireEvent.error(detail.getByLabelText('Biển.mp4'))
     expect(detail.getByText(/Không phát được video/)).toBeTruthy()
-    expect(detail.getByText('Biển')).toBeTruthy()
+    expect(detail.getByDisplayValue('Biển')).toBeTruthy()
     expect(detail.getByText('Gemini không xử lý được video.')).toBeTruthy()
   })
 
@@ -139,7 +257,7 @@ describe('Kho nội dung', () => {
     expect(video?.autoplay).toBe(false)
     finished = true
     await client.invalidateQueries()
-    expect(await detail.findByText('Mùa hè')).toBeTruthy()
+    expect(await detail.findByDisplayValue('Mùa hè')).toBeTruthy()
     expect(detail.getByText('Mùa hè https://example.org')).toBeTruthy()
     expect(detail.getByText(/18\/12\/2026 15:30/)).toBeTruthy()
     expect(detail.getByText('Khám phá')).toBeTruthy()
@@ -152,7 +270,7 @@ describe('Kho nội dung', () => {
     fireEvent.click(await screen.findByText('Biển.mp4'))
     const detail = within(await screen.findByRole('dialog'))
     expect(detail.getByText('Đã dọn video')).toBeTruthy()
-    expect(detail.getByText('Mùa hè')).toBeTruthy()
+    expect(detail.getByDisplayValue('Mùa hè')).toBeTruthy()
     expect(document.querySelector('video')).toBeNull()
   })
 
@@ -160,7 +278,7 @@ describe('Kho nội dung', () => {
     let done = false
     const client = mount((params) => {
       if (params.get('id') === clip.id) return library([clip])
-      if (params.get('status') !== 'analyzing' || done) return library([])
+      if (params.get('group') !== 'processing' || done) return library([])
       return library([
         {
           ...clip,
@@ -171,15 +289,13 @@ describe('Kho nội dung', () => {
         },
       ])
     })
-    fireEvent.change(screen.getByLabelText('Trạng thái'), {
-      target: { value: 'analyzing' },
-    })
+    fireEvent.click(await screen.findByRole('button', { name: /Đang xử lý/ }))
     fireEvent.click(await screen.findByText('Biển.mp4'))
     const detail = within(await screen.findByRole('dialog'))
     expect(detail.getByText('Đang phân tích')).toBeTruthy()
     done = true
     await client.invalidateQueries()
-    expect(await detail.findByText('Mùa hè')).toBeTruthy()
+    expect(await detail.findByDisplayValue('Mùa hè')).toBeTruthy()
     expect(detail.getByText('Chờ đăng')).toBeTruthy()
     expect(screen.getByText(/Không tìm thấy video/)).toBeTruthy()
   })
@@ -188,7 +304,7 @@ describe('Kho nội dung', () => {
     const requests: URLSearchParams[] = []
     mount((params) => {
       requests.push(params)
-      if (params.get('folder')) return library([])
+      if (params.get('pageId')) return library([])
       if (params.get('page') === '2')
         return library([{ ...clip, filename: 'Đảo.mov' }], 21)
       return library(
@@ -205,8 +321,8 @@ describe('Kho nội dung', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trang 2' }))
     expect(await screen.findByText('Đảo.mov')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Trang 3' })).toBeNull()
-    fireEvent.change(screen.getByLabelText('Thư mục nguồn'), {
-      target: { value: clip.folder },
+    fireEvent.change(screen.getByLabelText('Trang nhận'), {
+      target: { value: 'p1' },
     })
     expect(await screen.findByText(/Không tìm thấy video/)).toBeTruthy()
     expect(requests.at(-1)?.get('page')).toBe('1')
@@ -214,42 +330,52 @@ describe('Kho nội dung', () => {
     expect(await screen.findByText('0.mov')).toBeTruthy()
   })
 
-  it('mở lại công cụ cũ trong thiết lập, giữ bộ lọc khi đóng', async () => {
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    )
+  it('mở thiết lập 3 mục và giữ ô tìm kiếm khi đóng', async () => {
     mount(() => library([clip]))
     await screen.findByText('Biển.mp4')
-    fireEvent.change(screen.getByLabelText('Nguồn caption'), {
-      target: { value: 'gemini' },
+    fireEvent.change(screen.getByLabelText('Tìm tên file hoặc caption'), {
+      target: { value: 'biển' },
     })
-    fireEvent.click(screen.getByText('Thiết lập kho'))
+    fireEvent.click(screen.getByRole('button', { name: /Thiết lập$/ }))
+    expect(await screen.findByRole('tab', { name: 'Theo trang' })).toBeTruthy()
+    fireEvent.click(screen.getByText('Thư mục nhập'))
     expect(await screen.findByText('Đổi thư mục')).toBeTruthy()
-    expect(screen.getByText('Travel/old.mp4')).toBeTruthy()
-    fireEvent.click(screen.getByText('Nội dung dùng chung'))
-    expect(await screen.findByText('Cấu hình hàng loạt')).toBeTruthy()
-    expect(screen.getByText('Gán kho')).toBeTruthy()
-    fireEvent.click(screen.getByText('Quy tắc nội dung'))
+    fireEvent.click(screen.getByText('Link & Spintax'))
     expect(await screen.findByText(/Định dạng link/)).toBeTruthy()
-    expect(screen.getByText('Bảng tra cứu Spintax & Token')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('Đóng thiết lập kho'))
     expect(
-      (screen.getByLabelText('Nguồn caption') as HTMLSelectElement).value,
-    ).toBe('gemini')
+      (screen.getByLabelText('Tìm tên file hoặc caption') as HTMLInputElement)
+        .value,
+    ).toBe('biển')
   })
 
+  it('sửa caption rồi lưu, báo lịch đăng mới', async () => {
+    mount(() => library([{ ...clip, status: 'draft', scheduledAt: null }]))
+    fireEvent.click(await screen.findByText('Biển.mp4'))
+    const detail = within(await screen.findByRole('dialog'))
+    fireEvent.change(detail.getByLabelText('Nội dung caption'), {
+      target: { value: 'Biển xanh' },
+    })
+    fireEvent.click(detail.getByRole('button', { name: 'Lưu caption' }))
+    expect(await detail.findByText(/hẹn đăng lúc/)).toBeTruthy()
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith(`/videos/${clip.id}/caption`) &&
+            init?.method === 'PATCH' &&
+            init?.body === JSON.stringify({ text: 'Biển xanh' }),
+        ),
+    ).toBe(true)
+  })
   it('chỉ cách nhập khi trống và giữ dữ liệu gần nhất khi mất mạng', async () => {
     let state = 0
     const client = mount(() => {
       if (state === 2) throw new Error('offline')
       return library(state === 0 ? [] : [clip])
     })
-    expect(await screen.findByText(/Thả MP4/)).toBeTruthy()
+    expect(await screen.findByText(/Kho chưa có video/)).toBeTruthy()
     expect(screen.getByText('D:/inbox')).toBeTruthy()
     state++
     await client.invalidateQueries()

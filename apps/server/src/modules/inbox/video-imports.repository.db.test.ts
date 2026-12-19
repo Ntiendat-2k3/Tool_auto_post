@@ -43,7 +43,7 @@ function input(): ImportInput {
     sha256: randomUUID().replaceAll('-', '').repeat(2),
     filename: 'gốc.mp4',
     folder: '',
-    sourcePath: resolve('gốc.mp4'),
+    sourcePath: resolve(randomUUID(), 'gốc.mp4'),
     path: `2026-12/${randomUUID()}.mp4`,
     kind: 'video',
     pageId: null,
@@ -66,21 +66,31 @@ function video({ sha256, path }: ImportInput): MediaInsert {
 }
 
 describe.skipIf(!up)('Nhập video (Postgres, luôn rollback)', () => {
-  it('chỉ nhận một lần theo SHA, kể cả khi watcher và scan tranh nhau, tôn trọng media cũ', () =>
+  it('chỉ khóa đường dẫn đang chuyển, vẫn nhận video cùng nội dung và media cũ', () =>
     inTx(async (db) => {
       const repo = createVideoImportsRepository(db)
       const src = input()
       const claims = await Promise.all([repo.claim(src), repo.claim(src)])
       expect(claims.filter(Boolean)).toHaveLength(1)
-      expect(await repo.lookup(src.sha256)).toMatchObject({
+      const first = claims.find(Boolean)
+      if (!first) throw Error('Thiếu lượt nhập')
+      expect(await repo.lookup(first.id)).toMatchObject({
         stage: 'moving',
         mediaId: null,
       })
       const legacy = input()
       await db.insert(media).values(video(legacy))
-      expect(await repo.claim(legacy)).toBeNull()
-      expect(await repo.lookup(legacy.sha256)).toBeNull()
-      expect(await repo.claim(input())).not.toBeNull()
+      expect(await repo.claim(legacy)).not.toBeNull()
+      expect(
+        await repo.claim({ ...input(), sha256: src.sha256 }),
+      ).not.toBeNull()
+      await repo.attachMedia(first.id, first.lease, video(src))
+      const again = await repo.claim({ ...src, path: input().path })
+      expect(again?.stage).toBe('moving')
+      expect(again?.id).not.toBe(first.id)
+      if (!again) throw Error('Thiếu lượt nhập mới')
+      const other = await repo.attachMedia(again.id, again.lease, video(again))
+      expect((await repo.lookup(first.id))?.mediaId).not.toBe(other)
     }))
 
   it('hết hạn thì chỉ một worker khác tiếp tục, worker cũ không thể gia hạn hoặc ghi media', () =>
@@ -95,7 +105,7 @@ describe.skipIf(!up)('Nhập video (Postgres, luôn rollback)', () => {
         .where(eq(videoImports.id, first.id))
       expect(await repo.renew(first.id, first.lease)).toBe(true)
       expect(
-        (await repo.lookup(src.sha256))?.leaseExpiresAt.getTime(),
+        (await repo.lookup(first.id))?.leaseExpiresAt.getTime(),
       ).toBeGreaterThan(Date.now() + 90_000)
       await db
         .update(videoImports)
@@ -122,13 +132,13 @@ describe.skipIf(!up)('Nhập video (Postgres, luôn rollback)', () => {
           .from(media)
           .where(eq(media.sha256, src.sha256)),
       ).toEqual([{ id: mediaId }])
-      expect(await repo.lookup(src.sha256)).toMatchObject({
+      expect(await repo.lookup(first.id)).toMatchObject({
         stage: 'analyzing',
         mediaId,
       })
     }))
 
-  it('giữ video trong kho quá 24 giờ và chỉ cho một đích dùng lại đúng media và caption', () =>
+  it('giữ video trong kho quá 24 giờ và tạo lượt mới khi thả lại vào trang', () =>
     inTx(async (db) => {
       const repo = createVideoImportsRepository(db)
       const cleanup = createCleanupRepo(db)
@@ -153,7 +163,6 @@ describe.skipIf(!up)('Nhập video (Postgres, luôn rollback)', () => {
       expect(candidates).not.toContain(mediaId)
       expect(await repo.renew(first.id, first.lease)).toBe(false)
       await cleanup.purgeMediaRecord?.(mediaId)
-      expect(await repo.claim(src)).toBeNull()
       const dest = {
         ...input(),
         sha256: src.sha256,
@@ -163,30 +172,22 @@ describe.skipIf(!up)('Nhập video (Postgres, luôn rollback)', () => {
         pageId: 'p1',
         groupId: randomUUID(),
       }
-      const promoted = await Promise.all([repo.claim(dest), repo.claim(dest)])
-      expect(promoted.filter(Boolean)).toHaveLength(1)
-      expect(promoted.find(Boolean)).toMatchObject({
+      const again = await repo.claim(dest)
+      expect(again).toMatchObject({
         ...dest,
-        id: first.id,
-        originalFilename: 'gốc.mp4',
-        originalFolder: '',
-        path: src.path,
-        mediaId,
-        stage: 'ready',
-        caption: 'Ngày mới',
-        captionSource: 'gemini',
+        stage: 'moving',
+        caption: null,
+        mediaId: null,
       })
-      const retry = promoted.find(Boolean)
-      if (!retry) throw new Error('Chưa nhận lại video')
-      await repo.update(retry.id, retry.lease, {
-        stage: 'failed',
-        reason: 'Trang đã ngừng hoạt động.',
+      expect(await repo.lookup(first.id)).toMatchObject({
+        stage: 'stored',
+        mediaId,
+        caption: 'Ngày mới',
       })
       expect(await candidatesAfterHours(25)).not.toContain(mediaId)
-      expect(await repo.claim(dest)).toBeNull()
     }))
 
-  it('khôi phục đúng postId sau commit, dọn file đã đăng vẫn giữ thẻ và chặn trùng', () =>
+  it('khôi phục đúng postId sau commit, dọn file đã đăng vẫn giữ thẻ và cho phép nhập lại', () =>
     inTx(async (db) => {
       const repo = createVideoImportsRepository(db)
       const cleanup = createCleanupRepo(db)
@@ -224,12 +225,15 @@ describe.skipIf(!up)('Nhập video (Postgres, luôn rollback)', () => {
         mediaId,
       )
       await cleanup.markDeleted(mediaId, new Date())
-      expect(await repo.lookup(src.sha256)).toMatchObject({
+      expect(await repo.lookup(first.id)).toMatchObject({
         id: first.id,
         stage: 'linked',
         postId: post.id,
         caption: 'gốc',
       })
-      expect(await repo.claim(src)).toBeNull()
+      expect(await repo.claim({ ...src, path: input().path })).toMatchObject({
+        stage: 'moving',
+        mediaId: null,
+      })
     }))
 })
