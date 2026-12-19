@@ -49,6 +49,10 @@ export function describeRule(rule: ScheduleRule | null): string {
   if (!rule) return 'Chưa có quy tắc'
   if (rule.type === 'interval')
     return `Mỗi ${formatMinutes(rule.intervalMinutes)}`
+  if (rule.type === 'natural') {
+    const { min, max } = rule.postsPerDay
+    return `Tự nhiên · ${min === max ? min : `${min}–${max}`} bài/ngày`
+  }
   return [...new Set(rule.slots.map((s) => s.timeOfDay))].sort().join(' · ')
 }
 

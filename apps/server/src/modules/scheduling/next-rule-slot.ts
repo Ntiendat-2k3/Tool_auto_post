@@ -74,6 +74,9 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
     return new Date(shift(Math.max(nowMs, next)))
   }
 
+  // Tạm thời: nhánh 'natural' được cài ở Task 2.
+  if (rule.type === 'natural') throw new ScheduleError('no_slots')
+
   const busy = new Set(input.busy.map((d) => minuteKey(d.getTime())))
   const fromMs = Math.max(nowMs, lastScheduled?.getTime() ?? 0)
   const localFrom = new TZDate(fromMs, tz)

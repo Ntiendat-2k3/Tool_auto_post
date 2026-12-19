@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { scheduleRuleSchema } from './schedule-rule.schema'
+import { NATURAL_DEFAULTS, scheduleRuleSchema } from './schedule-rule.schema'
 
 const base = { firstPostImmediately: false, quietHours: false }
 
@@ -45,5 +45,24 @@ describe('scheduleRuleSchema', () => {
         ...base,
       }).success,
     ).toBe(false)
+  })
+
+  it('nhận quy tắc tự nhiên mặc định', () => {
+    expect(scheduleRuleSchema.safeParse(NATURAL_DEFAULTS).success).toBe(true)
+  })
+
+  it('từ chối max < min, khung chồng nhau, start >= end', () => {
+    const ok = (p: object) =>
+      scheduleRuleSchema.safeParse({ ...NATURAL_DEFAULTS, ...p }).success
+    expect(ok({ postsPerDay: { min: 3, max: 2 } })).toBe(false)
+    expect(
+      ok({
+        windows: [
+          { start: '07:00', end: '09:00' },
+          { start: '08:30', end: '10:00' },
+        ],
+      }),
+    ).toBe(false)
+    expect(ok({ windows: [{ start: '09:00', end: '09:00' }] })).toBe(false)
   })
 })
