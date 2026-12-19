@@ -18,6 +18,7 @@ export const inboxOverviewSchema = z.object({
     }),
   ),
   legacyFiles: z.array(z.string()).optional(),
+  groupFolderFiles: z.array(z.string()).optional(),
   recent: z.array(
     z.object({ file: z.string(), result: z.string(), at: z.string() }),
   ),

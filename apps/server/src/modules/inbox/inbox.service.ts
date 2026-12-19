@@ -81,6 +81,8 @@ export type InboxOverview = {
   }[]
   recent: InboxRecent[]
   legacyFiles: string[]
+  /** Video còn nằm trong thư mục nhóm cũ: không nhập, chờ người dùng chuyển sang thư mục trang. */
+  groupFolderFiles: string[]
 }
 
 /** rename; khác ổ đĩa (EXDEV) thì chép rồi xoá. */
@@ -645,6 +647,7 @@ export function createInboxService(deps: {
     const folders: InboxOverview['folders'] = []
     const pending: string[] = []
     const legacyFiles: string[] = []
+    const groupFolderFiles: string[] = []
     async function collect(
       name: string,
       pageOrGroup: 'page' | 'root',
@@ -664,11 +667,13 @@ export function createInboxService(deps: {
     )) {
       const path = join(dir, entry.name)
       if (entry.isFile() && isVideo(path)) rootFiles.push(path)
+      if (entry.isDirectory() && isLegacyGroupFolder(entry.name))
+        groupFolderFiles.push(...(await listFiles(path)).filter(isVideo))
       const parsed = entry.isDirectory() ? parseFolderName(entry.name) : null
       if (parsed) await collect(entry.name, parsed.type, await listFiles(path))
     }
     if (rootFiles.length) await collect('Thư mục gốc', 'root', rootFiles)
-    return { folders, pending, legacyFiles }
+    return { folders, pending, legacyFiles, groupFolderFiles }
   }
 
   /**
@@ -775,15 +780,21 @@ export function createInboxService(deps: {
       }
     },
 
-    /** Video chưa có caption ở gốc và các file chờ nhập của trang/nhóm. */
+    /** Video chưa có caption ở gốc và các file chờ nhập của trang. */
     async pendingFiles(): Promise<string[]> {
       return (await scan(await inboxRoot())).pending
     },
 
     async overview(): Promise<InboxOverview> {
       const dir = await inboxRoot()
-      const { folders, legacyFiles } = await scan(dir)
-      return { dir, folders, legacyFiles, recent: await deps.recent.list() }
+      const { folders, legacyFiles, groupFolderFiles } = await scan(dir)
+      return {
+        dir,
+        folders,
+        legacyFiles,
+        groupFolderFiles,
+        recent: await deps.recent.list(),
+      }
     },
 
     async open(): Promise<void> {

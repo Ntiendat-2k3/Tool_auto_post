@@ -989,6 +989,14 @@ describe('inboxService chống đăng trùng video', () => {
     expect(result).toContain('không tự đăng lại')
   })
 
+  it('video có sẵn trong thư mục nhóm cũ hiện ở tổng quan, không vào hàng chờ', async () => {
+    const { svc, drop } = setup({ rule: RULE })
+    const file = await drop('clip.mp4', 'data', 'group_Nhom')
+    const overview = await svc.overview()
+    expect(overview.groupFolderFiles).toEqual([file])
+    expect(await svc.pendingFiles()).not.toContain(file)
+  })
+
   it('thư mục nhóm cũ: bỏ qua, giữ nguyên file và ghi lý do', async () => {
     const { svc, create, drop } = setup({ rule: RULE })
     const file = await drop('clip.mp4', 'data', 'group_Nhom')

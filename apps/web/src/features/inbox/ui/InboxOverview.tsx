@@ -315,6 +315,20 @@ export function InboxOverview({
               Chỉ lỗi
             </label>
           </div>
+          {!!data.groupFolderFiles?.length && (
+            <details style={{ marginBottom: 16, overflowWrap: 'anywhere' }}>
+              <summary style={{ cursor: 'pointer', color: p.amber }}>
+                {data.groupFolderFiles.length} video trong thư mục nhóm cũ
+              </summary>
+              <p>
+                Tính năng nhóm trang đã bỏ nên các video này không được nhập.
+                Hãy chuyển chúng sang thư mục của trang.
+              </p>
+              {data.groupFolderFiles.map((path) => (
+                <div key={path}>{path}</div>
+              ))}
+            </details>
+          )}
           {!!data.legacyFiles?.length && (
             <details style={{ marginBottom: 16, overflowWrap: 'anywhere' }}>
               <summary style={{ cursor: 'pointer', color: p.amber }}>
