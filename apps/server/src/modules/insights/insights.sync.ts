@@ -674,6 +674,7 @@ export function createInsightsSync(deps: {
         }
       } catch (e) {
         if (isFatal(e)) throw e
+        // Chỉ ghi log: thiếu phần chia theo dõi không làm hỏng các số khác của trang.
         log(
           `trang ${page.id}: không lấy được lượt xem theo người theo dõi: ${describe(e)}`,
         )

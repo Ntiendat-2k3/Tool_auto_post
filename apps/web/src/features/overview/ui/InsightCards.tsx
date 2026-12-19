@@ -31,13 +31,14 @@ export function viewsByKind(posts: ContentPost[]) {
     .filter(([, x]) => x.views > 0)
     .map(([kind, x]) => {
       const share = (x.views / total) * 100
-      const folPart = x.fol + x.non > 0 ? x.fol / (x.fol + x.non) : 0
+      // Không bài nào của loại này có số theo dõi: không tự chia (Facebook không nói vậy).
+      const folPart = x.fol + x.non > 0 ? x.fol / (x.fol + x.non) : null
       return {
         kind,
         label: KIND_NAME[kind],
         share,
-        followers: share * folPart,
-        nonFollowers: share * (1 - folPart),
+        followers: folPart == null ? null : share * folPart,
+        nonFollowers: folPart == null ? null : share * (1 - folPart),
       }
     })
     .sort((a, b) => b.share - a.share)
@@ -76,7 +77,7 @@ export function InsightCards({
     >
       <Block
         title="Lượt xem theo loại nội dung"
-        hint="Tính trên các bài đăng trong kỳ (app Facebook tính mọi lượt xem phát sinh trong kỳ, kể cả bài cũ)."
+        hint="Tính trên các bài đăng trong kỳ (app Facebook tính mọi lượt xem phát sinh trong kỳ, kể cả bài cũ). Phần theo dõi/chưa theo dõi lấy từ các bài có số này; thanh xám = Facebook chưa trả."
       >
         <div style={{ display: 'flex', gap: 14, fontSize: 12, color: p.muted }}>
           <span>{dot(p.sky)}Người theo dõi</span>
@@ -100,10 +101,24 @@ export function InsightCards({
                   overflow: 'hidden',
                 }}
               >
-                <span style={{ width: `${k.followers}%`, background: p.sky }} />
-                <span
-                  style={{ width: `${k.nonFollowers}%`, background: p.text2 }}
-                />
+                {k.followers == null ? (
+                  <span
+                    title="Facebook chưa trả số người theo dõi cho các bài loại này"
+                    style={{ width: `${k.share}%`, background: p.dim }}
+                  />
+                ) : (
+                  <>
+                    <span
+                      style={{ width: `${k.followers}%`, background: p.sky }}
+                    />
+                    <span
+                      style={{
+                        width: `${k.nonFollowers ?? 0}%`,
+                        background: p.text2,
+                      }}
+                    />
+                  </>
+                )}
               </div>
             </div>
           ))
@@ -117,6 +132,7 @@ export function InsightCards({
         <FollowerDonut
           followers={pg.viewsFromFollowers.value}
           nonFollowers={pg.viewsFromNonFollowers.value}
+          emptyReason="Facebook chưa trả số này cho trang trong kỳ, sẽ tự cập nhật ở lần đồng bộ sau"
         />
       </Block>
 

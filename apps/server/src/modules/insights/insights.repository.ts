@@ -25,6 +25,11 @@ export function addDays(day: string, n: number): string {
     .slice(0, 10)
 }
 
+/** Ngày gần nhất Facebook đã chốt số (nhãn ngày như dayOf). */
+export function closedDay(now: Date): string {
+  return new Date(now.getTime() - 8 * 3_600_000).toISOString().slice(0, 10)
+}
+
 function vnDay(d: Date): string {
   return todayVn(d)
 }
@@ -94,6 +99,8 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
               viewTimeByAgeGender: keep(fbPostStats.viewTimeByAgeGender),
               viewTimeByCountry: keep(fbPostStats.viewTimeByCountry),
               reactionsByType: keep(fbPostStats.reactionsByType),
+              views3s: keep(fbPostStats.views3s),
+              views60s: keep(fbPostStats.views60s),
               clicks: keep(fbPostStats.clicks),
               updatedAt: new Date(),
             },
@@ -133,7 +140,8 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
     },
 
     async content(days, pageId, now) {
-      const start = addDays(vnDay(now), -(days - 1))
+      // Cùng mốc đầu kỳ với overview (ngày đã chốt), lấy bài tới hiện tại.
+      const start = addDays(closedDay(now), -(days - 1))
       const rows = await db
         .select({
           post: fbPostStats,
@@ -249,7 +257,10 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
 
     async overview(days, now) {
       const today = vnDay(now)
-      const start = addDays(today, -(days - 1))
+      // Như app Facebook, kỳ kết thúc ở ngày Facebook đã chốt: số ngày nhãn X (theo dayOf)
+      // có end_time X 07:00/08:00 UTC, nên trước 08:00 UTC (15h VN) ngày gần nhất là hôm qua.
+      const end = closedDay(now)
+      const start = addDays(end, -(days - 1))
       const prevStart = addDays(start, -days)
       const dayList = Array.from({ length: days }, (_, i) => addDays(start, i))
 
@@ -418,7 +429,7 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
         const firstNonNull = (xs: (number | null)[]) =>
           xs.find((x) => x != null) ?? null
         const both = (f: Parameters<typeof valuesIn>[0]) => ({
-          value: sumOrNull(valuesIn(f, start, today)),
+          value: sumOrNull(valuesIn(f, start, end)),
           previous: sumOrNull(valuesIn(f, prevStart, prevEnd)),
         })
         const fNow = lastNonNull(valuesIn('followers', start, today))
@@ -450,24 +461,24 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
           followers: fNow,
           followersChange: fNow != null && fPrev != null ? fNow - fPrev : null,
           views: {
-            value: sumOrNull(valuesIn('views', start, today)),
+            value: sumOrNull(valuesIn('views', start, end)),
             previous: sumOrNull(valuesIn('views', prevStart, prevEnd)),
           },
           reach: {
-            value: sumOrNull(valuesIn('reach', start, today)),
+            value: sumOrNull(valuesIn('reach', start, end)),
             previous: sumOrNull(valuesIn('reach', prevStart, prevEnd)),
           },
           engagements: {
-            value: sumOrNull(valuesIn('engagements', start, today)),
+            value: sumOrNull(valuesIn('engagements', start, end)),
             previous: sumOrNull(valuesIn('engagements', prevStart, prevEnd)),
           },
           viewsSeries: dayList.map((d) => m.get(d)?.views ?? null),
           newFollows: {
-            value: sumOrNull(valuesIn('newFollows', start, today)),
+            value: sumOrNull(valuesIn('newFollows', start, end)),
             previous: sumOrNull(valuesIn('newFollows', prevStart, prevEnd)),
           },
           unfollows: {
-            value: sumOrNull(valuesIn('unfollows', start, today)),
+            value: sumOrNull(valuesIn('unfollows', start, end)),
             previous: sumOrNull(valuesIn('unfollows', prevStart, prevEnd)),
           },
           followsSeries: dayList.map((d) => m.get(d)?.newFollows ?? null),
@@ -620,15 +631,15 @@ export function createInsightsRepository(db: Db): InsightsRepo & {
         days,
         totals: {
           views: {
-            value: total('views', start, today),
+            value: total('views', start, end),
             previous: total('views', prevStart, prevEnd),
           },
           reach: {
-            value: total('reach', start, today),
+            value: total('reach', start, end),
             previous: total('reach', prevStart, prevEnd),
           },
           engagements: {
-            value: total('engagements', start, today),
+            value: total('engagements', start, end),
             previous: total('engagements', prevStart, prevEnd),
           },
           followers: {

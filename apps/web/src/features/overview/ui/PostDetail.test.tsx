@@ -40,3 +40,17 @@ it('bài ảnh: không có khối dành riêng cho video', () => {
   expect(screen.queryByText('Tỷ lệ giữ chân đối tượng')).toBeNull()
   expect(screen.queryByText('Người đã xem nội dung của bạn')).toBeNull()
 })
+
+it('mốc đầu tiên ghi muộn so với lúc đăng: không vẽ đường giả từ 0, ghi rõ bắt đầu ghi từ đâu', () => {
+  render(
+    <PostDetail
+      r={postFixture({
+        createdTime: '2026-12-13T10:00:00.000Z',
+        snapshots: [{ at: '2026-12-19T10:00:00.000Z', views: 50, viewers: 9 }],
+      })}
+    />,
+  )
+  expect(
+    screen.getByText(/Tool bắt đầu ghi từ 6 ngày sau khi đăng/),
+  ).toBeTruthy()
+})

@@ -129,13 +129,15 @@ export function Bar({ s }: { s: Share }) {
 export function FollowerDonut({
   followers,
   nonFollowers,
+  emptyReason = NO_DATA_YET,
 }: {
   followers: number | null
   nonFollowers: number | null
+  emptyReason?: string
 }) {
   const p = usePalette()
   const sh = share(followers, nonFollowers)
-  if (!sh) return <Empty reason={NO_DATA_YET} />
+  if (!sh) return <Empty reason={emptyReason} />
   const r = 38
   const c = 2 * Math.PI * r
   return (
@@ -194,15 +196,17 @@ export function FollowerDonut({
 function TimelineChart({ r }: { r: ContentPost }) {
   const p = usePalette()
   const t0 = Date.parse(r.createdTime)
-  const pts = [
-    { h: 0, v: 0 },
-    ...r.snapshots
-      .filter((s) => s.views != null)
-      .map((s) => ({
-        h: (Date.parse(s.at) - t0) / 3_600_000,
-        v: s.views ?? 0,
-      })),
-  ]
+  const real = r.snapshots
+    .filter((s) => s.views != null)
+    .map((s) => ({ h: (Date.parse(s.at) - t0) / 3_600_000, v: s.views ?? 0 }))
+  // Chỉ nối từ 0 lúc đăng khi mốc đầu ghi ngay sau đó; ghi muộn thì không vẽ đoạn đoán.
+  const firstH = real[0]?.h ?? 0
+  const lateStart = firstH > 2
+  const pts = lateStart ? real : [{ h: 0, v: 0 }, ...real]
+  const late =
+    firstH >= 48
+      ? `${Math.round(firstH / 24)} ngày`
+      : `${Math.round(firstH)} giờ`
   const W = 1000
   const H = 160
   const maxH = Math.max(1, ...pts.map((x) => x.h))
@@ -250,12 +254,18 @@ function TimelineChart({ r }: { r: ContentPost }) {
           marginTop: 4,
         }}
       >
-        <span>Lúc đăng</span>
+        <span>{lateStart ? '' : 'Lúc đăng'}</span>
         <span>{tick(1)}</span>
         <span>{tick(2)}</span>
         <span>{tick(3)}</span>
         <span>{tick(4)}</span>
       </div>
+      {lateStart && (
+        <div style={{ fontSize: 12, color: p.muted, marginTop: 6 }}>
+          Tool bắt đầu ghi từ {late} sau khi đăng; trước đó không có số theo
+          giờ.
+        </div>
+      )}
     </div>
   )
 }

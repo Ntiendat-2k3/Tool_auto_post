@@ -213,6 +213,11 @@ describe.skipIf(!up)('insights repository (Postgres, luôn rollback)', () => {
           bestFormat: { kind: 'reel', lift: 4 },
         })
         expect(pg?.views3sSeries.slice(-2)).toEqual([1, 3])
+        // 09:00 VN: Facebook chưa chốt ngày gần nhất ⇒ kỳ kết thúc ở ngày đã chốt (18/12).
+        const morning = await repo.overview(7, new Date('2026-12-19T02:00:00Z'))
+        const pm = morning.pages.find((x) => x.id === 'pg_ins')
+        expect(morning.series.at(-1)?.day).toBe('2026-12-18')
+        expect(pm?.views3s.value).toBe(1)
         expect(pg?.viewTimeSeries.slice(-2)).toEqual([1000, 60000])
 
         const c = await repo.content(1, 'pg_ins', now)
