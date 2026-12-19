@@ -6,6 +6,7 @@ import {
   slotDto,
 } from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
+import type { TokensService } from '../accounts/tokens.service'
 import { type GraphClient, GraphError } from '../facebook/graph-client'
 import { scrubToken } from '../facebook/graph-error'
 import type { RulesRepository } from '../rules/rules.repository'
@@ -65,6 +66,8 @@ export function createPagesService(deps: {
   graph: GraphClient
   cipher: Cipher
   settings: Pick<SettingsService, 'getAppCredentials' | 'get'>
+  /** Có ⇒ token đọc từ page_tokens (vòng xoay); thiếu thì dùng token cũ của trang. */
+  tokens?: Pick<TokensService, 'pickToken' | 'checkPage'>
   /**
    * Gọi sau khi đã lưu chế độ đăng mới (chỉ khi thật sự đổi): xử lý bài đã đẩy lên
    * Facebook khi chuyển facebook ↔ tool. Trả về các target gỡ trên Facebook bị lỗi.
@@ -259,6 +262,11 @@ export function createPagesService(deps: {
     },
 
     async check(id: string): Promise<PageDto> {
+      if (deps.tokens) {
+        await requirePage(id)
+        await deps.tokens.checkPage(id)
+        return withRule(await requirePage(id))
+      }
       const page = await requirePage(id)
       const creds = await requireCredentials()
       // Ý định của người dùng thắng: trang đã tắt thì check không đổi status.
@@ -323,7 +331,9 @@ export function createPagesService(deps: {
       return this.getSlots(id)
     },
 
+    /** Token để thao tác trên trang; không đổi vòng xoay. */
     async getPageToken(id: string): Promise<string> {
+      if (deps.tokens) return (await deps.tokens.pickToken(id)).token
       const page = await repo.get(id)
       if (!page?.accessToken) {
         throw new HttpError(409, 'token_missing', 'Trang chưa có token')

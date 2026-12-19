@@ -5,6 +5,8 @@ import type { Env } from './config/env'
 import { createDb } from './db/client'
 import { media } from './db/schema'
 import { createCipher } from './lib/crypto'
+import { createAccountsRepository } from './modules/accounts/accounts.repository'
+import { createTokensService } from './modules/accounts/tokens.service'
 import {
   createAlertsRepository,
   createCheckQueries,
@@ -79,12 +81,23 @@ export function createContainer(env: Env, jobs?: FbJobs) {
         targetComments,
       })
     : undefined
+  const accountsRepo = createAccountsRepository(db)
+  const tokens = createTokensService({
+    repo: accountsRepo,
+    pages: pagesRepo,
+    cipher,
+    graph,
+    settings,
+    // notifier được tạo bên dưới; chỉ gọi lúc chạy.
+    notify: (text) => notifier.notifyText(text),
+  })
   const pages = createPagesService({
     repo: pagesRepo,
     rules: rulesRepo,
     graph,
     cipher,
     settings,
+    tokens,
     onPublishModeChange: fbSync
       ? (change) => fbSync.onPublishModeChange(change)
       : undefined,
@@ -210,6 +223,8 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     pages,
     postsRepo,
     pacing,
+    accountsRepo,
+    tokens,
     publishRepo: createPublishRepository(db),
     targetComments,
     targetsRepo,

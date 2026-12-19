@@ -28,6 +28,8 @@ export type Notifier = {
   }): Promise<void>
   notifyAlerts(findings: AlertFinding[]): Promise<void>
   notifyDaily(stats: DailyStats): Promise<void>
+  /** Gửi một tin văn bản bất kỳ (vd token mất quyền). */
+  notifyText(text: string): Promise<void>
 }
 
 export function createNotifier(deps: {
@@ -98,6 +100,7 @@ export function createNotifier(deps: {
         await send(`[${f.severity}] ${f.message}\n${f.fixHint}`)
       }
     },
+    notifyText: (text) => send(text),
     notifyDaily: (s) =>
       send(
         [
