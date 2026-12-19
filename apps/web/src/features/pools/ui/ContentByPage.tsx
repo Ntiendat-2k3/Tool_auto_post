@@ -1,4 +1,4 @@
-import type { GroupDto, PageDto, PoolAssignmentDto, PoolDto } from '@tap/shared'
+import type { PageDto, PoolAssignmentDto, PoolDto } from '@tap/shared'
 import { Alert, Button, Select, Table } from 'antd'
 import { useState } from 'react'
 import {
@@ -6,7 +6,6 @@ import {
   Segmented,
   usePalette,
 } from '../../../shared/ui/atoms/design'
-import { useGroups } from '../../pages/groups.api'
 import { usePages } from '../../pages/use-pages'
 import {
   type PoolAssignment,
@@ -20,25 +19,22 @@ import {
   draftFromAssignment,
   findAssignment,
   formatCommentAssignment,
-  type OwnerType,
   toAssignmentPayload,
 } from './PoolAssign'
 
 type Owner = {
   key: string
-  type: OwnerType
+  type: 'page'
   id: string
   name: string
-  group: GroupDto | null
 }
-/** 'inherit' = theo nhóm, 'none' = không chèn link, còn lại là id kho link. */
+/** 'none' = không chèn link, còn lại là id kho link. */
 type LinkChoice = string
 
-const INHERIT = 'inherit'
 const NONE = 'none'
 
 function linkChoiceOf(row: PoolAssignmentDto | undefined): LinkChoice {
-  if (!row) return INHERIT
+  if (!row) return NONE
   if (row.mode === 'filename_link' || row.mode === 'filename_link_inline')
     return row.linkPoolId ?? NONE
   return NONE
@@ -49,7 +45,6 @@ function linkPayload(
   choice: LinkChoice,
   inline: boolean,
 ): Omit<PoolAssignment, 'ownerType' | 'ownerId' | 'kind'> {
-  if (choice === INHERIT) return { poolId: null, mode: null, linkPoolId: null }
   if (choice === NONE)
     return { poolId: null, mode: 'filename', linkPoolId: null }
   return {
@@ -63,7 +58,6 @@ export function ContentByPage() {
   const p = usePalette()
   const pools = usePools()
   const pages = usePages()
-  const groups = useGroups()
   const assignments = usePoolAssignments()
   const m = usePoolMutations()
   const [checked, setChecked] = useState<string[]>([])
@@ -71,23 +65,12 @@ export function ContentByPage() {
 
   const all = pools.data ?? []
   const rows = assignments.data ?? []
-  const groupList = groups.data ?? []
-  const owners: Owner[] = [
-    ...groupList.map((g) => ({
-      key: `group:${g.id}`,
-      type: 'group' as const,
-      id: g.id,
-      name: g.name,
-      group: null,
-    })),
-    ...(pages.data ?? []).map((pg: PageDto) => ({
-      key: `page:${pg.id}`,
-      type: 'page' as const,
-      id: pg.id,
-      name: pg.name,
-      group: groupList.find((g) => g.id === pg.groupId) ?? null,
-    })),
-  ]
+  const owners: Owner[] = (pages.data ?? []).map((pg: PageDto) => ({
+    key: `page:${pg.id}`,
+    type: 'page' as const,
+    id: pg.id,
+    name: pg.name,
+  }))
   const poolName = (id: string | null | undefined) =>
     id ? (all.find((x) => x.id === id)?.name ?? '?') : null
 
@@ -97,22 +80,15 @@ export function ContentByPage() {
       if (!row) return null
       if (kind === 'comment') return formatCommentAssignment(row, poolName)
       const choice = linkChoiceOf(row)
-      if (choice === NONE || choice === INHERIT) return 'Không'
+      if (choice === NONE) return 'Không'
       return `${poolName(choice)}${row.mode === 'filename_link_inline' ? ' · nối cuối câu' : ''}`
     }
     const mine = text(own)
     if (mine) return { text: mine, muted: mine === 'Không' }
-    if (o.group) {
-      const fromGroup = text(findAssignment(rows, 'group', o.group.id, kind))
-      return {
-        text: `Theo nhóm${fromGroup ? `: ${fromGroup}` : ''}`,
-        muted: true,
-      }
-    }
     return { text: 'Không', muted: true }
   }
 
-  const loadError = pools.isError || pages.isError || groups.isError
+  const loadError = pools.isError || pages.isError
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
       <div
@@ -126,15 +102,10 @@ export function ContentByPage() {
       >
         <p style={{ margin: 0, fontSize: 14, color: p.muted, lineHeight: 1.5 }}>
           Caption do Gemini viết. Ở đây chọn bài của mỗi trang có thêm comment
-          đầu bài và link hay không. Trang để "Theo nhóm" dùng cấu hình của
-          nhóm.
+          đầu bài và link hay không.
         </p>
         {loadError && (
-          <Alert
-            type="error"
-            showIcon
-            title="Không tải được trang, nhóm hoặc kho."
-          />
+          <Alert type="error" showIcon title="Không tải được trang hoặc kho." />
         )}
         {checked.length > 0 && (
           <div
@@ -172,7 +143,7 @@ export function ContentByPage() {
           pagination={false}
           loading={assignments.isLoading || pages.isLoading}
           dataSource={owners}
-          locale={{ emptyText: 'Chưa có trang hoặc nhóm.' }}
+          locale={{ emptyText: 'Chưa có trang.' }}
           scroll={{ x: 560 }}
           rowSelection={{
             selectedRowKeys: checked,
@@ -192,19 +163,10 @@ export function ContentByPage() {
           }
           columns={[
             {
-              title: 'Trang / nhóm',
+              title: 'Trang',
               key: 'name',
               render: (_, o) => (
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontWeight: 600 }}>
-                    {o.type === 'group' ? `Nhóm ${o.name}` : o.name}
-                  </span>
-                  {o.group && (
-                    <small style={{ color: p.muted }}>
-                      Nhóm {o.group.name}
-                    </small>
-                  )}
-                </div>
+                <span style={{ fontWeight: 600 }}>{o.name}</span>
               ),
             },
             {
@@ -244,11 +206,9 @@ export function ContentByPage() {
           onClose={() => setEditing(null)}
           onSave={async (comment, link) => {
             const targets = owners.filter((o) => editing.includes(o.key))
-            for (const type of ['group', 'page'] as const) {
-              const ids = targets
-                .filter((o) => o.type === type)
-                .map((o) => o.id)
-              if (!ids.length) continue
+            const type = 'page' as const
+            const ids = targets.map((o) => o.id)
+            if (ids.length) {
               for (const [kind, payload] of [
                 ['comment', comment],
                 ['caption', link],
@@ -300,9 +260,6 @@ function ConfigEditor({
   const p = usePalette()
   const first = owners[0]
   const single = owners.length === 1 ? first : undefined
-  const ownerType: OwnerType = owners.every((o) => o.type === 'group')
-    ? 'group'
-    : 'page'
   const commentRow = single
     ? findAssignment(rows, single.type, single.id, 'comment')
     : undefined
@@ -313,11 +270,7 @@ function ConfigEditor({
     draftFromAssignment(commentRow, allPools, 'comment'),
   )
   const [commentDirty, setCommentDirty] = useState(false)
-  const initialLink = single
-    ? single.type === 'group' && !captionRow
-      ? NONE
-      : linkChoiceOf(captionRow)
-    : INHERIT
+  const initialLink = linkChoiceOf(captionRow)
   const [link, setLink] = useState<LinkChoice>(initialLink)
   const [inline, setInline] = useState(
     captionRow?.mode === 'filename_link_inline',
@@ -327,7 +280,6 @@ function ConfigEditor({
 
   const commentPayload = toAssignmentPayload('comment', draft, allPools)
   const linkPools = allPools.filter((x) => x.kind === 'link')
-  const canInherit = owners.some((o) => o.type === 'page')
 
   const save = async () => {
     setError(null)
@@ -364,11 +316,7 @@ function ConfigEditor({
       <div>
         <span style={{ ...fieldLabelStyle(p), marginBottom: 2 }}>Đang sửa</span>
         <h3 style={{ margin: 0, fontSize: 18 }}>
-          {single
-            ? single.type === 'group'
-              ? `Nhóm ${single.name}`
-              : single.name
-            : `${owners.length} trang / nhóm`}
+          {single ? single.name : `${owners.length} trang`}
         </h3>
         {!single && (
           <small style={{ color: p.muted }}>
@@ -379,7 +327,6 @@ function ConfigEditor({
       <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <strong style={{ fontSize: 14 }}>Comment đầu bài</strong>
         <CommentConfigFields
-          ownerType={ownerType}
           allPools={allPools}
           draft={draft}
           radioName="content-by-page-comment"
@@ -399,7 +346,6 @@ function ConfigEditor({
             setLinkDirty(true)
           }}
           options={[
-            ...(canInherit ? [{ value: INHERIT, label: 'Theo nhóm' }] : []),
             { value: NONE, label: 'Không chèn link' },
             ...linkPools.map((x) => ({
               value: x.id,
@@ -407,7 +353,7 @@ function ConfigEditor({
             })),
           ]}
         />
-        {link !== INHERIT && link !== NONE && (
+        {link !== NONE && (
           <Segmented<'line' | 'inline'>
             label="Vị trí link (luôn trước #hashtag)"
             value={inline ? 'inline' : 'line'}

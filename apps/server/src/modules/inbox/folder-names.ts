@@ -13,7 +13,9 @@ export function isLegacyGroupFolder(dir: string): boolean {
 }
 
 /** Đọc ngược tên thư mục trang; không khớp mẫu thì null. */
-export function parseFolderName(dir: string): { type: 'page'; id: string } | null {
+export function parseFolderName(
+  dir: string,
+): { type: 'page'; id: string } | null {
   if (isLegacyGroupFolder(dir)) return null
   const m = /^.*_(\d+)$/.exec(dir)
   return m?.[1] ? { type: 'page', id: m[1] } : null

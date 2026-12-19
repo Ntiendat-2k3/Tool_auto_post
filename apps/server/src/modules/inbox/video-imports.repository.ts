@@ -11,13 +11,7 @@ type VideoImport = typeof videoImports.$inferSelect
 export type Claim = VideoImport & { postId: string | null }
 export type ImportInput = Pick<
   VideoImport,
-  | 'sha256'
-  | 'filename'
-  | 'folder'
-  | 'sourcePath'
-  | 'path'
-  | 'kind'
-  | 'pageId'
+  'sha256' | 'filename' | 'folder' | 'sourcePath' | 'path' | 'kind' | 'pageId'
 >
 type Patch = Partial<
   Pick<Claim, 'stage' | 'caption' | 'captionSource' | 'reason'>

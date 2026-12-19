@@ -4,13 +4,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import type { PageDto, ScheduleRule } from '@tap/shared'
 import { Alert, Button, Dropdown } from 'antd'
 import { type ReactNode, useState } from 'react'
-import { useGroups } from '../features/pages/groups.api'
 import {
   effectiveRuleKey,
   fetchEffectiveRule,
   useApplyRule,
   useGlobalRule,
-  useOwnRule,
   useRemoveOwnRule,
   useSaveGlobalRule,
 } from '../features/pages/rules.api'
@@ -19,10 +17,6 @@ import {
   type BioTarget,
 } from '../features/pages/ui/BioBatchModal'
 import { BioHistoryDrawer } from '../features/pages/ui/BioHistoryDrawer'
-import {
-  type GroupFilter,
-  GroupManager,
-} from '../features/pages/ui/GroupManager'
 import { ImportPagesModal } from '../features/pages/ui/ImportPagesModal'
 import { PagesTable } from '../features/pages/ui/PagesTable'
 import { PublishModePicker } from '../features/pages/ui/PublishModePicker'
@@ -50,10 +44,7 @@ export const Route = createFileRoute('/fanpage')({
   component: FanpagePage,
 })
 
-type RuleTarget =
-  | { kind: 'pages' }
-  | { kind: 'group'; id: string }
-  | { kind: 'global' }
+type RuleTarget = { kind: 'pages' } | { kind: 'global' }
 
 function PanelHeading({
   eyebrow,
@@ -120,7 +111,6 @@ function FanpagePage() {
   const pages = usePages()
   const removePages = useRemovePages()
   const [removing, setRemoving] = useState<PageDto[]>([])
-  const groups = useGroups()
   const pending = usePendingCounts()
   const check = useCheckPage()
   const setStatus = useSetPageStatus()
@@ -128,8 +118,6 @@ function FanpagePage() {
   const applyRule = useApplyRule()
   const removeRule = useRemoveOwnRule()
   const [importing, setImporting] = useState(false)
-  const [creatingGroup, setCreatingGroup] = useState(false)
-  const [filter, setFilter] = useState<GroupFilter>('all')
   const [bio, setBio] = useState<BioTarget>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [bioPools, setBioPools] = useState(false)
@@ -142,17 +130,6 @@ function FanpagePage() {
   const saveSettings = useSaveSettings()
 
   const list = pages.data ?? []
-  const groupList = groups.data ?? []
-  const groupNames: Record<string, string> = Object.fromEntries(
-    groupList.map((g) => [g.id, g.name]),
-  )
-  const visible = list.filter((x) =>
-    filter === 'all'
-      ? true
-      : filter === 'none'
-        ? !x.groupId
-        : x.groupId === filter,
-  )
 
   // Quy tắc hiệu lực của từng trang: tóm tắt trên thẻ và giá trị cho khung quy tắc.
   const effective = useQueries({
@@ -173,21 +150,13 @@ function FanpagePage() {
     }),
   )
 
-  // Chỉ giữ lựa chọn còn hiển thị; không chọn gì thì lấy trang đầu.
-  const selection = picked.filter((id) => visible.some((x) => x.id === id))
+  // Chỉ giữ lựa chọn còn trong danh sách; không chọn gì thì lấy trang đầu.
+  const selection = picked.filter((id) => list.some((x) => x.id === id))
   const selectedIds =
-    selection.length > 0 ? selection : visible[0] ? [visible[0].id] : []
+    selection.length > 0 ? selection : list[0] ? [list[0].id] : []
   const focusPage: PageDto | undefined =
-    visible.find((x) => x.id === focus && selectedIds.includes(x.id)) ??
-    visible.find((x) => x.id === selectedIds[0])
-
-  // Quy tắc riêng của nhóm: giá trị cho khung quy tắc nhóm, và để biết
-  // nút bỏ quy tắc riêng rơi về quy tắc nhóm hay về mặc định chung.
-  const groupRule = useOwnRule(
-    'group',
-    ruleTarget.kind === 'group' ? ruleTarget.id : null,
-  )
-  const focusGroupRule = useOwnRule('group', focusPage?.groupId ?? null)
+    list.find((x) => x.id === focus && selectedIds.includes(x.id)) ??
+    list.find((x) => x.id === selectedIds[0])
 
   const select = (ids: string[], f: string) => {
     setPicked(ids)
@@ -201,8 +170,7 @@ function FanpagePage() {
   const fbCount = list.filter((x) => x.publishMode === 'facebook').length
 
   const saveRule =
-    (targets: { type: 'page' | 'group'; id: string }[]) =>
-    (rule: ScheduleRule) =>
+    (targets: { type: 'page'; id: string }[]) => (rule: ScheduleRule) =>
       applyRule.mutate({ targets, rule })
 
   const backToPages = (
@@ -229,8 +197,7 @@ function FanpagePage() {
       <>
         <PanelHeading eyebrow="Quy tắc hẹn lịch" title="Mặc định chung">
           <p style={{ margin: '8px 0 0', fontSize: 13, color: p.muted }}>
-            Dùng cho trang không có quy tắc riêng và nhóm của trang cũng không
-            có. {backToPages}
+            Dùng cho trang không có quy tắc riêng. {backToPages}
           </p>
         </PanelHeading>
         {settings.data && (
@@ -276,41 +243,6 @@ function FanpagePage() {
         )}
       </>
     )
-  } else if (ruleTarget.kind === 'group') {
-    const g = groupList.find((x) => x.id === ruleTarget.id)
-    panel = g ? (
-      <>
-        <PanelHeading eyebrow="Quy tắc hẹn lịch" title={`Nhóm ${g.name}`}>
-          <p style={{ margin: '8px 0 0', fontSize: 13, color: p.muted }}>
-            Áp cho mọi trang trong nhóm chưa có quy tắc riêng. {backToPages}
-          </p>
-        </PanelHeading>
-        {groupRule.isError ? (
-          <LoadError
-            message={`Không tải được quy tắc nhóm: ${groupRule.error.message}`}
-            onRetry={() => void groupRule.refetch()}
-          />
-        ) : groupRule.isSuccess ? (
-          <RulePanel
-            key={`group:${g.id}:${JSON.stringify(groupRule.data)}`}
-            value={groupRule.data}
-            saving={applyRule.isPending}
-            onSave={saveRule([{ type: 'group', id: g.id }])}
-            removing={removeRule.isPending}
-            removeLabel="Bỏ quy tắc nhóm"
-            removable={Boolean(groupRule.data)}
-            removeHint={
-              groupRule.data
-                ? 'Bỏ xong, các trang trong nhóm (không có quy tắc riêng) dùng quy tắc mặc định chung.'
-                : 'Nhóm chưa có quy tắc nên không có gì để bỏ.'
-            }
-            onRemove={() => removeRule.mutate({ type: 'group', id: g.id })}
-          />
-        ) : (
-          <div style={{ color: p.muted }}>Đang tải quy tắc...</div>
-        )}
-      </>
-    ) : null
   } else if (focusPage) {
     const single = selectedIds.length === 1
     const effQ = effectiveQuery[focusPage.id]
@@ -319,9 +251,6 @@ function FanpagePage() {
     const ownRuleIds = selectedIds.filter(
       (id) => effectiveQuery[id]?.data?.source === 'page',
     )
-    const groupName = focusPage.groupId
-      ? (groupNames[focusPage.groupId] ?? null)
-      : null
     panel = (
       <>
         <PanelHeading
@@ -341,7 +270,6 @@ function FanpagePage() {
             value={eff.rule}
             saving={applyRule.isPending}
             source={single ? eff.source : undefined}
-            groupName={groupName}
             removing={removeRule.isPending}
             removeLabel={
               single
@@ -355,10 +283,8 @@ function FanpagePage() {
                   ? 'Trang chưa có quy tắc riêng nên không có gì để bỏ.'
                   : 'Các trang đã chọn chưa có quy tắc riêng nên không có gì để bỏ.'
                 : single
-                  ? focusGroupRule.data
-                    ? `Bỏ xong, trang dùng quy tắc của nhóm "${groupName}".`
-                    : 'Bỏ xong, trang dùng quy tắc mặc định chung.'
-                  : 'Bỏ xong, các trang dùng quy tắc của nhóm, hoặc mặc định chung nếu nhóm chưa có.'
+                  ? 'Bỏ xong, trang dùng quy tắc mặc định chung.'
+                  : 'Bỏ xong, các trang dùng quy tắc mặc định chung.'
             }
             onRemove={() =>
               void Promise.all(
@@ -398,7 +324,7 @@ function FanpagePage() {
       <PageHeader
         eyebrow={
           pages.data
-            ? `${list.length} trang · ${groups.data ? groupList.length : '?'} nhóm · ${fbCount} Facebook tự đăng`
+            ? `${list.length} trang · ${fbCount} Facebook tự đăng`
             : 'Đang tải'
         }
         title={
@@ -435,13 +361,6 @@ function FanpagePage() {
             </button>
             <button
               type="button"
-              onClick={() => setCreatingGroup(true)}
-              style={pillStyle(p, 'outline')}
-            >
-              Tạo nhóm
-            </button>
-            <button
-              type="button"
               onClick={() => setImporting(true)}
               style={pillStyle(p, 'primary')}
             >
@@ -459,37 +378,12 @@ function FanpagePage() {
           onRetry={() => void pages.refetch()}
         />
       )}
-      {groups.isError && (
-        <LoadError
-          message={`Không tải được danh sách nhóm: ${groups.error.message}`}
-          onRetry={() => void groups.refetch()}
-        />
-      )}
       {pending.isError && (
         <LoadError
           message={`Không đếm được số bài chờ: ${pending.error.message}`}
           onRetry={() => void pending.refetch()}
         />
       )}
-      <GroupManager
-        groups={groupList}
-        pages={list}
-        filter={filter}
-        onFilterChange={(f) => {
-          setFilter(f)
-          setPicked([])
-        }}
-        selectedIds={selectedIds}
-        onGroupBio={(g) =>
-          setBio({ scope: 'group', groupId: g.id, name: g.name })
-        }
-        onEditGroupRule={(id) => {
-          applyRule.reset()
-          setRuleTarget({ kind: 'group', id })
-        }}
-        creating={creatingGroup}
-        onCreatingChange={setCreatingGroup}
-      />
       <div
         style={{
           display: 'flex',
@@ -507,11 +401,10 @@ function FanpagePage() {
             gap: 10,
           }}
         >
-          {pages.data && visible.length === 0 ? (
+          {pages.data && list.length === 0 ? (
             <div style={{ ...panelStyle(p), color: p.muted }}>
-              {list.length === 0
-                ? 'Chưa có trang nào. Bấm "+ Thêm trang" rồi dán token để lấy danh sách trang.'
-                : 'Không có trang nào trong bộ lọc này.'}
+              Chưa có trang nào. Bấm "+ Thêm trang" rồi dán token để lấy danh
+              sách trang.
             </div>
           ) : (
             <>
@@ -547,9 +440,7 @@ function FanpagePage() {
                         danger
                         onClick={() =>
                           setRemoving(
-                            visible.filter((page) =>
-                              selection.includes(page.id),
-                            ),
+                            list.filter((page) => selection.includes(page.id)),
                           )
                         }
                       >
@@ -591,13 +482,12 @@ function FanpagePage() {
                 onBio={(page) =>
                   setBio({ scope: 'page', pageId: page.id, name: page.name })
                 }
-                pages={visible}
+                pages={list}
                 selectedIds={selectedIds}
                 focusId={focusPage?.id ?? null}
                 onSelect={select}
                 ruleSummary={ruleSummary}
                 pendingCounts={pending.isError ? null : pending.data}
-                groupNames={groupNames}
                 busyId={
                   check.isPending
                     ? check.variables

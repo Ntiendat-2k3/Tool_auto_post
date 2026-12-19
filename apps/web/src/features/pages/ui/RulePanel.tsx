@@ -183,7 +183,6 @@ function presetStyle(p: Palette, on: boolean) {
 
 const SOURCE_LABEL: Record<RuleSource, string> = {
   page: 'Quy tắc riêng của trang',
-  group: 'Theo nhóm',
   global: 'Theo mặc định chung',
 }
 
@@ -192,7 +191,6 @@ export function RulePanel({
   onSave,
   saving = false,
   source,
-  groupName,
   onRemove,
   removeLabel = 'Bỏ quy tắc',
   removeHint,
@@ -205,11 +203,10 @@ export function RulePanel({
   saving?: boolean
   /** Nguồn của quy tắc; không truyền thì không hiện (vd chọn nhiều trang). */
   source?: RuleSource | null
-  groupName?: string | null
   /** Có ⇒ hiện nút bỏ quy tắc đã lưu, rơi về quy tắc cấp trên. */
   onRemove?: () => void
   removeLabel?: string
-  /** Sau khi bỏ thì dùng quy tắc nào, vd "Trang sẽ dùng quy tắc của nhóm". */
+  /** Sau khi bỏ thì dùng quy tắc nào, vd "Trang sẽ dùng quy tắc mặc định chung". */
   removeHint?: string
   /** false ⇒ nút khoá (chưa có quy tắc đã lưu ở cấp này); removeHint giải thích. */
   removable?: boolean
@@ -252,9 +249,7 @@ export function RulePanel({
     sourceText =
       source === null
         ? 'Chưa có quy tắc nào, bài mới chưa được xếp giờ tự động.'
-        : source === 'group' && groupName
-          ? `${SOURCE_LABEL.group} "${groupName}"`
-          : SOURCE_LABEL[source]
+        : SOURCE_LABEL[source]
   }
 
   return (

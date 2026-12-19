@@ -15,7 +15,6 @@ import type { createDb } from '../../db/client'
 import {
   contentPools,
   media,
-  pages,
   poolAssignments,
   poolItems,
 } from '../../db/schema'

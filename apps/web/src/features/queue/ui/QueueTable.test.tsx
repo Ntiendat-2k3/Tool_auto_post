@@ -8,7 +8,6 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import * as groupsApi from '../../pages/groups.api'
 import * as pagesHook from '../../pages/use-pages'
 import * as queueApi from '../queue.api'
 import { QueueTable } from './QueueTable'
@@ -87,7 +86,6 @@ const samplePages: PageDto[] = [
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
-    groupId: null,
     rule: null,
   },
 ]
@@ -116,9 +114,6 @@ describe('QueueTable', () => {
     vi.spyOn(pagesHook, 'usePages').mockReturnValue({
       data: samplePages,
     } as ReturnType<typeof pagesHook.usePages>)
-    vi.spyOn(groupsApi, 'useGroups').mockReturnValue({
-      data: [],
-    } as unknown as ReturnType<typeof groupsApi.useGroups>)
     const remove = vi
       .spyOn(queueApi, 'removeFromQueue')
       .mockResolvedValue({ removed: 1, skipped: 0 })
@@ -154,9 +149,6 @@ describe('QueueTable', () => {
     vi.spyOn(pagesHook, 'usePages').mockReturnValue({
       data: samplePages,
     } as ReturnType<typeof pagesHook.usePages>)
-    vi.spyOn(groupsApi, 'useGroups').mockReturnValue({
-      data: [],
-    } as unknown as ReturnType<typeof groupsApi.useGroups>)
     renderWithQuery({ targetId: target.id })
     expect(await screen.findByText(/Dòng sau/)).toBeTruthy()
     expect(screen.getByText(/Lỗi video/)).toBeTruthy()
@@ -171,9 +163,6 @@ describe('QueueTable', () => {
     vi.spyOn(pagesHook, 'usePages').mockReturnValue({
       data: samplePages,
     } as ReturnType<typeof pagesHook.usePages>)
-    vi.spyOn(groupsApi, 'useGroups').mockReturnValue({
-      data: [],
-    } as unknown as ReturnType<typeof groupsApi.useGroups>)
     const backfillSpy = vi
       .spyOn(queueApi, 'backfillComments')
       .mockResolvedValue({
@@ -222,9 +211,6 @@ describe('QueueTable', () => {
     vi.spyOn(pagesHook, 'usePages').mockReturnValue({
       data: samplePages,
     } as ReturnType<typeof pagesHook.usePages>)
-    vi.spyOn(groupsApi, 'useGroups').mockReturnValue({
-      data: [],
-    } as unknown as ReturnType<typeof groupsApi.useGroups>)
 
     const onSelectedIdsChange = vi.fn()
     const onFilterChange = vi.fn()

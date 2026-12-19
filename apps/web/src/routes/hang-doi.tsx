@@ -43,7 +43,7 @@ function QueueView({ targetId }: { targetId?: string }) {
   const outline = { ...pillStyle(p, 'outline'), fontFamily: 'inherit' }
 
   const handleFilterChange = (next: TargetFilter) => {
-    if (next.pageId !== filter.pageId || next.groupId !== filter.groupId) {
+    if (next.pageId !== filter.pageId) {
       setSelectedIds([])
     }
     setFilter(next)
@@ -99,7 +99,7 @@ function QueueView({ targetId }: { targetId?: string }) {
                     {
                       key: 'csv',
                       label: 'Xuất CSV',
-                      extra: 'theo bộ lọc trạng thái, trang, nhóm',
+                      extra: 'theo bộ lọc trạng thái, trang',
                     },
                     {
                       key: 'backfill',

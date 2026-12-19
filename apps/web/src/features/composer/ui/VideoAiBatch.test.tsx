@@ -65,7 +65,6 @@ function setup(onPendingChange = vi.fn()) {
             id: 'p1',
             name: 'Trang A',
             status: 'active',
-            groupId: null,
             publishMode: 'tool',
             pictureUrl: null,
             rule: null,

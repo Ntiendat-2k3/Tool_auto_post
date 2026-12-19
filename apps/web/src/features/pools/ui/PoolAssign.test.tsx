@@ -1,4 +1,4 @@
-import type { GroupDto, PageDto, PoolAssignmentDto, PoolDto } from '@tap/shared'
+import type { PageDto, PoolAssignmentDto, PoolDto } from '@tap/shared'
 import {
   cleanup,
   fireEvent,
@@ -29,7 +29,6 @@ const pages: PageDto[] = [
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
-    groupId: 'g1',
     rule: null,
   },
   {
@@ -38,16 +37,7 @@ const pages: PageDto[] = [
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
-    groupId: null,
     rule: null,
-  },
-]
-
-const groups: GroupDto[] = [
-  {
-    id: 'g1',
-    name: 'Nhóm Phim',
-    pageIds: ['p1'],
   },
 ]
 
@@ -104,7 +94,7 @@ function getLatestDropdown(): HTMLElement {
 }
 
 describe('PoolAssign', () => {
-  it('chọn Dùng chung với nhóm gửi mode: null, poolId: null, linkPoolId: null', async () => {
+  it('chọn Không cấu hình gửi mode: null, poolId: null, linkPoolId: null', async () => {
     const onAssign = vi.fn().mockResolvedValue(undefined)
     const assignments: PoolAssignmentDto[] = [
       {
@@ -123,7 +113,6 @@ describe('PoolAssign', () => {
         allPools={allPools}
         assignments={assignments}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,
@@ -132,7 +121,8 @@ describe('PoolAssign', () => {
     openSelect('Chọn trang')
     fireEvent.click(within(getLatestDropdown()).getByText('Trang Một'))
 
-    fireEvent.click(screen.getByRole('radio', { name: /Dùng chung với nhóm/i }))
+    expect(screen.queryByRole('radio', { name: 'Nhóm' })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: /Không cấu hình/i }))
     fireEvent.click(screen.getByRole('button', { name: /Lưu gán kho/i }))
 
     await waitFor(() =>
@@ -156,7 +146,6 @@ describe('PoolAssign', () => {
         allPools={allPools}
         assignments={[]}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,
@@ -206,7 +195,6 @@ describe('PoolAssign', () => {
         allPools={allPools}
         assignments={assignments}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,
@@ -262,7 +250,6 @@ describe('PoolAssign', () => {
         allPools={commentPools}
         assignments={[]}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,
@@ -311,7 +298,6 @@ describe('PoolAssign', () => {
         allPools={commentPools}
         assignments={[]}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,
@@ -439,7 +425,6 @@ describe('PoolAssign', () => {
         allPools={commentPools}
         assignments={assignments}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,
@@ -537,7 +522,6 @@ describe('PoolAssign', () => {
         allPools={poolsWithImages}
         assignments={[]}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,
@@ -618,7 +602,6 @@ describe('PoolAssign', () => {
         allPools={poolsWithImages}
         assignments={[]}
         pages={pages}
-        groups={groups}
         saving={false}
         onAssign={onAssign}
       />,

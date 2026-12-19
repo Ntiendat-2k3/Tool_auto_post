@@ -185,8 +185,8 @@ export function InboxOverview({
         </div>
         <p style={{ margin: 0, fontSize: 13, color: p.muted, lineHeight: 1.6 }}>
           Thả MP4 / MOV vào thư mục gốc → chỉ lưu kho. Thả vào thư mục của trang
-          → tạo bài theo quy tắc. Gemini viết caption (có thể tính
-          phí); lỗi thì dùng tên file và chỉ lưu nháp.
+          → tạo bài theo quy tắc. Gemini viết caption (có thể tính phí); lỗi thì
+          dùng tên file và chỉ lưu nháp.
         </p>
       </section>
 

@@ -34,8 +34,8 @@ export function useRemovePages() {
     mutationFn: removePages,
     onSuccess: () =>
       Promise.all(
-        ['pages', 'groups', 'targets', 'inbox', 'dashboard', 'alerts'].map(
-          (key) => qc.invalidateQueries({ queryKey: [key] }),
+        ['pages', 'targets', 'inbox', 'dashboard', 'alerts'].map((key) =>
+          qc.invalidateQueries({ queryKey: [key] }),
         ),
       ),
   })

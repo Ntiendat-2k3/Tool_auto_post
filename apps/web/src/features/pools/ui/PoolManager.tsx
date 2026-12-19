@@ -7,7 +7,6 @@ import {
   Segmented,
   usePalette,
 } from '../../../shared/ui/atoms/design'
-import { useGroups } from '../../pages/groups.api'
 import { usePages } from '../../pages/use-pages'
 import {
   POOL_KIND_LABEL,
@@ -32,7 +31,7 @@ const KIND_HINT: Record<PoolKind, string> = {
 
 /**
  * Danh sách kho của một hoặc vài loại, sửa nội dung kho và (tuỳ chọn) gán kho
- * cho trang/nhóm. Dùng ở Kho nội dung, Soạn bài và Fanpage.
+ * cho trang. Dùng ở Kho nội dung, Soạn bài và Fanpage.
  */
 export function PoolManager({
   kinds,
@@ -44,7 +43,6 @@ export function PoolManager({
   const p = usePalette()
   const pools = usePools()
   const pages = usePages()
-  const groups = useGroups()
   const m = usePoolMutations()
   const assignments = usePoolAssignments()
   const [kind, setKind] = useState<PoolKind>(kinds[0] ?? 'comment')
@@ -253,12 +251,12 @@ export function PoolManager({
             style={{ ...panelStyle(p, 24), flex: '1 1 300px', minWidth: 0 }}
           >
             <SectionTitle>Gán kho</SectionTitle>
-            {(pages.isError || groups.isError) && (
+            {pages.isError && (
               <Alert
                 style={{ marginBottom: 12 }}
                 type="error"
                 showIcon
-                title="Không tải được danh sách trang hoặc nhóm"
+                title="Không tải được danh sách trang"
               />
             )}
             <PoolAssign
@@ -272,7 +270,6 @@ export function PoolManager({
                   : null
               }
               pages={pages.data ?? []}
-              groups={groups.data ?? []}
               saving={m.assign.isPending}
               onAssign={(input) => {
                 fresh()

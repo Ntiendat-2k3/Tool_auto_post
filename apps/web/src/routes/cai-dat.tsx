@@ -168,7 +168,7 @@ function SettingsPage() {
               >
                 <SubSection
                   title="Bài lỡ giờ khi máy tắt"
-                  note="Giờ đăng chỉnh ở Fanpage, giãn cách nhiều trang ở Soạn bài, chống đăng trùng (thư mục nhóm) ở Kho nội dung."
+                  note="Giờ đăng chỉnh ở Fanpage, giãn cách nhiều trang ở Soạn bài."
                 >
                   <PostingSettings settings={s} onSave={onSave} />
                 </SubSection>

@@ -16,7 +16,6 @@ import {
 export type BioTarget =
   | { scope: 'page'; pageId: string; name: string }
   | { scope: 'pages'; pageIds: string[] }
-  | { scope: 'group'; groupId: string; name: string }
 
 export const batchLabels = {
   queued: 'Chờ xử lý',
@@ -136,8 +135,6 @@ export function BioBatchModal({
   const [poolId, setPoolId] = useState('')
   const apply = useBioMutation((body: ApplySinglePageBioBody) => {
     if (target.scope === 'page') return applySinglePageBio(target.pageId, body)
-    if (target.scope === 'group')
-      return applyBulkBio({ ...body, scope: 'group', groupId: target.groupId })
     return applyBulkBio({ ...body, ...target })
   })
   const detail = useBioBatch(apply.data?.id)
@@ -145,11 +142,7 @@ export function BioBatchModal({
   const disabled =
     mode === 'single' ? !about.trim() || about.length > BIO_MAX_LENGTH : !poolId
   const label =
-    target.scope === 'pages'
-      ? `${target.pageIds.length} trang`
-      : target.scope === 'group'
-        ? `Nhóm ${target.name}`
-        : target.name
+    target.scope === 'pages' ? `${target.pageIds.length} trang` : target.name
   const error = apply.error ?? detail.error
   return (
     <Modal

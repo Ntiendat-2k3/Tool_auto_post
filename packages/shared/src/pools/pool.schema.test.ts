@@ -7,8 +7,8 @@ describe('assignBody', () => {
     expect(assignBody.safeParse({ ...base, ownerType: 'page' }).success).toBe(
       true,
     )
-    expect(
-      assignBody.safeParse({ ...base, ownerType: 'group' }).success,
-    ).toBe(false)
+    expect(assignBody.safeParse({ ...base, ownerType: 'group' }).success).toBe(
+      false,
+    )
   })
 })

@@ -587,7 +587,7 @@ export function VideoLibrary() {
                 <strong>Kho chưa có video</strong>
                 <p>
                   Thả MP4 hoặc MOV vào thư mục gốc để lưu video. Thả vào thư mục
-                  trang hoặc nhóm để tạo bài.
+                  trang để tạo bài.
                 </p>
               </>
             )}

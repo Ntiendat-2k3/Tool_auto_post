@@ -2,7 +2,6 @@ import {
   ASSIGNABLE_POOL_KINDS,
   type AssignmentMode,
   type CommentImageMode,
-  type GroupDto,
   type PageDto,
   type PoolAssignmentDto,
   type PoolDto,
@@ -15,7 +14,6 @@ import {
   ChoiceGroup,
   fieldLabelStyle,
   pillStyle,
-  Segmented,
   usePalette,
 } from '../../../shared/ui/atoms/design'
 import {
@@ -24,7 +22,7 @@ import {
   type PoolAssignment,
 } from '../pools.api'
 
-export type OwnerType = 'page' | 'group'
+export type OwnerType = 'page'
 
 export type CaptionUiMode =
   | 'inherit'
@@ -486,13 +484,11 @@ function StrategyPoolPicker({
 }
 
 export function CommentConfigFields({
-  ownerType,
   allPools,
   draft,
   onChange,
   radioName,
 }: {
-  ownerType: OwnerType
   allPools: PoolDto[]
   draft: AssignmentDraft
   onChange: (next: AssignmentDraft) => void
@@ -502,8 +498,7 @@ export function CommentConfigFields({
   const textModeOptions: { value: CommentUiMode; label: string }[] = [
     {
       value: 'inherit',
-      label:
-        ownerType === 'page' ? 'Dùng chung với nhóm trang' : 'Không cấu hình',
+      label: 'Không cấu hình',
     },
     { value: 'none', label: 'Không bình luận' },
     { value: 'filename', label: 'Từ tên tệp (bỏ #hashtag)' },
@@ -772,14 +767,12 @@ export function CommentConfigFields({
 /** Khối chọn chế độ lấy nội dung và kho tương ứng, dùng trong PoolAssign. */
 export function ContentConfigFields({
   kind,
-  ownerType,
   allPools,
   draft,
   onChange,
   radioName = 'caption-mode',
 }: {
   kind: PoolKind
-  ownerType: OwnerType
   allPools: PoolDto[]
   draft: AssignmentDraft
   onChange: (next: AssignmentDraft) => void
@@ -791,7 +784,6 @@ export function ContentConfigFields({
   if (kind === 'comment') {
     return (
       <CommentConfigFields
-        ownerType={ownerType}
         allPools={allPools}
         draft={draft}
         onChange={onChange}
@@ -826,10 +818,7 @@ export function ContentConfigFields({
               })),
               {
                 value: NONE,
-                label:
-                  ownerType === 'page'
-                    ? 'Không gán riêng (dùng kho của nhóm)'
-                    : 'Không gán kho',
+                label: 'Không gán kho',
               },
             ]}
           />
@@ -848,8 +837,7 @@ export function ContentConfigFields({
   const modeOptions: { value: CaptionUiMode; label: string }[] = [
     {
       value: 'inherit',
-      label:
-        ownerType === 'page' ? 'Dùng chung với nhóm trang' : 'Không cấu hình',
+      label: 'Không cấu hình',
     },
     { value: 'filename', label: 'Tên tệp' },
     { value: 'random', label: 'Kho Ngẫu nhiên' },
@@ -969,14 +957,13 @@ export function ContentConfigFields({
   )
 }
 
-/** Gán kho (một loại) cho trang hoặc nhóm. Trang có kho riêng thì bỏ qua kho của nhóm. */
+/** Gán kho (một loại) cho trang. */
 export function PoolAssign({
   kind,
   allPools,
   assignments,
   assignmentsError,
   pages,
-  groups,
   saving,
   onAssign,
 }: {
@@ -987,27 +974,22 @@ export function PoolAssign({
   assignments: PoolAssignmentDto[] | null
   assignmentsError?: string | null
   pages: PageDto[]
-  groups: GroupDto[]
   saving: boolean
   onAssign: (input: PoolAssignment) => Promise<unknown>
 }) {
   const p = usePalette()
   const kindLabel = POOL_KIND_LABEL[kind]
-  const [ownerType, setOwnerType] = useState<OwnerType>('page')
+  const ownerType: OwnerType = 'page'
   const [ownerId, setOwnerId] = useState<string | null>(null)
   const [draftOverride, setDraftOverride] = useState<AssignmentDraft | null>(
     null,
   )
   const [done, setDone] = useState<string | null>(null)
 
-  const owners = ownerType === 'page' ? pages : groups
+  const owners = pages
   const owner = owners.find((o) => o.id === ownerId) ?? null
   const poolName = (id: string | null | undefined) =>
     id ? (allPools.find((x) => x.id === id)?.name ?? '?') : null
-  const groupOf = (pageId: string) => {
-    const gid = pages.find((x) => x.id === pageId)?.groupId
-    return gid ? (groups.find((g) => g.id === gid) ?? null) : null
-  }
 
   const currentAssignment =
     owner && assignments
@@ -1028,20 +1010,7 @@ export function PoolAssign({
       return poolName(row.poolId)
     }
     const own = fmt(ownRow)
-    if (ownerType === 'group') {
-      return own ? `Đang gán: ${own}` : 'Chưa gán kho'
-    }
-    const g = groupOf(owner.id)
-    const groupRow = g
-      ? findAssignment(assignments, 'group', g.id, k)
-      : undefined
-    const fromGroup = fmt(groupRow)
-    if (own) {
-      return fromGroup && g
-        ? `Đang gán riêng: ${own} (thay nhóm ${g.name}: ${fromGroup})`
-        : `Đang gán riêng: ${own}`
-    }
-    if (fromGroup && g) return `Theo nhóm ${g.name}: ${fromGroup}`
+    if (own) return `Đang gán: ${own}`
     return k === 'caption' || k === 'comment' ? 'Chưa cấu hình' : 'Chưa có kho'
   }
 
@@ -1058,11 +1027,7 @@ export function PoolAssign({
       setDraftOverride(null)
       if (kind === 'caption') {
         if (payload.mode === null) {
-          setDone(
-            ownerType === 'page'
-              ? `Đã chuyển ${owner.name} sang dùng chung cấu hình với nhóm`
-              : `Đã xoá cấu hình caption của nhóm ${owner.name}`,
-          )
+          setDone(`Đã xoá cấu hình caption của ${owner.name}`)
         } else if (payload.mode === 'filename') {
           setDone(`Đã đặt chế độ Tên tệp cho ${owner.name}`)
         } else if (
@@ -1089,11 +1054,7 @@ export function PoolAssign({
         } else if (payload.imageMode === 'stt') {
           setDone(`Đã đặt chế độ comment + ảnh Khớp STT cho ${owner.name}`)
         } else if (payload.mode === null) {
-          setDone(
-            ownerType === 'page'
-              ? `Đã chuyển ${owner.name} sang dùng chung cấu hình comment với nhóm`
-              : `Đã xoá cấu hình comment của nhóm ${owner.name}`,
-          )
+          setDone(`Đã xoá cấu hình comment của ${owner.name}`)
         } else if (payload.mode === 'none') {
           setDone(`Đã tắt tự động bình luận cho ${owner.name}`)
         } else if (payload.mode === 'filename') {
@@ -1117,29 +1078,13 @@ export function PoolAssign({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <Segmented
-        label="Gán cho"
-        value={ownerType}
-        onChange={(v) => {
-          setOwnerType(v)
-          setOwnerId(null)
-          setDraftOverride(null)
-          setDone(null)
-        }}
-        options={[
-          { value: 'page', label: 'Trang' },
-          { value: 'group', label: 'Nhóm' },
-        ]}
-      />
       <div style={{ display: 'flex', flexDirection: 'column' }}>
-        <span style={fieldLabelStyle(p)}>
-          {ownerType === 'page' ? 'Trang' : 'Nhóm'}
-        </span>
+        <span style={fieldLabelStyle(p)}>Trang</span>
         <Select
-          aria-label={ownerType === 'page' ? 'Chọn trang' : 'Chọn nhóm'}
+          aria-label="Chọn trang"
           size="large"
           showSearch={{ optionFilterProp: 'label' }}
-          placeholder={ownerType === 'page' ? 'Chọn trang' : 'Chọn nhóm'}
+          placeholder="Chọn trang"
           value={ownerId ?? undefined}
           onChange={(v: string) => {
             setOwnerId(v)
@@ -1147,9 +1092,7 @@ export function PoolAssign({
             setDone(null)
           }}
           options={owners.map((o) => ({ value: o.id, label: o.name }))}
-          notFoundContent={
-            ownerType === 'page' ? 'Chưa có trang' : 'Chưa có nhóm'
-          }
+          notFoundContent="Chưa có trang"
         />
         {owner && (
           <ul
@@ -1188,7 +1131,6 @@ export function PoolAssign({
 
       <ContentConfigFields
         kind={kind}
-        ownerType={ownerType}
         allPools={allPools}
         draft={draft}
         radioName="pool-assign-mode"

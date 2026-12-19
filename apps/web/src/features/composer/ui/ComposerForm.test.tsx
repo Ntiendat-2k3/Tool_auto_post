@@ -28,7 +28,6 @@ const pages: PageDto[] = [
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
-    groupId: null,
     rule: null,
   },
 ]
@@ -174,7 +173,6 @@ describe('ComposerForm', () => {
         pictureUrl: null,
         status: 'active',
         publishMode: 'tool',
-        groupId: null,
         rule: null,
       },
     ]
@@ -295,7 +293,6 @@ describe('ComposerForm', () => {
         pictureUrl: null,
         status: 'active',
         publishMode: 'tool',
-        groupId: null,
         rule: null,
       },
       {
@@ -304,7 +301,6 @@ describe('ComposerForm', () => {
         pictureUrl: null,
         status: 'active',
         publishMode: 'tool',
-        groupId: null,
         rule: null,
       },
     ]

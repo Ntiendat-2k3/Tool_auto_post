@@ -1,5 +1,5 @@
 import type { PageStatus, PublishMode } from '@tap/shared'
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
 export const pages = pgTable('pages', {
   id: text('id').primaryKey(),

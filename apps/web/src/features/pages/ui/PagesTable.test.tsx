@@ -9,7 +9,6 @@ it('nút xóa trên thẻ dùng đúng trang kể cả khi đang chọn trang kh
     id: '1',
     name: 'Trang A',
     pictureUrl: null,
-    groupId: null,
     rule: null,
     status: 'active',
     publishMode: 'tool',
@@ -25,7 +24,6 @@ it('nút xóa trên thẻ dùng đúng trang kể cả khi đang chọn trang kh
       onSelect={vi.fn()}
       ruleSummary={{}}
       pendingCounts={{}}
-      groupNames={{}}
       onCheck={vi.fn()}
       onToggle={toggle}
       onRemove={remove}

@@ -3,12 +3,12 @@ import { type ScheduleRule, scheduleRuleSchema } from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
 
-export type RuleSource = 'page' | 'group' | 'global'
-export type RuleTarget = { type: 'page' | 'group'; id: string }
+export type RuleSource = 'page' | 'global'
+export type RuleTarget = { type: 'page'; id: string }
 
 const effectiveSchema = z.object({
   rule: scheduleRuleSchema.nullable(),
-  source: z.enum(['page', 'group', 'global']).nullable(),
+  source: z.enum(['page', 'global']).nullable(),
 })
 export type EffectiveRule = z.infer<typeof effectiveSchema>
 
@@ -31,8 +31,8 @@ export function applyRule(
   })
 }
 
-/** Xoá quy tắc riêng: trang quay về quy tắc của nhóm (hoặc mặc định chung). */
-export function removeOwnRule(type: 'page' | 'group', id: string) {
+/** Xoá quy tắc riêng: trang quay về mặc định chung. */
+export function removeOwnRule(type: 'page', id: string) {
   return http(`/api/rules/${type}/${enc(id)}`, { method: 'DELETE' })
 }
 
@@ -68,15 +68,15 @@ export function useApplyRule() {
 export function useRemoveOwnRule() {
   const invalidate = useInvalidateRules()
   return useMutation({
-    mutationFn: (v: { type: 'page' | 'group'; id: string }) =>
+    mutationFn: (v: { type: 'page'; id: string }) =>
       removeOwnRule(v.type, v.id),
     onSuccess: invalidate,
   })
 }
 
-/** Quy tắc riêng của trang/nhóm (không kế thừa); null nếu chưa đặt. */
+/** Quy tắc riêng của trang (không kế thừa); null nếu chưa đặt. */
 export function fetchOwnRule(
-  type: 'page' | 'group',
+  type: 'page',
   id: string,
 ): Promise<ScheduleRule | null> {
   return http(`/api/rules/${type}/${enc(id)}`, {
@@ -84,7 +84,7 @@ export function fetchOwnRule(
   }).then((r) => r.rule)
 }
 
-export function useOwnRule(type: 'page' | 'group', id: string | null) {
+export function useOwnRule(type: 'page', id: string | null) {
   return useQuery({
     queryKey: ['rules', 'own', type, id ?? ''],
     queryFn: () => fetchOwnRule(type, id ?? ''),
@@ -92,7 +92,7 @@ export function useOwnRule(type: 'page' | 'group', id: string | null) {
   })
 }
 
-/** Quy tắc mặc định chung (cấp cuối của trang → nhóm → mặc định chung). */
+/** Quy tắc mặc định chung (cấp cuối của trang → mặc định chung). */
 export function fetchGlobalRule(): Promise<ScheduleRule | null> {
   return http('/api/rules/global', {
     schema: z.object({ rule: scheduleRuleSchema.nullable() }),

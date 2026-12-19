@@ -157,7 +157,7 @@ export function removePoolItem(id: string, itemId: string) {
 }
 
 export type PoolAssignment = {
-  ownerType: 'page' | 'group'
+  ownerType: 'page'
   ownerId: string
   kind: PoolKind
   /** null = bỏ gán. */
@@ -173,7 +173,7 @@ export type PoolAssignment = {
 export type PoolAssignPayload = PoolAssignment
 
 export type BulkPoolAssignment = {
-  ownerType: 'page' | 'group'
+  ownerType: 'page'
   ownerIds: string[]
   kind: PoolKind
   poolId: string | null

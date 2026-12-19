@@ -117,7 +117,7 @@ export function VideoDetail({
   const editable = canEditCaption(video)
   const reason =
     video.reason === 'destination_changed'
-      ? 'Trang nhận đã thay đổi. Hãy kiểm tra lại trang hoặc nhóm.'
+      ? 'Trang nhận đã thay đổi. Hãy kiểm tra lại trang.'
       : (video.reason ??
         (video.status === 'import_failed'
           ? 'Xem nhật ký nhập trong Thiết lập kho.'

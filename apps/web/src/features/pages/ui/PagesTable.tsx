@@ -8,7 +8,6 @@ import {
   Tag,
   usePalette,
 } from '../../../shared/ui/atoms/design'
-import { PAGE_DRAG_TYPE } from './GroupManager'
 
 const STATUS: Record<PageStatus, { tag: string; color: keyof Palette }> = {
   active: { tag: 'TOKEN ỔN', color: 'mint' },
@@ -32,7 +31,6 @@ export function PagesTable({
   onSelect,
   ruleSummary,
   pendingCounts,
-  groupNames,
   busyId,
   onBio,
   onCheck,
@@ -47,7 +45,6 @@ export function PagesTable({
   ruleSummary: Record<string, string>
   /** undefined = đang tải, null = tải lỗi (hiện "?"). */
   pendingCounts: Record<string, number> | null | undefined
-  groupNames: Record<string, string>
   busyId?: string | null
   onBio?: (page: PageDto) => void
   onCheck: (id: string) => void
@@ -97,9 +94,6 @@ export function PagesTable({
             : pendingCounts === null
               ? '?'
               : (pendingCounts[page.id] ?? 0)
-        const group = page.groupId
-          ? (groupNames[page.groupId] ?? 'Nhóm')
-          : 'Chưa có nhóm'
         return (
           <div
             key={page.id}
@@ -108,35 +102,13 @@ export function PagesTable({
               flexWrap: 'wrap',
               alignItems: 'center',
               gap: 16,
-              padding: '20px 22px 20px 10px',
+              padding: '20px 22px',
               borderRadius: 10,
               background: on ? p.sel : p.panel,
               border: `1.5px solid ${on ? p.accent : 'transparent'}`,
               opacity: page.status === 'disabled' ? 0.75 : 1,
             }}
           >
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: tay nắm kéo chỉ dành cho chuột; bàn phím dùng menu của nhóm. */}
-            <span
-              draggable
-              title="Kéo vào một nhóm"
-              onDragStart={(e) => {
-                const ids = on ? selectedIds : [page.id]
-                e.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify(ids))
-                e.dataTransfer.effectAllowed = 'move'
-              }}
-              style={{
-                flex: 'none',
-                alignSelf: 'stretch',
-                display: 'flex',
-                alignItems: 'center',
-                padding: '0 4px',
-                color: p.dim,
-                fontSize: 18,
-                cursor: 'grab',
-              }}
-            >
-              ⠿
-            </span>
             <button
               type="button"
               aria-pressed={on}
@@ -210,7 +182,7 @@ export function PagesTable({
                   </Tag>
                 </span>
                 <span style={{ fontSize: 13, color: p.muted }}>
-                  {ruleSummary[page.id] ?? '…'} · {pending} bài chờ · {group}
+                  {ruleSummary[page.id] ?? '…'} · {pending} bài chờ
                 </span>
               </span>
             </button>
