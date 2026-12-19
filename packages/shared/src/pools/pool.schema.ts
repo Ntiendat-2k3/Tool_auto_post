@@ -75,9 +75,9 @@ export const poolItemDto = z.object({
 })
 export type PoolItemDto = z.infer<typeof poolItemDto>
 
-/** Một dòng gán kho: chủ sở hữu (trang/nhóm) dùng kho nào cho loại nào. */
+/** Một dòng gán kho: chủ sở hữu (trang) dùng kho nào cho loại nào. */
 export const poolAssignmentDto = z.object({
-  ownerType: z.enum(['page', 'group']),
+  ownerType: z.literal('page'),
   ownerId: z.string(),
   kind: z.enum(POOL_KINDS),
   poolId: z.string().nullable(),
@@ -102,14 +102,14 @@ const assignmentFields = {
 }
 
 export const assignBody = z.object({
-  ownerType: z.enum(['page', 'group']),
+  ownerType: z.literal('page'),
   ownerId: z.string().min(1),
   ...assignmentFields,
 })
 export type AssignBody = z.infer<typeof assignBody>
 
 export const assignBulkBody = z.object({
-  ownerType: z.enum(['page', 'group']),
+  ownerType: z.literal('page'),
   ownerIds: z.array(z.string().min(1)).min(1),
   ...assignmentFields,
 })

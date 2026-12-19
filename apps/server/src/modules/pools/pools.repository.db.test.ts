@@ -13,7 +13,6 @@ import {
   postTargetComments,
   postTargets,
 } from '../../db/schema'
-import { createGroupsRepository } from '../groups/groups.repository'
 import { createPoolsRepository } from './pools.repository'
 import { createPoolsService } from './pools.service'
 
@@ -55,24 +54,15 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
     }
   }
 
-  it('trang không gán kho, nhóm có kho ⇒ bốc từ kho của nhóm; trang gán riêng thì ưu tiên', () =>
+  it('trang gán kho riêng ⇒ bốc từ kho của trang', () =>
     inTx(async (db) => {
       const repo = createPoolsRepository(db)
-      const groups = createGroupsRepository(db)
       const svc = createPoolsService({
         repo,
         existingOwnerIds: async () => ['tp1'],
         rng: () => 0,
       })
       await db.insert(pages).values({ id: 'tp1', name: 'tp1' })
-      const g = await groups.create('tạm G')
-      await groups.assignPages(g, ['tp1'])
-      const groupPool = await repo.create('caption', 'kho nhóm')
-      await repo.addItems(groupPool, ['của nhóm'])
-      await repo.assign('group', g, 'caption', groupPool)
-
-      expect(await svc.pick('tp1', 'caption')).toBe('của nhóm')
-
       const pagePool = await repo.create('caption', 'kho trang')
       await repo.addItems(pagePool, ['của trang'])
       await repo.assign('page', 'tp1', 'caption', pagePool)
@@ -89,23 +79,21 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
       ).toBe(2)
     }))
 
-  it('listAssignments trả mọi dòng gán của trang và nhóm', () =>
+  it('listAssignments trả mọi dòng gán của trang', () =>
     inTx(async (db) => {
       const repo = createPoolsRepository(db)
-      const groups = createGroupsRepository(db)
       await db.insert(pages).values({ id: 'tp2', name: 'tp2' })
-      const g = await groups.create('tạm G2')
       const cap = await repo.create('caption', 'kho caption')
       const link = await repo.create('link', 'kho link')
       await repo.assign('page', 'tp2', 'caption', cap)
-      await repo.assign('group', g, 'link', link)
+      await repo.assign('page', 'tp2', 'link', link)
 
       const mine = (await repo.listAssignments()).filter(
-        (a) => a.ownerId === 'tp2' || a.ownerId === g,
+        (a) => a.ownerId === 'tp2',
       )
       expect(mine).toEqual([
-        { ownerType: 'group', ownerId: g, kind: 'link', poolId: link },
         { ownerType: 'page', ownerId: 'tp2', kind: 'caption', poolId: cap },
+        { ownerType: 'page', ownerId: 'tp2', kind: 'link', poolId: link },
       ])
     }))
 
@@ -336,35 +324,31 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
       expect(await repo.listItems(capId)).toEqual([])
     }))
 
-  it('assign/assignBulk + getEffectiveContentConfig: chọn kế thừa trên Page xoá dòng pool_assignments để nhận lại của nhóm', () =>
+  it('assign/assignBulk + getEffectiveContentConfig: bỏ gán trên Page xoá dòng pool_assignments', () =>
     inTx(async (db) => {
       const repo = createPoolsRepository(db)
-      const groups = createGroupsRepository(db)
       await db.insert(pages).values([
         { id: 'tp_cfg1', name: 'tp_cfg1' },
         { id: 'tp_cfg2', name: 'tp_cfg2' },
       ])
-      const g = await groups.create('Nhóm Config')
-      await groups.assignPages(g, ['tp_cfg1', 'tp_cfg2'])
-
-      const groupCap = await repo.create('caption', 'Cap Nhóm', 'random')
-      await repo.addItems(groupCap, ['Cap nhóm #nhom'])
+      const capPool = await repo.create('caption', 'Cap Trang', 'random')
+      await repo.addItems(capPool, ['Cap trang #tag'])
       const linkPool = await repo.create('link', 'Link Chung')
       await repo.addItems(linkPool, ['https://link.vn/1'])
 
-      // Nhóm đặt mode random -> cả 2 trang kế thừa.
+      // Trang đặt mode random.
       await repo.assign({
-        ownerType: 'group',
-        ownerId: g,
+        ownerType: 'page',
+        ownerId: 'tp_cfg1',
         kind: 'caption',
-        poolId: groupCap,
+        poolId: capPool,
         mode: 'random',
       })
       const eff1 = await repo.getEffectiveContentConfig('tp_cfg1')
       expect(eff1.mode).toBe('random')
-      expect(eff1.pool?.id).toBe(groupCap)
+      expect(eff1.pool?.id).toBe(capPool)
 
-      // Trang tp_cfg1 ghi đè thành filename (poolId = null) -> không rơi về nhóm!
+      // Trang tp_cfg1 đổi thành filename (poolId = null).
       await repo.assign({
         ownerType: 'page',
         ownerId: 'tp_cfg1',
@@ -377,7 +361,7 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
         'filename',
       )
 
-      // Trang chọn "Dùng chung với nhóm trang" (poolId = null, mode = null) -> DELETE dòng Page.
+      // Trang bỏ gán (poolId = null, mode = null) -> DELETE dòng Page.
       await repo.assign({
         ownerType: 'page',
         ownerId: 'tp_cfg1',
@@ -396,9 +380,7 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
           ),
         )
       expect(pageRows).toEqual([])
-      expect((await repo.getEffectiveContentConfig('tp_cfg1')).pool?.id).toBe(
-        groupCap,
-      )
+      expect((await repo.getEffectiveContentConfig('tp_cfg1')).pool).toBeNull()
 
       // assignBulk gán filename_link cho cả 2 trang.
       await repo.assignBulk({
@@ -618,13 +600,10 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
   it('repository đợt 2: insertImageItems, listItems/getItemBySeq kèm media, remove RETURNING mediaId, applyAssignment & getEffectiveCommentConfig', () =>
     inTx(async (db) => {
       const repo = createPoolsRepository(db)
-      const groups = createGroupsRepository(db)
       await db.insert(pages).values([
         { id: 'tp_w2_repo_1', name: 'tp_w2_repo_1' },
         { id: 'tp_w2_repo_2', name: 'tp_w2_repo_2' },
       ])
-      const groupId = await groups.create('Nhóm W2 Repo')
-      await groups.assignPages(groupId, ['tp_w2_repo_1', 'tp_w2_repo_2'])
 
       const imgPoolId = await repo.create(
         'comment_image',
@@ -712,10 +691,10 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
       const removedPoolMedia = await repo.remove(imgPool2)
       expect(removedPoolMedia).toEqual([m2Id])
 
-      // Gán nhóm = stt, trang 1 kế thừa, trang 2 ghi đè folder_named (clear poolId), rồi kế thừa lại
+      // Trang 1 gán stt, trang 2 gán folder_named (clear poolId), rồi bỏ gán
       await repo.assign({
-        ownerType: 'group',
-        ownerId: groupId,
+        ownerType: 'page',
+        ownerId: 'tp_w2_repo_1',
         kind: 'comment',
         poolId: cmtPoolId,
         mode: 'sequential',
@@ -758,7 +737,7 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
       })
       expect(eff2?.imagePool?.id).toBe(imgPoolId)
 
-      // Chọn kế thừa -> DELETE dòng Page -> nhận lại stt của nhóm
+      // Bỏ gán -> DELETE dòng Page -> không còn kho bình luận
       await repo.assign({
         ownerType: 'page',
         ownerId: 'tp_w2_repo_2',
@@ -769,8 +748,7 @@ describe.skipIf(!up)('pools repository (Postgres, luôn rollback)', () => {
       })
       const eff2Inherited =
         await repo.getEffectiveCommentConfig?.('tp_w2_repo_2')
-      expect(eff2Inherited?.imageMode).toBe('stt')
-      expect(eff2Inherited?.pool?.id).toBe(cmtPoolId)
+      expect(eff2Inherited?.pool ?? null).toBeNull()
     }))
 
   it('listAssignments giữ commentCount: null cho comment random, không rò sang caption, và getEffectiveCommentConfig fallback v1 = 1', () =>

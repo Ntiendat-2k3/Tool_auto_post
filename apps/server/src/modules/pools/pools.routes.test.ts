@@ -482,8 +482,8 @@ describe('pools routes (Task 6)', () => {
       method: 'PUT',
       headers: jsonHeaders,
       body: JSON.stringify({
-        ownerType: 'group',
-        ownerIds: ['g1', 'g2'],
+        ownerType: 'page',
+        ownerIds: ['p1', 'p2'],
         kind: 'caption',
         poolId: POOL_ID_1,
         mode: 'random',
@@ -491,8 +491,8 @@ describe('pools routes (Task 6)', () => {
     })
     expect(bulkRes.status).toBe(204)
     expect(repoSpies.assignBulk).toHaveBeenCalledWith({
-      ownerType: 'group',
-      ownerIds: ['g1', 'g2'],
+      ownerType: 'page',
+      ownerIds: ['p1', 'p2'],
       kind: 'caption',
       poolId: POOL_ID_1,
       mode: 'random',
@@ -805,8 +805,8 @@ describe('pools routes (Task 6)', () => {
       method: 'PUT',
       headers: jsonHeaders,
       body: JSON.stringify({
-        ownerType: 'group',
-        ownerIds: ['g1', 'g2'],
+        ownerType: 'page',
+        ownerIds: ['p1', 'p2'],
         kind: 'comment',
         poolId: COMMENT_SEQ_POOL_ID,
         mode: 'sequential',
@@ -816,8 +816,8 @@ describe('pools routes (Task 6)', () => {
     })
     expect(bulk.status).toBe(204)
     expect(repoSpies.assignBulk).toHaveBeenLastCalledWith({
-      ownerType: 'group',
-      ownerIds: ['g1', 'g2'],
+      ownerType: 'page',
+      ownerIds: ['p1', 'p2'],
       kind: 'comment',
       poolId: COMMENT_SEQ_POOL_ID,
       mode: 'sequential',

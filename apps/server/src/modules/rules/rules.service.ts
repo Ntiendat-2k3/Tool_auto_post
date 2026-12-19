@@ -42,7 +42,7 @@ export function createRulesService(deps: {
     ): Promise<{ applied: number }> {
       const valid = validateRule(rule)
       const unknown: string[] = []
-      for (const type of ['page', 'group'] as const) {
+      for (const type of ['page'] as const) {
         const ids = [
           ...new Set(targets.filter((t) => t.type === type).map((t) => t.id)),
         ]
@@ -63,12 +63,12 @@ export function createRulesService(deps: {
       return { applied: targets.length }
     },
 
-    /** Quy tắc riêng của một trang/nhóm (không xét kế thừa); null nếu chưa đặt. */
+    /** Quy tắc riêng của một trang (không xét kế thừa); null nếu chưa đặt. */
     async getOwn(
       ownerType: string,
       ownerId: string,
     ): Promise<{ rule: ScheduleRule | null }> {
-      if (ownerType !== 'page' && ownerType !== 'group') {
+      if (ownerType !== 'page') {
         throw new HttpError(
           400,
           'invalid_input',
@@ -80,7 +80,7 @@ export function createRulesService(deps: {
 
     async removeOwner(ownerType: string, ownerId: string): Promise<void> {
       if (ownerType === 'global') return repo.deleteGlobal()
-      if (ownerType !== 'page' && ownerType !== 'group') {
+      if (ownerType !== 'page') {
         throw new HttpError(
           400,
           'invalid_input',

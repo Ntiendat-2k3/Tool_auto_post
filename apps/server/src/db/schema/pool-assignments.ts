@@ -5,7 +5,7 @@ import { contentPools } from './content-pools'
 export const poolAssignments = pgTable(
   'pool_assignments',
   {
-    ownerType: text('owner_type').$type<'page' | 'group'>().notNull(),
+    ownerType: text('owner_type').$type<'page'>().notNull(),
     ownerId: text('owner_id').notNull(),
     kind: text('kind').$type<PoolKind>().notNull(),
     poolId: uuid('pool_id').references(() => contentPools.id, {

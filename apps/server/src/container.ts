@@ -213,24 +213,16 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     rulesRepo,
     rules: createRulesService({
       repo: rulesRepo,
-      existingOwnerIds: async (type, ids) => {
-        if (type === 'page')
-          return (await pagesRepo.getMany(ids)).map((p) => p.id)
-        const all = await groupsRepo.list()
-        return all.map((g) => g.id).filter((i) => ids.includes(i))
-      },
+      existingOwnerIds: async (_type, ids) =>
+        (await pagesRepo.getMany(ids)).map((p) => p.id),
     }),
     bioRepo: createBioRepository(db),
     poolsRepo,
     captionAi: createCaptionAiService({ settings, pools: poolsRepo }),
     pools: createPoolsService({
       repo: poolsRepo,
-      existingOwnerIds: async (type, ids) => {
-        if (type === 'page')
-          return (await pagesRepo.getMany(ids)).map((p) => p.id)
-        const all = await groupsRepo.list()
-        return all.map((g) => g.id).filter((i) => ids.includes(i))
-      },
+      existingOwnerIds: async (_type, ids) =>
+        (await pagesRepo.getMany(ids)).map((p) => p.id),
       deleteUnreferencedMedia,
     }),
     groups: createGroupsService({

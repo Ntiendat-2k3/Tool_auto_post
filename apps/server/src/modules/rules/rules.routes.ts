@@ -5,7 +5,7 @@ import type { RulesService } from './rules.service'
 
 const applyBody = z.object({
   targets: z
-    .array(z.object({ type: z.enum(['page', 'group']), id: z.string().min(1) }))
+    .array(z.object({ type: z.literal('page'), id: z.string().min(1) }))
     .min(1),
   // Rule được kiểm bằng scheduleRuleSchema trong service (400 invalid_rule).
   rule: z.unknown(),

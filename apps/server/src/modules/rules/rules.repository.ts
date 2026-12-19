@@ -4,26 +4,26 @@ import type { createDb } from '../../db/client'
 import { pages, scheduleRules, settings } from '../../db/schema'
 import { resolveEffective } from '../scheduling/resolve-effective'
 
-export type RuleOwnerType = 'page' | 'group'
-export type RuleSource = 'page' | 'group' | 'global'
+export type RuleOwnerType = 'page'
+export type RuleSource = 'page' | 'global'
 export type EffectiveRule = {
   rule: ScheduleRule | null
   source: RuleSource | null
 }
 
 export type RulesRepository = {
-  /** Quy tắc hiệu lực của trang: trang → nhóm → mặc định chung (chỉ lấy bản đang bật). */
+  /** Quy tắc hiệu lực của trang: trang → mặc định chung (chỉ lấy bản đang bật). */
   getEffectiveRule(pageId: string): Promise<ScheduleRule | null>
   /** Như getEffectiveRule nhưng kèm cấp đã cung cấp quy tắc. null nếu trang không tồn tại. */
   getEffectiveWithSource(pageId: string): Promise<EffectiveRule | null>
-  /** Quy tắc riêng của một trang/nhóm (không xét enabled). */
+  /** Quy tắc riêng của một trang (không xét enabled). */
   getOwnerRule(
     ownerType: RuleOwnerType,
     ownerId: string,
   ): Promise<ScheduleRule | null>
   /** Quy tắc riêng của mọi trang, theo pageId. */
   listPageRules(): Promise<Record<string, ScheduleRule>>
-  /** Áp một quy tắc cho nhiều trang/nhóm trong một transaction. */
+  /** Áp một quy tắc cho nhiều trang trong một transaction. */
   upsertMany(
     targets: { type: RuleOwnerType; id: string }[],
     rule: ScheduleRule,
@@ -73,26 +73,21 @@ export function createRulesRepository(
     pageId: string,
   ): Promise<EffectiveRule | null> {
     const page = await db
-      .select({ groupId: pages.groupId })
+      .select({ id: pages.id })
       .from(pages)
       .where(eq(pages.id, pageId))
     if (!page[0]) return null
     const pageRule = await ownerRule('page', pageId)
-    const groupId = page[0].groupId
-    const groupRule = groupId ? await ownerRule('group', groupId) : null
     const global = await globalRule()
     const rule = resolveEffective<ScheduleRule | null>({
       page: pageRule,
-      group: groupRule,
       global,
     })
     const source: RuleSource | null = !rule
       ? null
       : pageRule
         ? 'page'
-        : groupRule
-          ? 'group'
-          : 'global'
+        : 'global'
     return { rule, source }
   }
 

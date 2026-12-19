@@ -311,16 +311,16 @@ describe('pool schemas (v1 backward compatibility + v2 fields)', () => {
     })
     expect(
       poolAssignmentDto.parse({
-        ownerType: 'group',
-        ownerId: 'g1',
+        ownerType: 'page',
+        ownerId: 'pg2',
         kind: 'caption',
         poolId: null,
         mode: 'filename_link_inline',
         linkPoolId: 'l1',
       }),
     ).toEqual({
-      ownerType: 'group',
-      ownerId: 'g1',
+      ownerType: 'page',
+      ownerId: 'pg2',
       kind: 'caption',
       poolId: null,
       mode: 'filename_link_inline',
@@ -488,8 +488,8 @@ describe('pool v2 schemas (comment_image, comment modes, summary, image-items)',
     ).toBe(false)
     expect(
       assignBulkBody.safeParse({
-        ownerType: 'group',
-        ownerIds: ['g1', 'g2'],
+        ownerType: 'page',
+        ownerIds: ['pg1', 'pg2'],
         kind: 'comment',
         poolId: null,
         mode: 'none',
@@ -500,8 +500,8 @@ describe('pool v2 schemas (comment_image, comment modes, summary, image-items)',
     ).toBe(true)
     expect(
       assignBulkBody.safeParse({
-        ownerType: 'group',
-        ownerIds: ['g1'],
+        ownerType: 'page',
+        ownerIds: ['pg1'],
         kind: 'comment',
         poolId: null,
         imageCount: 0,

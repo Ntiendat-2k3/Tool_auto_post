@@ -1150,7 +1150,7 @@ export function createPoolsService(deps: {
       return out
     },
 
-    /** Kho sẽ bốc cho trang theo từng loại (trang → nhóm); loại không có kho ⇒ null. */
+    /** Kho sẽ bốc cho trang theo từng loại của trang; loại không có kho ⇒ null. */
     async summaryForPage(pageId: string): Promise<{
       caption: { poolName: string; itemCount: number } | null
       comment: { poolName: string; itemCount: number } | null

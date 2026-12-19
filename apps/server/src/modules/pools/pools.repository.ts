@@ -24,7 +24,7 @@ import { toMediaUrl } from './comment-resolver'
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export type PoolOwnerType = 'page' | 'group'
+export type PoolOwnerType = 'page'
 export type PoolItemRow = {
   id: string
   text: string
@@ -148,15 +148,15 @@ export type PoolsRepository = {
     linkPoolId?: string | null,
   ): Promise<void>
   assignBulk(input: AssignBulkInput): Promise<void>
-  /** Mọi dòng gán kho (trang và nhóm). */
+  /** Mọi dòng gán kho của các trang. */
   listAssignments(): Promise<PoolAssignmentDto[]>
-  /** Cấu hình lấy nội dung hiệu lực của trang (trang → nhóm). */
+  /** Cấu hình lấy nội dung hiệu lực của trang của trang. */
   getEffectiveContentConfig(pageId: string): Promise<EffectiveContentConfig>
-  /** Cấu hình bình luận hiệu lực của trang (trang → nhóm). */
+  /** Cấu hình bình luận hiệu lực của trang của trang. */
   getEffectiveCommentConfig?(pageId: string): Promise<EffectiveCommentConfig>
-  /** Các mục của kho hiệu lực (trang, rồi nhóm). Không có kho ⇒ mảng rỗng. */
+  /** Các mục của kho hiệu lực của trang. Không có kho ⇒ mảng rỗng. */
   getEffectiveItems(pageId: string, kind: PoolKind): Promise<PoolItemRow[]>
-  /** Kho hiệu lực của trang theo loại (trang, rồi nhóm). Không có ⇒ null. */
+  /** Kho hiệu lực của trang theo loại của trang. Không có ⇒ null. */
   getEffectivePool(pageId: string, kind: PoolKind): Promise<PoolDto | null>
   /** used_round += 1 cho các mục (id đã xoá thì bỏ qua). */
   incrementUsed(itemIds: string[]): Promise<void>
@@ -210,21 +210,12 @@ export function createPoolsRepository(db: DbClient): PoolsRepository {
     return rows[0] ?? null
   }
 
-  /** Dòng gán hiệu lực: ưu tiên trang (kể cả khi poolId = null như filename*); thiếu mới lấy nhóm. */
+  /** Dòng gán hiệu lực của trang (kể cả khi poolId = null như filename*). */
   async function effectiveAssignment(pageId: string, kind: PoolKind) {
-    const page = await db
-      .select({ groupId: pages.groupId })
-      .from(pages)
-      .where(eq(pages.id, pageId))
-    if (!page[0]) return null
-    const pageRow = await findAssignment('page', pageId, kind)
-    if (pageRow) return pageRow
-    return page[0].groupId
-      ? findAssignment('group', page[0].groupId, kind)
-      : null
+    return findAssignment('page', pageId, kind)
   }
 
-  /** Id kho hiệu lực: gán theo trang, thiếu thì lấy gán theo nhóm của trang. */
+  /** Id kho hiệu lực: gán theo trang. */
   async function effectivePoolId(
     pageId: string,
     kind: PoolKind,
