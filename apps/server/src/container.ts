@@ -221,6 +221,8 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       repo: rulesRepo,
       existingOwnerIds: async (_type, ids) =>
         (await pagesRepo.getMany(ids)).map((p) => p.id),
+      busyByPage: postsRepo.busyByPage,
+      pacing,
     }),
     bioRepo: createBioRepository(db),
     poolsRepo,

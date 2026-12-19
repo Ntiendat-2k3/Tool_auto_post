@@ -11,6 +11,7 @@ const applyBody = z.object({
   rule: z.unknown(),
 })
 const globalBody = z.object({ rule: z.unknown() })
+const previewBody = z.object({ pageId: z.string().min(1), rule: z.unknown() })
 
 // GET /:ownerType/:ownerId đăng ký sau /effective/:pageId để không bắt nhầm đường dẫn đó.
 export function rulesRoutes(svc: RulesService) {
@@ -27,6 +28,10 @@ export function rulesRoutes(svc: RulesService) {
     .put('/', async (c) => {
       const { targets, rule } = parse(applyBody, await readJson(c))
       return c.json(await svc.applyToTargets(targets, rule))
+    })
+    .post('/preview', async (c) => {
+      const { pageId, rule } = parse(previewBody, await readJson(c))
+      return c.json(await svc.preview(pageId, rule))
     })
     .put('/global', async (c) => {
       const { rule } = parse(globalBody, await readJson(c))

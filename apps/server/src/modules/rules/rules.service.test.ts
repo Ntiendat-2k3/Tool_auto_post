@@ -1,4 +1,4 @@
-import type { ScheduleRule } from '@tap/shared'
+import { NATURAL_DEFAULTS, type ScheduleRule } from '@tap/shared'
 import { describe, expect, it } from 'vitest'
 import { createRulesService } from './rules.service'
 
@@ -9,7 +9,7 @@ const rule: ScheduleRule = {
   quietHours: false,
 }
 
-function setup() {
+function setup(extra: { now?: () => Date } = {}) {
   const rows = new Map<string, ScheduleRule>()
   const svc = createRulesService({
     repo: {
@@ -26,6 +26,9 @@ function setup() {
       getGlobal: async () => null,
     },
     existingOwnerIds: async (_t, ids) => ids.filter((i) => i !== 'zz'),
+    busyByPage: async () => ({}),
+    rng: () => 0,
+    ...extra,
   })
   return { svc, rows }
 }
@@ -81,5 +84,14 @@ describe('rules service', () => {
       }),
     ).rejects.toMatchObject({ status: 400 })
     expect(rows.size).toBe(0)
+  })
+
+  it('xem trước quy tắc tự nhiên 2 bài/ngày trong 3 ngày', async () => {
+    const { svc } = setup({ now: () => new Date('2026-12-20T05:00:00+07:00') })
+    const { times } = await svc.preview('p1', {
+      ...NATURAL_DEFAULTS,
+      postsPerDay: { min: 2, max: 2 },
+    })
+    expect(times).toHaveLength(6)
   })
 })
