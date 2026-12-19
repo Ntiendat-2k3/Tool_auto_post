@@ -8,7 +8,6 @@ import {
   bioBatches,
   bioBatchItems,
   contentPools,
-  pageGroups,
   pages,
   posts,
   postTargets,
@@ -108,14 +107,12 @@ describe.skipIf(!url)('bio schema (Postgres)', () => {
       })
     }))
 
-  it('preserves batches after group and pool deletion and cascades item deletion', () =>
+  it('preserves batches after pool deletion and cascades item deletion', () =>
     inTx(async (db) => {
-      const groupId = randomUUID()
       const poolId = randomUUID()
       const batchId = randomUUID()
       const pageId = randomUUID()
       const secondPageId = randomUUID()
-      await db.insert(pageGroups).values({ id: groupId, name: groupId })
       await db
         .insert(contentPools)
         .values({ id: poolId, kind: 'bio', name: poolId })
@@ -125,8 +122,7 @@ describe.skipIf(!url)('bio schema (Postgres)', () => {
       ])
       await db.insert(bioBatches).values({
         id: batchId,
-        scope: 'group',
-        groupId,
+        scope: 'pages',
         mode: 'pool',
         poolId,
         totalCount: 2,
@@ -147,14 +143,12 @@ describe.skipIf(!url)('bio schema (Postgres)', () => {
         },
       ])
 
-      await db.delete(pageGroups).where(eq(pageGroups.id, groupId))
       await db.delete(contentPools).where(eq(contentPools.id, poolId))
       const [batch] = await db
         .select()
         .from(bioBatches)
         .where(eq(bioBatches.id, batchId))
       expect(batch).toMatchObject({
-        groupId: null,
         poolId: null,
         status: 'queued',
         doneCount: 0,
@@ -188,7 +182,7 @@ it.skipIf(!url)(
       const pageId = randomUUID()
       await db.insert(pages).values({ id: pageId, name: 'a' })
       const { id } = await repo.createBatchWithItems(
-        { scope: 'page', mode: 'single', groupId: null, poolId: null },
+        { scope: 'page', mode: 'single', poolId: null },
         [{ pageId, pageName: 'a', nextAbout: 'new' }],
       )
       const apply = { batchId: id, action: 'apply' } as const

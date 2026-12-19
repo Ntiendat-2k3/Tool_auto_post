@@ -56,7 +56,6 @@ export type TargetsRepository = {
     targetId?: string
     pageId?: string
     status?: TargetStatus
-    groupId?: string
     /** Mặc định 500 (danh sách); xuất CSV truyền mức trần lớn hơn. */
     limit?: number
   }): Promise<TargetRow[]>
@@ -190,13 +189,12 @@ export function createTargetsRepository(
         return removed.map((r) => r.id)
       })
     },
-    async list({ targetId, pageId, status, groupId, limit = 500 }) {
+    async list({ targetId, pageId, status, limit = 500 }) {
       const conds = [
         inQueue,
         targetId ? eq(postTargets.id, targetId) : undefined,
         pageId ? eq(postTargets.pageId, pageId) : undefined,
         status ? eq(postTargets.status, status) : undefined,
-        groupId ? eq(pages.groupId, groupId) : undefined,
       ]
       const rows = await base()
         .where(and(...conds))

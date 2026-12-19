@@ -47,7 +47,6 @@ function input(): ImportInput {
     path: `2026-12/${randomUUID()}.mp4`,
     kind: 'video',
     pageId: null,
-    groupId: null,
   }
 }
 
@@ -167,10 +166,9 @@ describe.skipIf(!up)('Nhập video (Postgres, luôn rollback)', () => {
         ...input(),
         sha256: src.sha256,
         filename: 'mới.mp4',
-        folder: 'group_Nhóm',
-        sourcePath: resolve('group_Nhóm/mới.mp4'),
+        folder: 'Trang B_p1',
+        sourcePath: resolve('Trang B_p1/mới.mp4'),
         pageId: 'p1',
-        groupId: randomUUID(),
       }
       const again = await repo.claim(dest)
       expect(again).toMatchObject({

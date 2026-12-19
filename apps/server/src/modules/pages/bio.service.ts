@@ -44,14 +44,9 @@ export function createBioService({
     getBatch,
     listBatches: (limit = 20) => repo.listBatches(limit),
     async startBatch(input: Input) {
-      const groupId = input.scope === 'group' ? (input.groupId ?? null) : null
       const ids =
-        input.scope === 'page'
-          ? [input.pageId]
-          : input.scope === 'pages'
-            ? (input.pageIds ?? [])
-            : []
-      const pages = await repo.activePages(ids, groupId)
+        input.scope === 'page' ? [input.pageId] : (input.pageIds ?? [])
+      const pages = await repo.activePages(ids)
       if (!pages.length)
         throw new HttpError(
           400,
@@ -83,7 +78,7 @@ export function createBioService({
         return { pageId: id, pageName: name, nextAbout }
       })
       const batch = await repo.createBatchWithItems(
-        { scope: input.scope, mode: input.mode, groupId, poolId },
+        { scope: input.scope, mode: input.mode, poolId },
         targets,
       )
       await enqueue({ batchId: batch.id, action: 'apply' })

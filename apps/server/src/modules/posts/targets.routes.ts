@@ -13,14 +13,12 @@ const filterSchema = z.object({
   targetId: z.uuid().optional(),
   pageId: z.string().min(1).optional(),
   status: z.enum(TARGET_STATUSES).optional(),
-  groupId: z.string().min(1).optional(),
 })
 const queryFilter = (c: { req: { query(k: string): string | undefined } }) =>
   parse(filterSchema, {
     targetId: c.req.query('targetId'),
     pageId: c.req.query('pageId'),
     status: c.req.query('status'),
-    groupId: c.req.query('groupId'),
   })
 /** Mức trần an toàn cho xuất CSV (danh sách thường vẫn giới hạn 500). */
 const EXPORT_LIMIT = 50_000

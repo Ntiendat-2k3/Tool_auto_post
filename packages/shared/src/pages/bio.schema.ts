@@ -2,7 +2,7 @@
 import { BIO_MAX_LENGTH } from '../pools/pool.schema'
 
 export const BIO_APPLY_MODES = ['single', 'pool'] as const
-export const BIO_BATCH_SCOPES = ['page', 'pages', 'group'] as const
+export const BIO_BATCH_SCOPES = ['page', 'pages'] as const
 export const BIO_BATCH_STATUSES = [
   'queued',
   'running',
@@ -55,24 +55,16 @@ export type ApplySinglePageBioBody = z.infer<typeof applySinglePageBioBody>
 export const applyBulkBioBody = z
   .object({
     ...applyFields,
-    scope: z.enum(['pages', 'group']),
+    scope: z.literal('pages'),
     pageIds: z.array(z.string().min(1)).optional(),
-    groupId: z.string().uuid().optional(),
   })
   .superRefine((input, ctx) => {
     requireModeInput(input, ctx)
-    if (input.scope === 'pages' && !input.pageIds?.length) {
+    if (!input.pageIds?.length) {
       ctx.addIssue({
         code: 'custom',
         path: ['pageIds'],
         message: 'pageIds are required for pages scope',
-      })
-    }
-    if (input.scope === 'group' && input.groupId === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['groupId'],
-        message: 'groupId is required for group scope',
       })
     }
   })
@@ -97,7 +89,6 @@ export type BioBatchItemDto = z.infer<typeof bioBatchItemDto>
 export const bioBatchDto = z.object({
   id: z.string(),
   scope: z.enum(BIO_BATCH_SCOPES),
-  groupId: z.string().nullable(),
   mode: z.enum(BIO_APPLY_MODES),
   poolId: z.string().nullable(),
   status: z.enum(BIO_BATCH_STATUSES),

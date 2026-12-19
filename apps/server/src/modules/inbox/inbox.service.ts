@@ -312,7 +312,7 @@ export function createInboxService(deps: {
     }
 
     const sha256 = await sha256Of(filePath)
-    if (rootVideo) return receiveVideo(filePath, '', kind, sha256, null, null)
+    if (rootVideo) return receiveVideo(filePath, '', kind, sha256, null)
     const postedOn = new Set((await historyOf(sha256)).map((h) => h.pageId))
     const fresh = candidates.filter((p) => !postedOn.has(p.id))
     const pageId = await pickPage(fresh.length ? fresh : candidates, filePath)

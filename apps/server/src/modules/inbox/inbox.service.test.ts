@@ -158,6 +158,7 @@ function setup(
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
+    groupId: null,
     rule: null,
   }
   const inbox = join(tmp, 'inbox')
@@ -363,7 +364,6 @@ describe('inboxService.ingest', () => {
       folder: 'Trang A_123',
       filename: '07_mưa.mp4',
       pageId: '123',
-      groupId: null,
       kind: 'video',
       sha256,
     })

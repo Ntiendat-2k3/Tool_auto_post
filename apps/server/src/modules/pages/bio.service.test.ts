@@ -23,8 +23,8 @@ it('rotates rendered pool items and rejects blank or oversized bios before commi
       svc.startBatch({ scope: 'page', pageId: 'a', mode: 'single', about }),
     ).rejects.toMatchObject({ status: 400 })
   await svc.startBatch({
-    scope: 'group',
-    groupId: 'g',
+    scope: 'pages',
+    pageIds: ['a', 'b', 'c'],
     mode: 'pool',
     poolId: 'p',
   })

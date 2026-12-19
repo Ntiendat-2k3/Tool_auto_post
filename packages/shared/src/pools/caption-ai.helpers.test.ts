@@ -75,7 +75,7 @@ describe('wave 3 request schemas', () => {
         mode: 'pool',
         poolId: id,
       }).success,
-    ).toBe(true)
+    ).toBe(false)
     expect(undoBioBatchBody.safeParse({ batchId: 'bad' }).success).toBe(false)
   })
 

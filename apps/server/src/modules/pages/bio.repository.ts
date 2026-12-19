@@ -85,23 +85,17 @@ async function finalize(tx: Tx, { batchId, action }: BioBatchJob) {
 }
 export function createBioRepository(db: Db) {
   return {
-    async activePages(ids: string[], groupId: string | null) {
+    async activePages(ids: string[]) {
       const rows = await db
         .select({ id: pages.id, name: pages.name })
         .from(pages)
-        .where(
-          and(
-            eq(pages.status, 'active'),
-            groupId ? eq(pages.groupId, groupId) : inArray(pages.id, ids),
-          ),
-        )
+        .where(and(eq(pages.status, 'active'), inArray(pages.id, ids)))
         .orderBy(pages.id)
-      if (groupId) return rows
       const byId = new Map(rows.map((row) => [row.id, row]))
       return [...new Set(ids)].flatMap((id) => byId.get(id) ?? [])
     },
     async createBatchWithItems(
-      input: Pick<Batch, 'scope' | 'groupId' | 'poolId' | 'mode'>,
+      input: Pick<Batch, 'scope' | 'poolId' | 'mode'>,
       targets: Pick<Item, 'pageId' | 'pageName' | 'nextAbout'>[],
     ) {
       return db.transaction(async (tx) => {
