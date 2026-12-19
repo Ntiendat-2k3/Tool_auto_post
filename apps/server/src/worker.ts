@@ -44,6 +44,7 @@ import {
 import { SWEEP_INTERVAL_MS, sweep } from './jobs/sweep'
 import { describeError } from './lib/describe-error'
 import { createShutdown } from './lib/shutdown'
+import { backfillLegacyTokens } from './modules/accounts/backfill-legacy-tokens'
 import {
   postComment,
   publish,
@@ -82,6 +83,17 @@ async function startWithBackoff(): Promise<{
       await boss.start()
       await ensureQueues(boss)
       const started = boss
+      // Trang chỉ có token cũ: chuyển sang page_tokens (không chặn khởi động).
+      void backfillLegacyTokens({
+        repo: c.accountsRepo,
+        pages: c.pagesRepo,
+        graph: c.graph,
+        cipher: c.cipher,
+        settings: c.settings,
+        log,
+      })
+        .then((r) => log(`chuyển token cũ: ${JSON.stringify(r)}`))
+        .catch((e) => log(`chuyển token cũ lỗi: ${describeError(e)}`))
       const handleBio = createBioBatchHandler({
         repo: c.bioRepo,
         pages: c.pages,

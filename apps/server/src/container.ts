@@ -224,6 +224,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     postsRepo,
     pacing,
     accountsRepo,
+    pagesRepo,
     tokens,
     publishRepo: createPublishRepository(db),
     targetComments,
