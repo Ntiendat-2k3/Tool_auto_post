@@ -6,9 +6,13 @@ import {
   slotDto,
 } from '@tap/shared'
 import { HttpError } from '../../lib/http-error'
+import {
+  type FbPageAccount,
+  fetchUserAccounts,
+  mapGraphError,
+} from '../accounts/facebook-accounts'
 import type { TokensService } from '../accounts/tokens.service'
 import { type GraphClient, GraphError } from '../facebook/graph-client'
-import { scrubToken } from '../facebook/graph-error'
 import type { RulesRepository } from '../rules/rules.repository'
 import type { SettingsService } from '../settings/settings.service'
 import type { PageRow, PagesRepository } from './pages.repository'
@@ -24,18 +28,6 @@ export type PageCandidate = {
   pictureUrl: string | null
 }
 
-type AccountsResponse = {
-  data: {
-    id: string
-    name: string
-    access_token?: string
-    picture?: { data?: { url?: string } }
-  }[]
-  paging?: { next?: string; cursors?: { after?: string } }
-}
-
-const MAX_ACCOUNT_PAGES = 20
-
 function toDto(r: PageRow, rule: ScheduleRule | null = null): PageDto {
   return {
     id: r.id,
@@ -46,15 +38,6 @@ function toDto(r: PageRow, rule: ScheduleRule | null = null): PageDto {
     publishMode: r.publishMode,
     rule,
   }
-}
-
-function mapGraphError(e: unknown, secrets: string[] = []): never {
-  if (e instanceof GraphError) {
-    const msg = scrubToken(e.message, secrets)
-    if (e.kind === 'token') throw new HttpError(400, 'invalid_user_token', msg)
-    throw new HttpError(502, 'facebook_error', msg)
-  }
-  throw e
 }
 
 export function createPagesService(deps: {
@@ -68,6 +51,12 @@ export function createPagesService(deps: {
   settings: Pick<SettingsService, 'getAppCredentials' | 'get'>
   /** Có ⇒ token đọc từ page_tokens (vòng xoay); thiếu thì dùng token cũ của trang. */
   tokens?: Pick<TokensService, 'pickToken' | 'checkPage'>
+  /** Sau khi nhập trang: ghi tài khoản của user token và page token cho các trang đó. */
+  onImported?: (
+    longToken: string,
+    accounts: FbPageAccount[],
+    pageIds: string[],
+  ) => Promise<void>
   /**
    * Gọi sau khi đã lưu chế độ đăng mới (chỉ khi thật sự đổi): xử lý bài đã đẩy lên
    * Facebook khi chuyển facebook ↔ tool. Trả về các target gỡ trên Facebook bị lỗi.
@@ -103,39 +92,7 @@ export function createPagesService(deps: {
   }
 
   async function fetchAccounts(userToken: string) {
-    const creds = await requireCredentials()
-    try {
-      const exchanged = await graph.get<{ access_token: string }>(
-        '/oauth/access_token',
-        {
-          grant_type: 'fb_exchange_token',
-          client_id: creds.appId,
-          client_secret: creds.appSecret,
-          fb_exchange_token: userToken,
-        },
-        userToken,
-      )
-      const longToken = exchanged.access_token
-      const all: AccountsResponse['data'] = []
-      let after: string | undefined
-      for (let i = 0; i < MAX_ACCOUNT_PAGES; i++) {
-        const params: Record<string, string> = {
-          fields: 'id,name,picture{url},access_token,tasks',
-        }
-        if (after) params.after = after
-        const res = await graph.get<AccountsResponse>(
-          '/me/accounts',
-          params,
-          longToken,
-        )
-        all.push(...res.data)
-        after = res.paging?.cursors?.after
-        if (!res.paging?.next || !after) break
-      }
-      return all
-    } catch (e) {
-      return mapGraphError(e, [creds.appSecret, userToken])
-    }
+    return fetchUserAccounts(graph, await requireCredentials(), userToken)
   }
 
   function validateSlots(slots: SlotDto[]) {
@@ -158,7 +115,7 @@ export function createPagesService(deps: {
 
   return {
     async listCandidates(userToken: string): Promise<PageCandidate[]> {
-      const accounts = await fetchAccounts(userToken)
+      const { accounts } = await fetchAccounts(userToken)
       return accounts.map((a) => ({
         id: a.id,
         name: a.name,
@@ -171,7 +128,7 @@ export function createPagesService(deps: {
       pageIds: string[],
     ): Promise<PageDto[]> {
       const ids = [...new Set(pageIds)]
-      const accounts = await fetchAccounts(userToken)
+      const { longToken, accounts } = await fetchAccounts(userToken)
       const byId = new Map(accounts.map((a) => [a.id, a]))
       const missing = ids.filter((id) => !byId.get(id)?.access_token)
       if (missing.length > 0) {
@@ -194,6 +151,7 @@ export function createPagesService(deps: {
           }
         }),
       )
+      await deps.onImported?.(longToken, accounts, ids)
       return Promise.all((await repo.getMany(ids)).map(withRule))
     },
 

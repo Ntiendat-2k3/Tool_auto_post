@@ -5,7 +5,9 @@ import type { Env } from './config/env'
 import { createDb } from './db/client'
 import { media } from './db/schema'
 import { createCipher } from './lib/crypto'
+import { describeError } from './lib/describe-error'
 import { createAccountsRepository } from './modules/accounts/accounts.repository'
+import { createAccountsService } from './modules/accounts/accounts.service'
 import { createTokensService } from './modules/accounts/tokens.service'
 import {
   createAlertsRepository,
@@ -101,6 +103,21 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     onPublishModeChange: fbSync
       ? (change) => fbSync.onPublishModeChange(change)
       : undefined,
+    onImported: (longToken, fbAccounts, ids) =>
+      accounts
+        .linkImported(longToken, fbAccounts, ids)
+        .catch((e) =>
+          console.log(
+            `[accounts] liên kết trang vừa nhập lỗi: ${describeError(e)}`,
+          ),
+        ),
+  })
+  const accounts = createAccountsService({
+    repo: accountsRepo,
+    pages: pagesRepo,
+    graph,
+    cipher,
+    settings,
   })
   const alertsRepo = createAlertsRepository(db)
   const mediaDir = resolve(env.MEDIA_DIR)
@@ -225,6 +242,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     pacing,
     accountsRepo,
     pagesRepo,
+    accounts,
     tokens,
     publishRepo: createPublishRepository(db),
     targetComments,

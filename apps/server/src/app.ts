@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { hostGuard } from './lib/host-guard'
 import { errorHandler } from './lib/http-error'
 import { serveWeb } from './lib/serve-web'
+import { accountsRoutes } from './modules/accounts/accounts.routes'
+import type { AccountsService } from './modules/accounts/accounts.service'
 import { alertsRoutes } from './modules/alerts/alerts.routes'
 import type { AlertsService } from './modules/alerts/alerts.service'
 import { healthRoutes } from './modules/health/health.routes'
@@ -38,6 +40,7 @@ export function createApp(deps: {
   health: HealthService
   settings: SettingsService
   pages: PagesService
+  accounts?: AccountsService
   rules: RulesService
   bio?: BioService
   captionAi?: CaptionAiService
@@ -60,6 +63,7 @@ export function createApp(deps: {
   app.route('/api/settings', settingsRoutes(deps.settings))
   app.route('/api/pages', pagesRoutes(deps.pages, deps.pools))
   app.route('/api/rules', rulesRoutes(deps.rules))
+  if (deps.accounts) app.route('/api/accounts', accountsRoutes(deps.accounts))
   if (deps.bio) app.route('/api/page-bio', bioRoutes(deps.bio))
   if (deps.captionAi)
     app.route('/api/caption-ai', captionAiRoutes(deps.captionAi, deps.media))

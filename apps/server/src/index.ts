@@ -49,6 +49,7 @@ const enqueue = (targetId: string, at: Date) =>
   enqueueTarget(boss, targetId, at)
 
 const {
+  accounts,
   db,
   pool,
   ping,
@@ -105,6 +106,7 @@ const targetsService = createTargetsService({
 
 const mediaService = createMediaService({ repo: mediaRepo, mediaDir })
 const app = createApp({
+  accounts,
   insights,
   captionAi,
   bio: createBioService({
