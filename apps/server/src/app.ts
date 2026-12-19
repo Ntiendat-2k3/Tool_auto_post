@@ -4,8 +4,6 @@ import { errorHandler } from './lib/http-error'
 import { serveWeb } from './lib/serve-web'
 import { alertsRoutes } from './modules/alerts/alerts.routes'
 import type { AlertsService } from './modules/alerts/alerts.service'
-import { groupsRoutes } from './modules/groups/groups.routes'
-import type { GroupsService } from './modules/groups/groups.service'
 import { healthRoutes } from './modules/health/health.routes'
 import type { HealthService } from './modules/health/health.service'
 import { inboxRoutes } from './modules/inbox/inbox.routes'
@@ -40,7 +38,6 @@ export function createApp(deps: {
   health: HealthService
   settings: SettingsService
   pages: PagesService
-  groups: GroupsService
   rules: RulesService
   bio?: BioService
   captionAi?: CaptionAiService
@@ -62,7 +59,6 @@ export function createApp(deps: {
   app.route('/api/health', healthRoutes(deps.health))
   app.route('/api/settings', settingsRoutes(deps.settings))
   app.route('/api/pages', pagesRoutes(deps.pages, deps.pools))
-  app.route('/api/groups', groupsRoutes(deps.groups))
   app.route('/api/rules', rulesRoutes(deps.rules))
   if (deps.bio) app.route('/api/page-bio', bioRoutes(deps.bio))
   if (deps.captionAi)

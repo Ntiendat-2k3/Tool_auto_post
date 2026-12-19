@@ -44,7 +44,6 @@ function setup(
         rows.set(r.id, {
           ...r,
           status: rows.get(r.id)?.status === 'disabled' ? 'disabled' : 'active',
-          groupId: null,
         })
     },
     async setPublishMode(id: string, mode: PageRow['publishMode']) {
@@ -132,7 +131,6 @@ describe('pages service', () => {
         accessToken: null,
         status: 'active',
         publishMode: 'tool',
-        groupId: null,
       })
       expect(await svc.list()).toMatchObject([{ about }])
     },
@@ -161,7 +159,6 @@ describe('pages service', () => {
         pictureUrl: 'http://img/p1',
         status: 'active',
         publishMode: 'tool',
-        groupId: null,
         rule: null,
       },
     ])

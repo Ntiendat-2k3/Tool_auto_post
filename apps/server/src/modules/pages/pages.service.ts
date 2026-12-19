@@ -43,7 +43,6 @@ function toDto(r: PageRow, rule: ScheduleRule | null = null): PageDto {
     pictureUrl: r.pictureUrl,
     status: r.status,
     publishMode: r.publishMode,
-    groupId: r.groupId,
     rule,
   }
 }

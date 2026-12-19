@@ -18,7 +18,6 @@ const page = (id: string, status: PageDto['status'] = 'active'): PageDto => ({
   pictureUrl: null,
   status,
   publishMode: 'tool',
-  groupId: null,
   rule: null,
 })
 

@@ -24,9 +24,8 @@ export const videoImports = pgTable(
     mediaId: uuid('media_id')
       .unique()
       .references(() => media.id, { onDelete: 'set null' }),
-    // Giữ nguyên đích lúc nhận để nhận biết trang/nhóm bị xóa khi tiếp tục.
+    // Giữ nguyên đích lúc nhận để nhận biết trang bị xóa khi tiếp tục.
     pageId: text('page_id'),
-    groupId: uuid('group_id'),
     kind: text('kind').$type<'video' | 'reel'>().notNull(),
     caption: text('caption'),
     captionSource: text('caption_source').$type<

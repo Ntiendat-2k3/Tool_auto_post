@@ -13,8 +13,6 @@ import { createAlertsService } from './modules/alerts/alerts.service'
 import { buildChecks } from './modules/alerts/checks'
 import { createRaiseAlert } from './modules/alerts/raise-alert'
 import { createGraphClient } from './modules/facebook/graph-client'
-import { createGroupsRepository } from './modules/groups/groups.repository'
-import { createGroupsService } from './modules/groups/groups.service'
 import { createInsightsRepository } from './modules/insights/insights.repository'
 import { createInsightsSync } from './modules/insights/insights.sync'
 import {
@@ -66,7 +64,6 @@ export function createContainer(env: Env, jobs?: FbJobs) {
   const linkFormat = createLinkFormatService({ repo: settingsRepo })
   const rulesRepo = createRulesRepository(db)
   const pagesRepo = createPagesRepository(db)
-  const groupsRepo = createGroupsRepository(db)
   const targetComments = createTargetCommentsRepository(db)
   const targetsRepo = createTargetsRepository(db, { targetComments })
   const fbSync = jobs
@@ -224,11 +221,6 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       existingOwnerIds: async (_type, ids) =>
         (await pagesRepo.getMany(ids)).map((p) => p.id),
       deleteUnreferencedMedia,
-    }),
-    groups: createGroupsService({
-      repo: groupsRepo,
-      existingPageIds: async (ids) =>
-        (await pagesRepo.getMany(ids)).map((p) => p.id),
     }),
     mediaRepo: createMediaRepository(db),
     cleanupRepo,

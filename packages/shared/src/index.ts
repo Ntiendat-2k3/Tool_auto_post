@@ -1,5 +1,4 @@
 export * from './alerts/alert.schema'
-export * from './groups/group.schema'
 export * from './health/health.schema'
 export * from './inbox/video.schema'
 export * from './overview/overview.schema'

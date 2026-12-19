@@ -25,7 +25,6 @@ export type PageRow = {
   accessToken: string | null
   status: PageStatus
   publishMode: PublishMode
-  groupId: string | null
 }
 
 export type PageUpsert = {
@@ -56,7 +55,6 @@ const columns = {
   accessToken: pages.accessToken,
   status: pages.status,
   publishMode: pages.publishMode,
-  groupId: pages.groupId,
 }
 
 export function createPagesRepository(
@@ -70,7 +68,6 @@ export function createPagesRepository(
         .update(pages)
         .set({
           status: 'disabled',
-          groupId: null,
           accessToken: null,
           removedAt: now,
           updatedAt: now,

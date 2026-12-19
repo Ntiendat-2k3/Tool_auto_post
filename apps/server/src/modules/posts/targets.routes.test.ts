@@ -2,7 +2,6 @@ import type { TargetDto } from '@tap/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../app'
 import type { AlertsService } from '../alerts/alerts.service'
-import { createGroupsService } from '../groups/groups.service'
 import { createHealthService } from '../health/health.service'
 import type { InboxService } from '../inbox/inbox.service'
 import type { MediaCleanup } from '../media/cleanup'
@@ -221,18 +220,6 @@ function createTestHarness() {
     health: createHealthService({ pingDb: async () => {} }),
     settings,
     pages,
-    groups: createGroupsService({
-      repo: {
-        list: async () => [],
-        get: async () => null,
-        findByName: async () => null,
-        create: unused,
-        rename: unused,
-        remove: unused,
-        assignPages: unused,
-      },
-      existingPageIds: async () => [],
-    }),
     rules: createRulesService({
       repo: {
         getEffectiveRule: async () => null,

@@ -71,7 +71,6 @@ function setup(
           pictureUrl: null,
           status: 'active',
           publishMode: 'tool',
-          groupId: null,
           rule: null,
         },
       ],
@@ -265,7 +264,6 @@ describe('targets khác', () => {
       pictureUrl: null,
       status: 'token_invalid',
       publishMode: 'tool',
-      groupId: null,
       rule: null,
     }
     const { svc } = setup([], [bad])

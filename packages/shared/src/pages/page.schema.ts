@@ -14,7 +14,6 @@ export const pageDto = z.object({
   pictureUrl: z.string().nullable(),
   status: z.enum(PAGE_STATUSES),
   publishMode: z.enum(PUBLISH_MODES),
-  groupId: z.string().nullable(),
   /** Quy tắc hẹn lịch riêng của trang (null = lấy theo nhóm/mặc định). */
   rule: scheduleRuleSchema.nullable(),
 })

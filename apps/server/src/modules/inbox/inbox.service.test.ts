@@ -158,7 +158,6 @@ function setup(
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
-    groupId: null,
     rule: null,
   }
   const inbox = join(tmp, 'inbox')
@@ -676,7 +675,6 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
             pictureUrl: null,
             status: 'active',
             publishMode: 'tool',
-            groupId: null,
             rule: null,
           },
         ],
@@ -795,7 +793,6 @@ function setupWithPoolsService(opts: {
           pictureUrl: null,
           status: 'active',
           publishMode: 'tool',
-          groupId: null,
           rule: null,
         },
       ],
