@@ -132,6 +132,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     cipher,
     settings,
     tokens,
+    adminsByPage: () => accountsRepo.adminsByPage(),
     onPublishModeChange: fbSync
       ? (change) => fbSync.onPublishModeChange(change)
       : undefined,

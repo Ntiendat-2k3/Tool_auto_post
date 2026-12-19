@@ -16,6 +16,14 @@ export const pageDto = z.object({
   publishMode: z.enum(PUBLISH_MODES),
   /** Quy tắc hẹn lịch riêng của trang (null = lấy theo nhóm/mặc định). */
   rule: scheduleRuleSchema.nullable(),
+  /** Quản trị viên có page token: số đang đăng được / tổng, kèm tên. */
+  admins: z
+    .object({
+      active: z.number().int(),
+      total: z.number().int(),
+      names: z.array(z.string()),
+    })
+    .optional(),
 })
 export type PageDto = z.infer<typeof pageDto>
 

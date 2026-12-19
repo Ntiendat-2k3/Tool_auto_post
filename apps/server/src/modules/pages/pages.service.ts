@@ -51,6 +51,10 @@ export function createPagesService(deps: {
   settings: Pick<SettingsService, 'getAppCredentials' | 'get'>
   /** Có ⇒ token đọc từ page_tokens (vòng xoay); thiếu thì dùng token cũ của trang. */
   tokens?: Pick<TokensService, 'pickToken' | 'checkPage'>
+  /** Số quản trị viên có page token theo trang (hiện trong danh sách). */
+  adminsByPage?: () => Promise<
+    Record<string, { active: number; total: number; names: string[] }>
+  >
   /** Sau khi nhập trang: ghi tài khoản của user token và page token cho các trang đó. */
   onImported?: (
     longToken: string,
@@ -163,11 +167,16 @@ export function createPagesService(deps: {
     },
 
     async list(): Promise<PageDto[]> {
-      const [rows, pageRules] = await Promise.all([
+      const [rows, pageRules, admins] = await Promise.all([
         repo.list(),
         rules.listPageRules(),
+        deps.adminsByPage?.() ?? Promise.resolve(undefined),
       ])
-      return rows.map((r) => toDto(r, pageRules[r.id] ?? null))
+      return rows.map((r) => {
+        const dto = toDto(r, pageRules[r.id] ?? null)
+        const a = admins?.[r.id]
+        return a ? { ...dto, admins: a } : dto
+      })
     },
 
     async setStatus(id: string, status: string): Promise<PageDto> {

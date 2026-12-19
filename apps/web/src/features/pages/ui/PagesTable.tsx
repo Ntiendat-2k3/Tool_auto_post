@@ -183,6 +183,12 @@ export function PagesTable({
                 </span>
                 <span style={{ fontSize: 13, color: p.muted }}>
                   {ruleSummary[page.id] ?? '…'} · {pending} bài chờ
+                  {page.admins && (
+                    <span title={page.admins.names.join(', ')}>
+                      {' '}
+                      · Quản trị viên: {page.admins.active}/{page.admins.total}
+                    </span>
+                  )}
                 </span>
               </span>
             </button>

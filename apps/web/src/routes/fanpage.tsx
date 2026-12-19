@@ -2,8 +2,9 @@ import { DownOutlined } from '@ant-design/icons'
 import { useQueries } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import type { PageDto, ScheduleRule } from '@tap/shared'
-import { Alert, Button, Dropdown } from 'antd'
+import { Alert, Button, Drawer, Dropdown } from 'antd'
 import { type ReactNode, useState } from 'react'
+import { AccountsPanel } from '../features/accounts/ui/AccountsPanel'
 import {
   effectiveRuleKey,
   fetchEffectiveRule,
@@ -120,6 +121,7 @@ function FanpagePage() {
   const [importing, setImporting] = useState(false)
   const [bio, setBio] = useState<BioTarget>()
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [accountsOpen, setAccountsOpen] = useState(false)
   const [bioPools, setBioPools] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const [focus, setFocus] = useState<string | null>(null)
@@ -316,6 +318,15 @@ function FanpagePage() {
       {historyOpen && (
         <BioHistoryDrawer onClose={() => setHistoryOpen(false)} />
       )}
+      <Drawer
+        title="Tài khoản Facebook"
+        size="min(760px, 100vw)"
+        open={accountsOpen}
+        onClose={() => setAccountsOpen(false)}
+        destroyOnHidden
+      >
+        <AccountsPanel />
+      </Drawer>
       <PoolDrawer
         title="Kho tiểu sử"
         kinds={['bio']}
@@ -350,6 +361,13 @@ function FanpagePage() {
                 Tiểu sử <DownOutlined style={{ fontSize: 12, marginLeft: 6 }} />
               </button>
             </Dropdown>
+            <button
+              type="button"
+              style={pillStyle(p, 'outline')}
+              onClick={() => setAccountsOpen(true)}
+            >
+              Tài khoản Facebook
+            </button>
             <button
               type="button"
               style={pillStyle(p, 'outline')}

@@ -793,6 +793,11 @@ export function QueueTable({
                       </span>
                     </div>
                   )}
+                  {t.publishedByName && (
+                    <div style={{ fontSize: 13, color: p.muted, marginTop: 6 }}>
+                      Đăng bởi: {t.publishedByName}
+                    </div>
+                  )}
                   {t.note?.includes(FB_UNSUPPORTED_NOTE) && (
                     <div style={{ fontSize: 13, color: p.lilac, marginTop: 6 }}>
                       Loại bài này Facebook không cho hẹn, tool sẽ tự đăng

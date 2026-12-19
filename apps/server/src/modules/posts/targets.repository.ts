@@ -1,7 +1,13 @@
 import type { PostKind, TargetCommentDto, TargetStatus } from '@tap/shared'
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
-import { pages, posts, postTargetComments, postTargets } from '../../db/schema'
+import {
+  fbAccounts,
+  pages,
+  posts,
+  postTargetComments,
+  postTargets,
+} from '../../db/schema'
 import { toMediaUrl } from '../pools/comment-resolver'
 import {
   createTargetCommentsRepository,
@@ -32,6 +38,7 @@ export type TargetRow = {
   publishedAt: Date | null
   /** Ghi chú hệ thống, vd `fb_schedule_unsupported`. */
   note: string | null
+  publishedByName?: string | null
 }
 
 export type TargetPatch = Partial<{
@@ -100,6 +107,7 @@ const columns = {
   commentWarning: postTargets.commentWarning,
   publishedAt: postTargets.publishedAt,
   note: postTargets.note,
+  publishedByName: fbAccounts.name,
 }
 
 function toCommentDto(row: TargetCommentRow): TargetCommentDto {
@@ -133,6 +141,7 @@ export function createTargetsRepository(
       .from(postTargets)
       .innerJoin(pages, eq(pages.id, postTargets.pageId))
       .innerJoin(posts, eq(posts.id, postTargets.postId))
+      .leftJoin(fbAccounts, eq(fbAccounts.id, postTargets.publishedByAccountId))
 
   async function attachComments(rows: TargetRow[]): Promise<TargetRow[]> {
     if (!targetComments || rows.length === 0) return rows

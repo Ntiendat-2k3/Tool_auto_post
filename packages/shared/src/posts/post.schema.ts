@@ -107,6 +107,8 @@ export const targetDto = z.object({
   publishedAt: z.iso.datetime().nullable(),
   /** Ghi chú hệ thống, vd `fb_schedule_unsupported` (Facebook không cho hẹn loại bài này). */
   note: z.string().nullable(),
+  /** Tên tài khoản Facebook đã đăng (hoặc hẹn) bài, nếu biết. */
+  publishedByName: z.string().nullable().optional(),
 })
 export type TargetDto = z.infer<typeof targetDto>
 
