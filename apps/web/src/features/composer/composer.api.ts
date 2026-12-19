@@ -3,10 +3,19 @@ import {
   type PlannedTarget,
   type PostDraft,
   plannedTargetSchema,
+  type VideoCaptionInput,
+  videoCaptionResponse,
 } from '@tap/shared'
 import { z } from 'zod'
 import { http } from '../../shared/lib/http'
 
+export function generateVideoCaption(input: VideoCaptionInput) {
+  return http('/api/caption-ai/video', {
+    method: 'POST',
+    json: input,
+    schema: videoCaptionResponse,
+  })
+}
 export type MediaPurpose = 'image' | 'video' | 'reel'
 
 export const mediaUploadSchema = z.object({

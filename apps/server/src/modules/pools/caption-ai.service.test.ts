@@ -29,13 +29,13 @@ function setup(reply: unknown, bio = false) {
 const response = (text: string) => ({
   candidates: [{ content: { parts: [{ text }] } }],
 })
-it('tests metadata only without exposing credentials', async () => {
-  const { svc, request } = setup({})
+it('kiểm tra quyền tạo nội dung thực tế bằng một yêu cầu ngắn', async () => {
+  const { svc, request } = setup(response('{"captions":["OK"]}'))
   await svc.testConnection()
   expect(request).toHaveBeenCalledWith(
-    'https://generativelanguage.googleapis.com/v1beta/models/model',
+    'https://generativelanguage.googleapis.com/v1beta/models/model:generateContent',
     expect.objectContaining({
-      method: 'GET',
+      method: 'POST',
       headers: expect.objectContaining({ 'x-goog-api-key': 'private' }),
     }),
   )
@@ -43,6 +43,14 @@ it('tests metadata only without exposing credentials', async () => {
     ready: true,
     model: 'model',
     source: 'env',
+  })
+})
+it('báo model không khả dụng mà không đưa nội dung lỗi từ Google vào log', async () => {
+  const { svc, request } = setup({})
+  request.mockResolvedValueOnce(new Response('private', { status: 404 }))
+  await expect(svc.testConnection()).rejects.toMatchObject({
+    code: 'gemini_model_unavailable',
+    message: expect.stringContaining('404'),
   })
 })
 it('parses fenced output and detects existing and repeated text', async () => {

@@ -2,10 +2,10 @@ import { Typography } from 'antd'
 
 const STEPS = [
   'Tạo một app trên Meta for Developers, loại Business.',
-  'Thêm bốn quyền: pages_show_list, pages_read_engagement, pages_manage_posts, pages_manage_engagement.',
+  'Thêm năm quyền: pages_show_list, pages_read_engagement, pages_manage_posts, pages_manage_engagement, read_insights (để xem lượt xem, người theo dõi ở Tổng quan).',
   'Sao chép App ID và App Secret của app vào form Cài đặt bên cạnh.',
-  'Mở Graph API Explorer, chọn app vừa tạo, cấp đủ bốn quyền trên và lấy User Token.',
-  'Vào màn Fanpage, bấm "Nhập trang" và dán User Token để chọn các trang cần quản lý.',
+  'Mở Graph API Explorer, chọn app vừa tạo, cấp đủ năm quyền trên và lấy User Token.',
+  'Vào màn Fanpage, bấm "+ Thêm trang" và dán User Token để chọn các trang cần quản lý.',
 ]
 
 export function MetaAppGuide() {

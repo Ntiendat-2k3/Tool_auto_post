@@ -1,9 +1,10 @@
-import { ExclamationCircleOutlined } from '@ant-design/icons'
+import { ExclamationCircleOutlined, MoreOutlined } from '@ant-design/icons'
 import { TARGET_STATUSES, type TargetDto, type TargetStatus } from '@tap/shared'
 import {
   Alert,
   Button,
   Checkbox,
+  Dropdown,
   Input,
   Modal,
   message,
@@ -13,9 +14,11 @@ import {
 import dayjs from 'dayjs'
 import type { CSSProperties } from 'react'
 import { useEffect, useState } from 'react'
+import { fbErrorReason, translateFbError } from '../../../shared/lib/fb-errors'
 import { KIND_LABEL } from '../../../shared/lib/labels'
 import { formatVn, TZ } from '../../../shared/lib/time'
 import { panelStyle, Tag, usePalette } from '../../../shared/ui/atoms/design'
+import { RecipientPage } from '../../../shared/ui/atoms/RecipientPage'
 import { TargetStatusBadge } from '../../../shared/ui/molecules/TargetStatusBadge'
 import { useGroups } from '../../pages/groups.api'
 import { usePages } from '../../pages/use-pages'
@@ -33,6 +36,7 @@ import {
 } from './BackfillCommentModal'
 import { EditTargetModal } from './EditTargetModal'
 import { RescheduleModal } from './RescheduleModal'
+import './queue-table.css'
 
 // Trạng thái luôn có nút lọc; các trạng thái còn lại chỉ hiện khi có bài.
 const MAIN_FILTERS: TargetStatus[] = [
@@ -43,7 +47,6 @@ const MAIN_FILTERS: TargetStatus[] = [
   'failed',
   'missed',
 ]
-const GRID = '36px 120px minmax(0, 1fr) 90px 150px 250px'
 
 function dayLabel(iso: string): string {
   const d = dayjs(iso).tz(TZ).startOf('day')
@@ -89,10 +92,16 @@ export function QueueTable({
 }) {
   const p = usePalette()
   const [search, setSearch] = useState('')
-  const { pageId, groupId, status } = filter
+  const { targetId, pageId, groupId, status } = filter
   const setStatus = (s: TargetStatus | undefined) =>
     onFilterChange({ ...filter, status: s })
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [removal, setRemoval] = useState<{
+    ids: string[]
+    skipped: number
+    hidden: number
+  } | null>(null)
+  const [bannerHidden, setBannerHidden] = useState(false)
   const [internalSelectedIds, setInternalSelectedIds] = useState<string[]>([])
   const [internalBackfillOpen, setInternalBackfillOpen] = useState(false)
   const selectedIds = controlledSelectedIds ?? internalSelectedIds
@@ -102,8 +111,9 @@ export function QueueTable({
   const pages = usePages()
   const groups = useGroups()
   // Đếm theo danh sách đã tải (lọc trang/nhóm), lọc trạng thái ở client.
-  const query = useTargets({ pageId, groupId })
-  const { cancel, retry, update, schedule, backfill } = useTargetMutations()
+  const query = useTargets({ targetId, pageId, groupId })
+  const { cancel, retry, update, schedule, backfill, remove } =
+    useTargetMutations()
 
   const all = query.data ?? []
   useEffect(() => {
@@ -126,10 +136,53 @@ export function QueueTable({
         t.pageName.toLowerCase().includes(q)),
   )
 
+  // Lỗi comment thường giống nhau ở nhiều bài (cùng token thiếu quyền): gom lên một banner.
+  const commentIssue = (t: TargetDto): string | null => {
+    const failed = (t.comments ?? []).find(
+      (c) => c.status === 'failed' && c.errorMessage,
+    )
+    const raw = failed?.errorMessage ?? t.commentWarning
+    return raw ? fbErrorReason(raw) : null
+  }
+  const commentProblems = all.filter((t) => commentIssue(t) !== null)
+  const reasonCount = new Map<string, number>()
+  for (const t of commentProblems) {
+    const r = commentIssue(t) as string
+    reasonCount.set(r, (reasonCount.get(r) ?? 0) + 1)
+  }
+  const topReason = [...reasonCount.entries()].sort((a, b) => b[1] - a[1])[0]
+
   const selectedSet = new Set(selectedIds)
   const selectedTargets = all.filter((t) => selectedSet.has(t.id))
   const eligibleCount = selectedTargets.filter(isEligibleForBackfill).length
   const visibleIds = rows.map((r) => r.id)
+  const removableIds = selectedTargets
+    .filter((t) => t.status !== 'publishing' && t.status !== 'scheduled_on_fb')
+    .map((t) => t.id)
+  const skippedCount = selectedTargets.length - removableIds.length
+
+  const confirmRemoval = async () => {
+    if (!removal || remove.isPending) return
+    try {
+      const result = await remove.mutateAsync(removal.ids)
+      const skipped = removal.skipped + result.skipped
+      if (skipped) {
+        message.warning(
+          `Đã xóa ${result.removed} bài khỏi hàng đợi. Bỏ qua ${skipped} bài.`,
+        )
+      } else {
+        message.success(`Đã xóa ${result.removed} bài khỏi hàng đợi.`)
+      }
+      setSelectedIds([])
+      setRemoval(null)
+    } catch (error) {
+      message.error(
+        error instanceof Error
+          ? error.message
+          : 'Không thể xóa bài khỏi hàng đợi.',
+      )
+    }
+  }
   const allVisibleSelected =
     visibleIds.length > 0 && visibleIds.every((id) => selectedSet.has(id))
   const someVisibleSelected = visibleIds.some((id) => selectedSet.has(id))
@@ -259,99 +312,215 @@ export function QueueTable({
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   })
-  const actionColor = (a: TargetAction) =>
-    a === 'cancel' ? p.rose : a === 'retry' ? p.accentText : p.text
+
+  type RowAct = {
+    key: string
+    label: string
+    run: () => void
+    danger?: boolean
+    href?: string
+  }
+  // Một nút chính theo trạng thái, phần còn lại vào menu "⋯".
+  const rowActions = (t: TargetDto, actions: TargetAction[]) => {
+    const list: RowAct[] = []
+    if (t.status === 'failed' || t.status === 'missed')
+      list.push({ key: 'retry', label: 'Thử lại', run: () => act(t, 'retry') })
+    if (t.status === 'draft')
+      list.push({
+        key: 'schedule',
+        label: 'Xếp lịch',
+        run: () => void scheduleDraft(t),
+      })
+    if (actions.includes('open') && t.permalink)
+      list.push({
+        key: 'open',
+        label: ACTION_LABEL.open,
+        run: () => window.open(t.permalink ?? '', '_blank', 'noopener'),
+        href: t.permalink,
+      })
+    for (const a of actions) {
+      if (a === 'open' || a === 'retry' || a === 'cancel') continue
+      list.push({ key: a, label: ACTION_LABEL[a], run: () => act(t, a) })
+    }
+    if (actions.includes('retry'))
+      list.push({
+        key: 'retryAt',
+        label: 'Thử lại lúc…',
+        run: () =>
+          confirmUnknown(t, () => setDialog({ kind: 'retryAt', target: t })),
+      })
+    if (actions.includes('cancel'))
+      list.push({
+        key: 'cancel',
+        label: ACTION_LABEL.cancel,
+        run: () => act(t, 'cancel'),
+        danger: true,
+      })
+    const [main, ...rest] = list
+    if (!main) return null
+    const primary = main.key === 'retry' || main.key === 'schedule'
+    const mainStyle = {
+      ...actionBtn(primary ? p.accentText : p.text),
+      ...(primary ? { borderColor: p.accent } : {}),
+    }
+    return (
+      <>
+        {main.href ? (
+          <a
+            href={main.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={mainStyle}
+          >
+            {main.label}
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled={main.key === 'schedule' && schedule.isPending}
+            onClick={main.run}
+            style={mainStyle}
+          >
+            {main.label}
+          </button>
+        )}
+        {rest.length > 0 && (
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: rest.map((x) => ({
+                key: x.key,
+                label: x.label,
+                danger: x.danger,
+              })),
+              onClick: ({ key }) => rest.find((x) => x.key === key)?.run(),
+            }}
+          >
+            <button
+              type="button"
+              aria-label={`Thêm thao tác: ${rest.map((x) => x.label).join(', ')}`}
+              style={{ ...actionBtn(p.text), padding: '0 10px' }}
+            >
+              <MoreOutlined />
+            </button>
+          </Dropdown>
+        )}
+      </>
+    )
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 12,
-          alignItems: 'center',
-        }}
-      >
-        <fieldset
-          aria-label="Lọc theo trạng thái"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 8,
-            margin: 0,
-            padding: 0,
-            border: 0,
-          }}
-        >
-          {filterChip(undefined, 'Tất cả', all.length)}
-          {filters.map((s) =>
-            filterChip(s, STATUS_LABEL[s], counts.get(s) ?? 0),
-          )}
-        </fieldset>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 8,
-            marginLeft: 'auto',
-          }}
-        >
-          <Input
-            allowClear
-            aria-label="Tìm bài"
-            placeholder="Tìm nội dung, tên trang…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            size="large"
-            style={{ width: 240 }}
-          />
-          <Select
-            allowClear
-            placeholder="Mọi trang"
-            aria-label="Lọc theo trang"
-            size="large"
-            style={{ width: 200 }}
-            value={pageId}
-            onChange={(v) => {
-              onFilterChange({ ...filter, pageId: v })
-              setSelectedIds([])
-            }}
-            options={(pages.data ?? []).map((x) => ({
-              value: x.id,
-              label: x.name,
-            }))}
-          />
-          <Select
-            allowClear
-            placeholder="Mọi nhóm"
-            aria-label="Lọc theo nhóm"
-            size="large"
-            style={{ width: 180 }}
-            value={groupId}
-            onChange={(v) => {
-              onFilterChange({ ...filter, groupId: v })
-              setSelectedIds([])
-            }}
-            options={(groups.data ?? []).map((g) => ({
-              value: g.id,
-              label: g.name,
-            }))}
-          />
-          {showBackfillAction && (
-            <Button
+      {!targetId && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <fieldset
+            aria-label="Lọc theo trạng thái"
+            className="q-filters"
+            style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }}
+          >
+            {filterChip(undefined, 'Tất cả', all.length)}
+            {filters.map((s) =>
+              filterChip(s, STATUS_LABEL[s], counts.get(s) ?? 0),
+            )}
+          </fieldset>
+          <div
+            className="q-toolbar"
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
+          >
+            <Input
+              allowClear
+              aria-label="Tìm bài"
+              placeholder="Tìm nội dung, tên trang…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
               size="large"
-              shape="round"
-              type="primary"
-              disabled={selectedTargets.length === 0}
-              onClick={() => setBackfillOpen(true)}
-            >
-              {selectedTargets.length > 0
-                ? `Rải bù comment (${selectedTargets.length})`
-                : 'Rải bù comment'}
-            </Button>
-          )}
+              style={{ flex: '1 1 260px', width: 'auto' }}
+            />
+            <Select
+              allowClear
+              placeholder="Mọi trang"
+              aria-label="Lọc theo trang"
+              size="large"
+              style={{ width: 200 }}
+              value={pageId}
+              onChange={(v) => {
+                onFilterChange({ ...filter, pageId: v })
+                setSelectedIds([])
+              }}
+              options={(pages.data ?? []).map((x) => ({
+                value: x.id,
+                label: x.name,
+              }))}
+            />
+            <Select
+              allowClear
+              placeholder="Mọi nhóm"
+              aria-label="Lọc theo nhóm"
+              size="large"
+              style={{ width: 180 }}
+              value={groupId}
+              onChange={(v) => {
+                onFilterChange({ ...filter, groupId: v })
+                setSelectedIds([])
+              }}
+              options={(groups.data ?? []).map((g) => ({
+                value: g.id,
+                label: g.name,
+              }))}
+            />
+            {showBackfillAction && (
+              <Button
+                size="large"
+                shape="round"
+                type="primary"
+                disabled={selectedTargets.length === 0}
+                onClick={() => setBackfillOpen(true)}
+              >
+                {selectedTargets.length > 0
+                  ? `Rải bù comment (${selectedTargets.length})`
+                  : 'Rải bù comment'}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+      {!targetId && !bannerHidden && commentProblems.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`${commentProblems.length} bài đã đăng nhưng chưa đăng được comment`}
+          description={
+            <>
+              {topReason?.[0]}
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  marginTop: 10,
+                }}
+              >
+                <Button
+                  shape="round"
+                  onClick={() => {
+                    setSelectedIds(commentProblems.map((t) => t.id))
+                    setBackfillOpen(true)
+                  }}
+                >
+                  Rải bù cho {commentProblems.length} bài
+                </Button>
+                <Button
+                  type="text"
+                  shape="round"
+                  onClick={() => setBannerHidden(true)}
+                >
+                  Ẩn
+                </Button>
+              </div>
+            </>
+          }
+        />
+      )}
       {selectedTargets.length > 0 && (
         <div
           style={{
@@ -373,27 +542,70 @@ export function QueueTable({
           <Button size="small" shape="round" onClick={() => setSelectedIds([])}>
             Bỏ chọn
           </Button>
+          <Button
+            danger
+            shape="round"
+            size="small"
+            disabled={!removableIds.length}
+            onClick={() => {
+              const visible = new Set(visibleIds)
+              setRemoval({
+                ids: removableIds,
+                skipped: skippedCount,
+                hidden: removableIds.filter((id) => !visible.has(id)).length,
+              })
+            }}
+          >
+            Xóa khỏi hàng đợi ({removableIds.length})
+          </Button>
+          {!removableIds.length && (
+            <span>
+              Hãy chờ bài đăng xong hoặc hủy lịch trên Facebook trước.
+            </span>
+          )}
         </div>
+      )}
+      {removal && (
+        <Modal
+          open
+          title="Xóa khỏi hàng đợi?"
+          okText={`Xóa ${removal.ids.length} bài`}
+          okButtonProps={{ danger: true }}
+          confirmLoading={remove.isPending}
+          cancelText="Quay lại"
+          cancelButtonProps={{ disabled: remove.isPending }}
+          onOk={confirmRemoval}
+          onCancel={() => {
+            if (!remove.isPending) setRemoval(null)
+          }}
+        >
+          <p>
+            Hệ thống sẽ hủy lịch các bài đang chờ và xóa {removal.ids.length}{' '}
+            bài khỏi hàng đợi. File trong kho và bài đã đăng trên Facebook vẫn
+            được giữ.
+          </p>
+          {removal.hidden > 0 && (
+            <p>
+              <strong>
+                Trong đó có {removal.hidden} bài đang bị ẩn bởi bộ lọc.
+              </strong>
+            </p>
+          )}
+          {removal.skipped > 0 && (
+            <p>
+              Bỏ qua {removal.skipped} bài đang đăng hoặc đã hẹn trên Facebook.
+            </p>
+          )}
+        </Modal>
       )}
       {query.isError && (
         <Alert type="error" showIcon title={query.error.message} />
       )}
-      <section
-        aria-label="Danh sách bài"
-        style={{ ...panelStyle(p, 0), overflowX: 'auto' }}
-      >
-        <div
-          style={{
-            minWidth: 900,
-            boxSizing: 'border-box',
-            padding: '8px 28px 16px',
-          }}
-        >
+      <section aria-label="Danh sách bài" style={panelStyle(p, 0)}>
+        <div className="q-list" style={{ boxSizing: 'border-box' }}>
           <div
+            className="q-row q-head"
             style={{
-              display: 'grid',
-              gridTemplateColumns: GRID,
-              gap: 16,
               padding: '16px 0',
               fontSize: 12,
               fontWeight: 700,
@@ -403,16 +615,19 @@ export function QueueTable({
             }}
           >
             <Checkbox
+              className="q-chk"
               aria-label="Chọn tất cả"
               checked={allVisibleSelected}
               indeterminate={someVisibleSelected && !allVisibleSelected}
               onChange={(e) => toggleAllVisible(e.target.checked)}
             />
-            <span>Lịch</span>
-            <span>Bài · trang</span>
-            <span>Loại</span>
-            <span>Trạng thái</span>
-            <span style={{ textAlign: 'right' }}>Thao tác</span>
+            <span className="q-time">Lịch</span>
+            <span className="q-body">Bài · trang</span>
+            <span className="q-kind">Loại</span>
+            <span className="q-status">Trạng thái</span>
+            <span className="q-acts" style={{ textAlign: 'right' }}>
+              Thao tác
+            </span>
           </div>
           {query.data && rows.length === 0 && (
             <p
@@ -425,7 +640,9 @@ export function QueueTable({
                 borderTop: `1px solid ${p.rowLine}`,
               }}
             >
-              Không có bài nào ở trạng thái này.
+              {targetId
+                ? 'Không tìm thấy bài đăng đã liên kết.'
+                : 'Không có bài nào ở trạng thái này.'}
             </p>
           )}
           {rows.map((t) => {
@@ -460,24 +677,22 @@ export function QueueTable({
             return (
               <div
                 key={t.id}
+                className="q-row"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: GRID,
-                  gap: 16,
-                  alignItems: 'center',
-                  padding: '16px 0',
+                  padding: '14px 0',
                   borderTop: `1px solid ${p.rowLine}`,
                 }}
               >
                 <Checkbox
+                  className="q-chk"
                   aria-label={`Chọn ${t.pageName} - ${t.id}`}
                   checked={selectedSet.has(t.id)}
                   onChange={(e) => toggleOne(t.id, e.target.checked)}
                 />
-                <div>
+                <div className="q-time">
                   <div
+                    className="q-time-big"
                     style={{
-                      fontSize: 20,
                       fontWeight: 700,
                       letterSpacing: '-0.02em',
                       fontVariantNumeric: 'tabular-nums',
@@ -485,26 +700,43 @@ export function QueueTable({
                   >
                     {formatVn(t.scheduledAt, 'HH:mm')}
                   </div>
-                  <div style={{ fontSize: 12, color: p.muted, marginTop: 2 }}>
+                  <span
+                    className="q-day-inline"
+                    style={{ fontSize: 12, color: p.muted }}
+                  >
+                    {' '}
+                    · {dayLabel(t.scheduledAt)} · {KIND_LABEL[t.kind]}
+                  </span>
+                  <div
+                    className="q-day-block"
+                    style={{ fontSize: 12, color: p.muted, marginTop: 2 }}
+                  >
                     {dayLabel(t.scheduledAt)}
                   </div>
                 </div>
-                <div style={{ minWidth: 0 }}>
+                <div className="q-body">
                   <div
                     title={t.renderedContent}
                     style={{
                       fontSize: 15,
                       fontWeight: 600,
-                      whiteSpace: 'nowrap',
+                      whiteSpace: targetId ? 'pre-wrap' : 'nowrap',
+                      overflowWrap: 'anywhere',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {t.renderedContent.split('\n').find((l) => l.trim()) ||
+                    {(targetId
+                      ? t.renderedContent
+                      : t.renderedContent.split('\n').find((l) => l.trim())) ||
                       '(không có nội dung)'}
                   </div>
                   <div style={{ fontSize: 13, color: p.muted, marginTop: 3 }}>
-                    {t.pageName}
+                    {targetId ? (
+                      <RecipientPage name={t.pageName} />
+                    ) : (
+                      t.pageName
+                    )}
                   </div>
                   {totalComments > 0 && (
                     <div
@@ -533,10 +765,20 @@ export function QueueTable({
                           {commentImages} ảnh
                         </Tag>
                       )}
+                      {failedComments.length === 0 && t.commentWarning && (
+                        <Tooltip title={translateFbError(t.commentWarning)}>
+                          <span>
+                            <Tag color={p.amber} bg={p.badgeBg}>
+                              Comment lỗi
+                            </Tag>
+                          </span>
+                        </Tooltip>
+                      )}
                       {failedComments.length > 0 && (
                         <Tooltip
                           title={
-                            failedDetails ||
+                            (failedDetails &&
+                              translateFbError(failedDetails)) ||
                             `${failedComments.length} comment gửi lỗi`
                           }
                         >
@@ -552,9 +794,21 @@ export function QueueTable({
                       )}
                     </div>
                   )}
-                  {t.errorMessage && (
-                    <div style={{ fontSize: 13, color: p.rose, marginTop: 6 }}>
-                      {t.errorMessage}
+                  {(t.errorMessage || (targetId && t.errorCode)) && (
+                    <div
+                      style={{
+                        fontSize: 13,
+                        color: p.rose,
+                        marginTop: 6,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {targetId && t.errorCode && (
+                        <strong>Mã lỗi {t.errorCode} </strong>
+                      )}
+                      <span title={t.errorMessage ?? undefined}>
+                        {t.errorMessage && translateFbError(t.errorMessage)}
+                      </span>
                     </div>
                   )}
                   {t.note?.includes(FB_UNSUPPORTED_NOTE) && (
@@ -562,77 +816,26 @@ export function QueueTable({
                       Loại bài này Facebook không cho hẹn, tool sẽ tự đăng
                     </div>
                   )}
-                  {t.commentWarning && (
+                  {targetId && t.commentWarning && (
                     <div style={{ fontSize: 13, color: p.amber, marginTop: 6 }}>
-                      {t.commentWarning}
+                      {translateFbError(t.commentWarning)}
                     </div>
                   )}
                 </div>
-                <span style={{ fontSize: 14, color: p.text2 }}>
+                <span
+                  className="q-kind"
+                  style={{ fontSize: 14, color: p.text2 }}
+                >
                   {KIND_LABEL[t.kind]}
                 </span>
-                <span style={{ justifySelf: 'start' }}>
+                <span className="q-status">
                   <TargetStatusBadge
                     status={t.status}
                     label={STATUS_LABEL[t.status]}
                   />
                 </span>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'flex-end',
-                    gap: 6,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  {actions.map((a) => {
-                    if (a === 'open') {
-                      return t.permalink ? (
-                        <a
-                          key={a}
-                          href={t.permalink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={actionBtn(p.text)}
-                        >
-                          {ACTION_LABEL[a]}
-                        </a>
-                      ) : null
-                    }
-                    return (
-                      <button
-                        key={a}
-                        type="button"
-                        onClick={() => act(t, a)}
-                        style={actionBtn(actionColor(a))}
-                      >
-                        {ACTION_LABEL[a]}
-                      </button>
-                    )
-                  })}
-                  {t.status === 'draft' && (
-                    <button
-                      type="button"
-                      disabled={schedule.isPending}
-                      onClick={() => void scheduleDraft(t)}
-                      style={actionBtn(p.accentText)}
-                    >
-                      Xếp lịch
-                    </button>
-                  )}
-                  {actions.includes('retry') && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        confirmUnknown(t, () =>
-                          setDialog({ kind: 'retryAt', target: t }),
-                        )
-                      }
-                      style={actionBtn(p.text)}
-                    >
-                      Thử lại lúc...
-                    </button>
-                  )}
+                <div className="q-acts" style={{ display: 'flex', gap: 6 }}>
+                  {rowActions(t, actions)}
                 </div>
               </div>
             )

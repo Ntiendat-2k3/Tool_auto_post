@@ -35,8 +35,8 @@ function AlertsPage() {
       <PageHeader
         eyebrow={
           open.data
-            ? `07 · ${open.data.length} cảnh báo đang có · kiểm tra mỗi 10 phút`
-            : '07'
+            ? `06 · ${open.data.length} cảnh báo đang có · kiểm tra mỗi 10 phút`
+            : '06'
         }
         title={
           <>

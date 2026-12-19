@@ -45,6 +45,15 @@ export function pagesRoutes(svc: PagesService, pools: PoolsService) {
   return (
     new Hono()
       .get('/', async (c) => c.json(await svc.list()))
+      .post('/remove', async (c) => {
+        const { pageIds } = parse(
+          z.object({
+            pageIds: z.array(z.string().trim().min(1)).min(1).max(500),
+          }),
+          await readJson(c),
+        )
+        return c.json(await svc.removeMany(pageIds))
+      })
       .post('/candidates', async (c) => {
         const { userToken } = parse(tokenBody, await readJson(c))
         return c.json(await svc.listCandidates(userToken))

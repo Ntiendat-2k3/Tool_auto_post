@@ -1,6 +1,7 @@
 ﻿import type { SettingsResponse } from '@tap/shared'
 import { Alert, Button, Input, Space } from 'antd'
 import { useState } from 'react'
+import { ApiError } from '../../../shared/lib/http'
 import type { SettingsPatch, testGeminiConnection } from '../settings.api'
 
 export function GeminiSettings({
@@ -18,6 +19,7 @@ export function GeminiSettings({
   const [notice, setNotice] = useState<{
     type: 'success' | 'error'
     title: string
+    unavailable?: boolean
   }>()
   const dirty = !!key.trim() || model.trim() !== settings.geminiModel
   async function submit(test: boolean) {
@@ -38,12 +40,19 @@ export function GeminiSettings({
         setKey('')
         setNotice({ type: 'success', title: 'Đã lưu cài đặt Gemini' })
       }
-    } catch {
+    } catch (error) {
       setNotice({
         type: 'error',
-        title: test
-          ? 'Không kết nối được Gemini. Kiểm tra khóa và mô hình.'
-          : 'Không lưu được cài đặt Gemini.',
+        unavailable:
+          test &&
+          error instanceof ApiError &&
+          error.code === 'gemini_model_unavailable',
+        title:
+          test && error instanceof ApiError
+            ? error.message
+            : test
+              ? 'Không kết nối được Gemini. Kiểm tra khóa và mô hình.'
+              : 'Không lưu được cài đặt Gemini.',
       })
     } finally {
       setBusy(false)
@@ -85,7 +94,26 @@ export function GeminiSettings({
         </Button>
       </Space>
       {dirty && 'Lưu thay đổi trước khi kiểm tra kết nối.'}
-      {notice && <Alert {...notice} />}
+      <div>Kiểm tra kết nối sẽ tạo thử một câu ngắn, có thể tính phí API.</div>
+      {notice && (
+        <Alert
+          type={notice.type}
+          title={notice.title}
+          action={
+            notice.unavailable && model.trim() === 'gemini-2.5-flash' ? (
+              <Button
+                size="small"
+                onClick={() => {
+                  setModel('gemini-3.5-flash-lite')
+                  setNotice(undefined)
+                }}
+              >
+                Điền gemini-3.5-flash-lite
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
     </Space>
   )
 }

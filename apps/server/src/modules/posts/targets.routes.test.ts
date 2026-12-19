@@ -99,6 +99,7 @@ function createTestHarness() {
     ['t2', row2],
   ])
   const targetsRepo: TargetsRepository = {
+    removeFromQueue: vi.fn(async (ids: string[]) => ids.slice(0, 1)),
     list: async () => [...store.values()],
     get: async (id) => store.get(id) ?? null,
     getMany: async (ids) =>
@@ -272,10 +273,45 @@ function createTestHarness() {
     allowedHosts: ['127.0.0.1:3000'],
   })
 
-  return { app, enqueueBackfill, insertMany, replacePending }
+  return { app, targetsRepo, enqueueBackfill, insertMany, replacePending }
 }
 
 describe('targets routes (Task 7)', () => {
+  it('xóa theo lô kiểm tra ID, loại trùng và báo số bài bỏ qua', async () => {
+    const { app, targetsRepo } = createTestHarness()
+    const remove = (targetIds: string[]) =>
+      app.request('/api/targets/remove', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ targetIds }),
+      })
+    for (const ids of [[], ['bad'], Array(501).fill(MEDIA_ID)]) {
+      expect((await remove(ids)).status).toBe(400)
+    }
+    expect(targetsRepo.removeFromQueue).not.toHaveBeenCalled()
+    const other = 'a991eb84-1d5a-4063-a4d3-f3a8eef08003'
+    const response = await remove([MEDIA_ID, MEDIA_ID, other])
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ removed: 1, skipped: 1 })
+    expect(targetsRepo.removeFromQueue).toHaveBeenCalledWith([MEDIA_ID, other])
+  })
+
+  it('GET /api/targets kiểm tra UUID và chuyển đúng bộ lọc từ Kho nội dung', async () => {
+    const { app, targetsRepo } = createTestHarness()
+    const list = vi.spyOn(targetsRepo, 'list')
+    const targetId = 'a991eb84-1d5a-4063-a4d3-f3a8eef08003'
+    const bad = await app.request('/api/targets?targetId=abc', {
+      headers: jsonHeaders,
+    })
+    expect(bad.status).toBe(400)
+    expect(list).not.toHaveBeenCalled()
+    const ok = await app.request(`/api/targets?targetId=${targetId}`, {
+      headers: jsonHeaders,
+    })
+    expect(ok.status).toBe(200)
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ targetId }))
+  })
+
   it('POST /api/targets/backfill-comment kiểm tra backfillCommentsBody và trả { queued, skipped, skippedReasons, targetIds }', async () => {
     const { app, enqueueBackfill, insertMany } = createTestHarness()
 

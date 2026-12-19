@@ -18,6 +18,14 @@ export const pageCandidateSchema = z.object({
 })
 export type PageCandidate = z.infer<typeof pageCandidateSchema>
 
+export function removePages(pageIds: string[]) {
+  return http('/api/pages/remove', {
+    method: 'POST',
+    json: { pageIds },
+    schema: z.object({ removed: z.number(), skipped: z.number() }),
+  })
+}
+
 export function fetchPages(): Promise<PageDto[]> {
   return http('/api/pages', { schema: z.array(pageDto) })
 }

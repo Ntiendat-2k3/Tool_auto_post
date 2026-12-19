@@ -1,5 +1,5 @@
 import type { CommentDraftItem, RenderedCommentItem } from '@tap/shared'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { media, posts, postTargetComments, postTargets } from '../../db/schema'
 import { HttpError } from '../../lib/http-error'
@@ -32,6 +32,11 @@ export type NewTarget = {
 
 export type PostsRepository = {
   getMedia(ids: string[]): Promise<MediaInfo[]>
+  /**
+   * Các lần cùng một video (theo sha256) đã lên lịch hoặc đã đăng, mới nhất
+   * trước. `at` = giờ đăng thật, hoặc giờ hẹn nếu chưa đăng.
+   */
+  sameVideoHistory?(sha256: string): Promise<{ pageId: string; at: Date }[]>
   /** scheduledAt của các target queued/publishing, theo trang. */
   busyByPage(pageIds: string[]): Promise<Record<string, Date[]>>
   /** Một transaction: insert post, gắn media theo thứ tự, insert targets. */
@@ -74,6 +79,30 @@ export function createPostsRepository(
         })
         .from(media)
         .where(inArray(media.id, validIds))
+    },
+
+    async sameVideoHistory(sha256) {
+      const at = sql<Date>`coalesce(${postTargets.publishedAt}, ${postTargets.scheduledAt})`
+      return db
+        .selectDistinct({ pageId: postTargets.pageId, at })
+        .from(postTargets)
+        .innerJoin(media, eq(media.postId, postTargets.postId))
+        .where(
+          and(
+            eq(media.sha256, sha256),
+            inArray(postTargets.status, [
+              'queued',
+              'publishing',
+              'scheduled_on_fb',
+              'published',
+            ]),
+          ),
+        )
+        .orderBy(desc(at))
+        .limit(50)
+        .then((rows) =>
+          rows.map((r) => ({ pageId: r.pageId, at: new Date(r.at) })),
+        )
     },
 
     async busyByPage(pageIds) {

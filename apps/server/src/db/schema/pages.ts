@@ -8,6 +8,7 @@ export const pages = pgTable('pages', {
   about: text('about'),
   pictureUrl: text('picture_url'),
   accessToken: text('access_token'),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
   status: text('status').$type<PageStatus>().notNull().default('active'),
   publishMode: text('publish_mode')
     .$type<PublishMode>()

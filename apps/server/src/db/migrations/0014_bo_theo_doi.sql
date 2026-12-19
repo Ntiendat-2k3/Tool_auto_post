@@ -1,0 +1,1 @@
+ALTER TABLE "page_stats_daily" ADD COLUMN "unfollows" integer;

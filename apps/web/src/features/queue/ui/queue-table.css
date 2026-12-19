@@ -1,0 +1,86 @@
+/* Bảng hàng đợi: lưới trên máy tính, thẻ gọn trên điện thoại. */
+.q-list {
+  padding: 8px 28px 16px;
+}
+.q-row {
+  display: grid;
+  grid-template-columns: 36px 110px minmax(0, 1fr) 80px 130px 168px;
+  grid-template-areas: "chk time body kind status acts";
+  gap: 16px;
+  align-items: center;
+}
+.q-chk {
+  grid-area: chk;
+}
+.q-time {
+  grid-area: time;
+}
+.q-time-big {
+  font-size: 20px;
+}
+.q-body {
+  grid-area: body;
+  min-width: 0;
+}
+.q-kind {
+  grid-area: kind;
+}
+.q-status {
+  grid-area: status;
+  justify-self: start;
+}
+.q-acts {
+  grid-area: acts;
+  justify-content: flex-end;
+}
+.q-day-inline {
+  display: none;
+}
+.q-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .q-list {
+    padding: 0 12px 4px;
+  }
+  .q-row.q-head {
+    display: none;
+  }
+  .q-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "chk time status"
+      "chk body body"
+      "chk acts acts";
+    gap: 6px 10px;
+    align-items: start;
+  }
+  .q-kind,
+  .q-day-block {
+    display: none;
+  }
+  .q-day-inline {
+    display: inline;
+  }
+  .q-time-big {
+    font-size: 16px;
+    display: inline;
+  }
+  .q-acts {
+    justify-content: flex-start;
+  }
+  .q-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .q-filters > * {
+    flex: none;
+  }
+  .q-toolbar .ant-select {
+    flex: 1 1 140px;
+  }
+}

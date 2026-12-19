@@ -10,6 +10,8 @@ import {
   contentPools,
   pageGroups,
   pages,
+  posts,
+  postTargets,
 } from '../../db/schema'
 import { createBioService } from './bio.service'
 import { createPagesRepository } from './pages.repository'
@@ -38,6 +40,54 @@ async function inTx(run: (db: Db) => Promise<void>) {
 }
 
 describe.skipIf(!url)('bio schema (Postgres)', () => {
+  it('gỡ trang khỏi ứng dụng, xóa token, giữ lịch sử, chặn khi còn bài chờ và cho nhập lại', () =>
+    inTx(async (db) => {
+      const repo = createPagesRepository(db)
+      const page = {
+        id: randomUUID(),
+        name: 'A',
+        pictureUrl: null,
+        accessToken: 'original',
+        publishMode: 'tool',
+      } as const
+      const busy = { ...page, id: randomUUID(), name: 'B' }
+      await repo.upsertMany([page, busy])
+      const [post] = await db
+        .insert(posts)
+        .values({ kind: 'text', content: 'Test' })
+        .returning()
+      if (!post) throw Error('Thiếu bài mẫu')
+      const target = {
+        postId: post.id,
+        scheduledAt: new Date(),
+        originalScheduledAt: new Date(),
+      }
+      await db.insert(postTargets).values([
+        { ...target, pageId: page.id, status: 'published' },
+        { ...target, pageId: busy.id, status: 'queued' },
+      ])
+      expect(await repo.removeMany?.([page.id, busy.id])).toEqual([page.id])
+      expect(await repo.get(page.id)).toBeNull()
+      expect((await repo.getMany([page.id, busy.id])).map((p) => p.id)).toEqual(
+        [busy.id],
+      )
+      expect((await repo.list()).some((p) => p.id === page.id)).toBe(false)
+      expect(
+        (await db.select().from(pages).where(eq(pages.id, page.id)))[0],
+      ).toMatchObject({ accessToken: null, status: 'disabled' })
+      expect(
+        await db
+          .select()
+          .from(postTargets)
+          .where(eq(postTargets.postId, post.id)),
+      ).toHaveLength(2)
+      await repo.upsertMany([{ ...page, accessToken: 'new' }])
+      expect(await repo.get(page.id)).toMatchObject({
+        status: 'active',
+        accessToken: 'new',
+      })
+    }))
+
   it('defaults page about to null and preserves it across refreshes', () =>
     inTx(async (db) => {
       const repository = createPagesRepository(db)

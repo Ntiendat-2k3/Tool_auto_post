@@ -1,0 +1,311 @@
+/* Tổng quan theo từng trang: lưới thẻ trang và màn chi tiết một trang. */
+.ov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr));
+  gap: 16px;
+}
+.ov-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-radius: 18px;
+  padding: calc(22px * var(--pad, 1));
+  text-decoration: none;
+  min-width: 0;
+}
+.ov-card:hover {
+  outline: 2px solid rgba(128, 120, 110, 0.35);
+}
+.ov-card:focus-visible {
+  outline: 3px solid #f2a86f;
+}
+.ov-chip {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ov-big {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.ov-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-minis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ov-mini {
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.ov-best {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid;
+  padding-top: 12px;
+}
+.ov-best-img {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+.ov-issues {
+  border: 1px solid;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  align-items: center;
+}
+.ov-sortbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.ov-sort {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+}
+.ov-pill {
+  min-height: 40px;
+  border-radius: 999px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ov-linkbtn {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.ov-scroll {
+  overflow-x: auto;
+}
+.pd-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pd-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px 0 6px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-weight: 600;
+  text-decoration: none;
+}
+.pd-head {
+  border-radius: 18px;
+  padding: calc(24px * var(--pad, 1));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+.pd-h1 {
+  margin: 0;
+  font-size: clamp(26px, 6vw, 34px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.pd-h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+.pd-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.pd-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+.pd-kpi {
+  border-radius: 14px;
+  padding: 16px 18px;
+  min-width: 0;
+}
+.pd-panel {
+  border-radius: 18px;
+  padding: calc(24px * var(--pad, 1));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.pd-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+.pd-kind {
+  display: grid;
+  grid-template-columns: 70px 1fr 120px;
+  gap: 12px;
+  align-items: center;
+}
+.pd-kind-track {
+  border-radius: 999px;
+  height: 14px;
+  overflow: hidden;
+}
+.pd-kind-track > div {
+  height: 14px;
+  border-radius: 999px;
+}
+.pd-tip {
+  font-size: 13px;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.pd-callout {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  width: 300px;
+  max-width: 70vw;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 2;
+}
+.pd-callout-below {
+  position: static;
+  width: auto;
+  max-width: none;
+  margin-top: 8px;
+}
+.pd-callout-post {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.pd-callout-post img,
+.pd-callout-ph {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: 0 0 auto;
+  background: rgba(255, 255, 255, 0.15);
+}
+.pd-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pd-table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+.pd-table th,
+.pd-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid rgba(128, 120, 110, 0.18);
+  text-align: left;
+  vertical-align: middle;
+}
+.pd-table thead th {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+.pd-table tbody th {
+  font-weight: 400;
+}
+.pd-table tbody tr:last-child th,
+.pd-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.pd-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.pd-post {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: 380px;
+}
+.pd-post a {
+  text-decoration: none;
+}
+.pd-post a:hover {
+  text-decoration: underline;
+}
+.pd-post img,
+.pd-post > span {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+.pd-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(96px, 1fr));
+  gap: 8px;
+  overflow-x: auto;
+}
+.pd-day {
+  border: 1px dashed;
+  border-radius: 12px;
+  padding: 10px;
+  min-height: 96px;
+}
+@media (max-width: 600px) {
+  .ov-minis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ov-big {
+    font-size: 28px;
+  }
+  .pd-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .pd-kind {
+    grid-template-columns: 56px 1fr 100px;
+  }
+}

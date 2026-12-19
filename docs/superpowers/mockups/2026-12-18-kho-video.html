@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nhịp. · Kho nội dung — Bản duyệt</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:light;--fg:#242126;--muted:#706b66;--paper:#fcfbf8;--line:#dfdbd3;--accent:#a54916;--green:#22664d;--gold:#986208;--blue:#54469b}
+body{margin:0;background:#f4f2ec;color:var(--fg);font:14px/1.5 'Be Vietnam Pro','Segoe UI',Arial,sans-serif}
+button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button{border:none;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;padding:0}button:hover{filter:brightness(.94)}button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #ec9963;outline-offset:2px}svg.ic{display:inline-block;width:18px;height:18px;flex:none;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+aside{position:fixed;inset:0 auto 0 0;width:202px;background:#ebe8df;border-right:1px solid var(--line);padding:31px 15px 21px;display:flex;flex-direction:column;gap:5px}
+.logo{font:bold 34px/1.2 'Segoe UI',sans-serif;letter-spacing:-2px;padding:0 12px 27px}.logo span,h1 span{color:#bc5b26}
+.nav{display:flex;gap:13px;align-items:center;padding:12px 10px;color:#615c58;border-radius:9px;font-size:14px;font-weight:500}.nav b,.eyebrow{font-size:11px;letter-spacing:1.4px;font-weight:700}.nav b{color:#817b73}.nav.active{background:#ded9cf;font-weight:700;color:var(--fg)}.active b,.eyebrow{color:var(--accent)}
+.foot{margin-top:auto;padding:12px;border-top:1px solid #d5d0c5;font-size:12px;line-height:1.75;color:var(--muted)}.foot b{color:var(--fg);display:block}
+main{margin-left:202px;padding:34px clamp(22px,3vw,62px) 50px;max-width:1770px}
+header,.row,.stats,.tools,.source,.meta,.title{display:flex;align-items:center;gap:10px}.row,header,.title,.source{justify-content:space-between}.actions{display:flex;gap:9px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,3.2vw,54px);line-height:1.25;letter-spacing:-1.7px;margin-top:4px}h2{font-size:22px;letter-spacing:-.6px}h3{font-size:16px}.btn,.search,select{min-height:41px;background:var(--paper);border-radius:10px;border:1px solid #d8d3c9;padding:0 14px;white-space:nowrap;font-size:13px}.primary{background:#f3a970;border-color:#eb9f62;color:#352012}.quiet{background:transparent}
+.path{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:13px 0 26px;color:var(--muted);font-size:13px}.path code{font:inherit;overflow-wrap:anywhere}.path button{color:var(--accent);font-size:13px}
+.dot{display:inline-block;height:7px;width:7px;border-radius:50%;background:currentColor;flex:none}.dot.live{color:#338665;box-shadow:0 0 0 4px #d7e5d9;margin:0 3px}
+.tools{flex-wrap:wrap;margin-bottom:20px}.search{display:flex;gap:8px;align-items:center;color:var(--muted);flex:1;min-width:210px}.search input{min-width:50px;width:100%;border:0;background:transparent;color:var(--fg);outline:none}.search:focus-within{border-color:#b9754a}
+select{max-width:100%;padding:0 30px 0 12px;appearance:none;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' stroke='%2368625a' stroke-width='1.7' fill='none'/%3E%3C/svg%3E") no-repeat right 9px center}
+.stats{justify-content:space-between;flex-wrap:wrap;margin:0 0 14px}.stats span{font-size:13px;color:var(--muted)}.stats strong{font-size:16px}.stats button{color:var(--accent);font-size:13px}.stats .row{flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.card{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--line);background:var(--paper);border-radius:17px;box-shadow:0 2px 4px #2b1c0a05;transition:box-shadow .18s,transform .18s}.card:hover{box-shadow:0 7px 20px #34200812;transform:translateY(-2px)}
+.frame{position:relative;overflow:hidden;display:block;width:100%;aspect-ratio:1.84;background:#dedcd4;isolation:isolate}.art{display:block;width:100%;height:100%;object-fit:cover}.frame:after{content:"";position:absolute;inset:0;background:linear-gradient(#11070425,transparent 35%,transparent 65%,#1107044a);pointer-events:none}
+.pill,.dur,.open{position:absolute;z-index:1;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.35}.pill{left:13px;top:13px;padding:6px 10px;background:#fffdf6f5;border-radius:9px;box-shadow:0 2px 5px #1111}.dur{right:12px;bottom:12px;background:#171713ae;color:white;padding:3px 7px;font-variant-numeric:tabular-nums;border-radius:6px}
+.open{bottom:12px;left:13px;background:#16161460;color:white;backdrop-filter:blur(8px);border:1px solid #ffffff90;border-radius:50%;height:34px;width:34px;justify-content:center}
+.green{color:var(--green)}.gold{color:var(--gold)}.blue{color:var(--blue)}.gray{color:#5a5554}.red{color:#a3392d}.body{display:flex;flex-direction:column;gap:10px;flex:1;padding:15px 17px 14px}.body p{font-size:15px;font-weight:500;line-height:1.55;min-height:3.1em;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.source{font-size:12px;color:var(--muted);margin-bottom:3px}.source b,.meta span,.processing{display:flex;align-items:center;gap:6px}.source b{font-weight:600}.source .ic,.meta .ic{width:15px;height:15px}.source button{color:#625d55;font-size:12px}.source button:hover{text-decoration:underline}
+.meta{margin-top:auto;align-items:flex-start;flex-direction:column;gap:6px;padding-top:12px;border-top:1px solid #e7e3da;color:var(--muted);font-size:12px}.meta span{max-width:100%;overflow-wrap:anywhere}.meta span:last-child{color:#3f3a36;font-weight:600}
+.processing{color:var(--blue);font-weight:600;font-size:14px;min-height:3.32em;gap:9px}.spin{width:16px;height:16px;border-radius:50%;border:2px solid #d4cdef;border-top-color:var(--blue);animation:turn 1s linear infinite;flex:none}@keyframes turn{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+dialog{border:0;color:inherit;padding:0;border-radius:18px;background:var(--paper);width:min(520px,94vw);max-height:94dvh;box-shadow:0 24px 100px #19111240}dialog::backdrop{background:#19181270;backdrop-filter:blur(3px)}.pad{padding:24px}.title{margin-bottom:18px}.close{background:#ece8e0;border-radius:50%;height:34px;width:34px;flex:none}.detail p{font-size:17px;margin:12px 0;overflow-wrap:anywhere}.detail .frame{border-radius:12px}.detail .source{margin-top:16px}
+#drawer{margin:0 0 0 auto;max-height:none;height:100%;border-radius:18px 0 0 18px;width:min(450px,100%)}details,.note{background:#f2efe8;border:1px solid #e8e3db;padding:15px;border-radius:12px;margin:16px 0}summary{font-size:15px;font-weight:650;cursor:pointer}details p,.note,small{color:var(--muted);line-height:1.65;font-size:13px;overflow-wrap:anywhere}details p{margin-top:11px}details .row,dl .row{border-top:1px solid var(--line);padding:11px 0 4px;margin-top:10px;font-size:13px;align-items:flex-start}dt{color:var(--muted);flex:none}dd{margin:0;overflow-wrap:anywhere;text-align:right;font-weight:600}#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#242127;color:white;padding:12px 20px;border-radius:10px;box-shadow:0 5px 24px #1112;z-index:5;max-width:94vw;width:max-content}.empty{grid-column:1/-1;padding:66px 16px;text-align:center;background:var(--paper);border:1px dashed #cfc8bd;border-radius:15px}.empty p{margin:10px 0 18px}
+[hidden]{display:none!important}
+@media(max-width:1240px){aside{width:172px;padding-inline:9px}main{margin-left:172px;padding:26px 22px}.grid{gap:14px}.body{padding:13px}.actions .btn{padding:0 10px}.nav{gap:9px}}
+@media(max-width:1080px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}header{align-items:flex-start;flex-direction:column}.tools .search{flex-basis:100%}}
+@media(max-width:800px){aside{position:static;flex-direction:row;height:auto;width:100%;align-items:center;padding:10px 20px;gap:18px}.logo{font-size:26px;padding:0}.nav,.foot{display:none}.nav.active{display:flex;background:none;padding:4px 0 0}main{margin:0;padding:20px 16px}.tools{gap:7px}.tools select{font-size:12px;flex:auto;padding-left:8px}.path{margin-bottom:18px}.actions{gap:6px}.actions .btn{font-size:12px}.grid{gap:14px}}
+@media(max-width:595px){.grid{grid-template-columns:1fr}.path code{font-size:12px}.pad{padding:18px}.actions{width:100%}.actions .btn{flex:auto}.tools select{max-width:100%}.stats span{font-size:12px}.body{padding:16px}}
+</style>
+<aside><div class="logo">nhịp<span>.</span></div>
+<div class="nav"><b>01</b>Tổng quan</div><div class="nav"><b>02</b>Soạn bài</div><div class="nav"><b>03</b>Hàng đợi</div><div class="nav"><b>04</b>Fanpage</div><div class="nav active"><b>05</b>Kho nội dung</div><div class="nav"><b>06</b>Cảnh báo</div><div class="nav"><b>07</b>Cài đặt</div>
+<div class="foot"><b>Bản duyệt giao diện</b>Dữ liệu minh họa<br>Không tạo bài thật</div></aside>
+<main>
+<header><div><div class="eyebrow">05 &nbsp; / &nbsp; BẢN MẪU</div><h1>Kho nội dung<span>.</span></h1></div>
+<div class="actions"><button class="btn quiet" id="config" data-i="sliders">Thiết lập kho</button><button class="btn" id="explore" data-i="folder">Mở inbox</button><button class="btn primary" id="demo" data-i="plus">Mô phỏng nhập</button></div></header>
+<div class="path"><i class="dot live"></i> Đang theo dõi <code>D:\Tool_auto_post\apps\server\data\inbox</code></div>
+<div class="tools"><label class="search"><span data-i="search"></span><input type="search" id="q" placeholder="Tìm tên file hoặc caption" aria-label="Tìm tên file hoặc caption"></label><select id="folder" aria-label="Thư mục nguồn"><option value="">Tất cả thư mục</option></select><select id="state" aria-label="Trạng thái"><option value="">Mọi trạng thái</option></select><select id="origin" aria-label="Nguồn caption"><option value="">Nguồn caption</option><option>Gemini</option><option>Tên file</option></select></div>
+<div class="stats"><div class="row"><strong id="total"></strong><span id="summary"></span><button id="clear" hidden>Xóa bộ lọc</button></div><span>Mới nhất trước</span></div>
+<div class="grid" id="grid"></div>
+</main>
+<dialog id="drawer" aria-label="Thiết lập kho"><div class="pad"><div class="title"><h2>Thiết lập kho</h2><button class="close" aria-label="Đóng" data-i="x"></button></div>
+<small>Đóng bảng này để quay lại đúng chỗ đang xem.</small>
+<details open><summary>Thư mục &amp; nhật ký nhập</summary><p>D:\Tool_auto_post\apps\server\data\inbox</p>
+<div class="row"><b>Thư mục gốc</b><span>Chỉ lưu kho</span></div><div class="row"><b>Auto reel</b><span>Trang · Tự hẹn lịch</span></div><div class="row"><b>group_Du lịch</b><span>Nhóm · Chia cho các trang</span></div>
+<p>Đổi đường dẫn · Tạo lại thư mục · Xem nhật ký</p>
+<p id="recent"></p></details>
+<details><summary>Nội dung dùng chung</summary><p>Quản lý mẫu và gán cho trang hoặc nhóm. Caption video nhập tự động lấy từ Gemini hoặc tên file.</p>
+<div class="row"><b>Caption mẫu</b><span>Ảnh và bài soạn tay</span></div><div class="row"><b>Link</b><span>Liên kết đính kèm</span></div><div class="row"><b>Bình luận</b><span>Chữ và ảnh</span></div><div class="row"><b>Tiểu sử</b><span>Trang và nhóm</span></div><p>Tạo kho · Nhập dữ liệu · Viết bằng AI · Gán hàng loạt</p></details>
+<details><summary>Quy tắc nội dung</summary><p>Định dạng link · Spintax &amp; Token</p><p>Gemini nhận hình ảnh và âm thanh để viết lại caption. Nếu không có khóa hoặc xử lý thất bại, hệ thống giữ tên file và bỏ đuôi.</p></details>
+<div class="note">Bản mẫu chỉ minh họa cách sắp xếp. Các cài đặt và thư mục trên máy được giữ nguyên.</div></div></dialog>
+<dialog id="detail" aria-label="Chi tiết video"></dialog><div role="status" id="toast" hidden></div>
+<script>
+const $=id=>document.getElementById(id)
+const paths={sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',folder:'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',plus:'M12 4v16M4 12h16',x:'m6 6 12 12M18 6 6 18',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',ai:'m10 3 2.3 6.7L19 12l-6.7 2.3L10 21l-2.3-6.7L1 12l6.7-2.3ZM19 2v5m-2.5-2.5h5',file:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h5',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',open:'M14 4h6v6m-6 0 6-6M4 14v6h6m0-6-6 6',arr:'M4 12h16m-6-6 6 6-6 6'}
+function icon(k){return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'}
+document.querySelectorAll('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.i)))
+
+// Tranh phong cảnh minh họa được vẽ tại chỗ, không gọi tài nguyên bên ngoài.
+function art(k){
+const colors=[['#69a2b2','#fce5b3','#3e7980','#144854','#0e343d','#f6e5bd'],['#ae7584','#ffc185','#d47e63','#854259','#442d49','#ffe5a3'],['#748cad','#fad3ab','#8189a5','#41526d','#253247','#fff3cf'],['#538cac','#e4eab5','#7b9d5d','#416d45','#1f4840','#fffacb'],['#3a4666','#ef9871','#885260','#463957','#24263f','#ffdf92'],['#94b8c2','#fff3cd','#689798','#29626a','#183945','#fff4cc'],['#d8825c','#ffe397','#bb8756','#815a40','#483533','#fff5c0']][k]
+const [sky,haze,mid,far,dark,lit]=colors
+const seq=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
+const path=(d,c,more='')=>'<path fill="'+c+'" d="'+d+'" '+more+'/>'
+const rect=(x,y,w,h,c)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'"/>'
+const sun=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'
+const group=(x,y,z,body)=>'<g transform="translate('+x+' '+y+') scale('+z+')">'+body+'</g>'
+let seed=331+k,rand=()=>((seed=seed*16807%2147483647)/2147483647)
+const ridge=(y,h,c)=>{let pts='M-5 '+y;for(let i=0;i<125;i++)pts+=' L'+i*5+' '+(y-h*(.5+.24*Math.cos(i/8+k)+.12*Math.sin(i/4)+.17*rand()));return path(pts+'V340H-5Z',c)}
+const pine=(x,y,h,c)=>group(x,y,h/100,path('M-2 0v-18h-19l11-24h-7l11-23h-6l12-35 12 35h-6l11 23h-7l11 24H2V0Z',c))
+const x=[407,345,380,288,445,360,180][k],y=[95,132,87,82,104,98,91][k]
+let out='<svg class="art" viewBox="0 0 600 326" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="g'+k+'" x2="0" y2="1"><stop stop-color="'+sky+'"/><stop offset=".56" stop-color="'+haze+'"/></linearGradient><linearGradient id="w'+k+'" x2="0" y2="1"><stop stop-color="'+mid+'"/><stop offset="1" stop-color="'+far+'"/></linearGradient><filter id="n'+k+'"><feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" stitchTiles="stitch"/></filter></defs>'+rect(0,0,600,326,'url(#g'+k+')')+sun(x,y,65,lit+'19')+sun(x,y,48,lit+'25')+sun(x,y,38,lit)
+out+=seq(18,i=>group(rand()*560-70,45+rand()*112,rand()+.28,path('M0 6q30-4 46-5q20-12 36 0l58 5Z','#ffffff39')))
+if(k===2||k===6)out+=path('M-25 225 55 178 151 114 180 123 222 95 270 56 298 96 315 91 400 149 470 111 600 201V300H0Z',mid)+path('M135 126 151 114 180 123 222 95 270 56 298 96 315 91 367 127 312 106 298 113 272 86 233 137 243 102 181 140Z',lit)+path('M270 56 298 96 315 91 400 149 470 111 490 180 362 200 286 128Z',far+'90')
+out+=ridge(187,k===2?36:75,mid+'ba')+ridge(204,53,far+'af')
+if(k===0||k===1||k===5){
+out+=rect(0,188,600,140,'url(#w'+k+')')+seq(125,()=>{let t=rand();return rect(rand()*600,188+t*135,rand()*65+6,rand()*2,lit+'44')})+seq(50,()=>{let t=rand();return rect(x-22+rand()*50-32*t,188+t*138,rand()*48+3,rand()*3,lit+'98')})
+}
+if(k===0){
+const rock=(a,b,z,c)=>group(a,b,z,path('M-65 0l9-16 3-10 10-9 7-37 14-19 4-19 10-5 7-10 11 2 8 4 5 9 10 3 3 16 6 9 2 33 8 8 4 22 12 17Z',c)+path('M14-115l8 8-3 13 10 5-1 20 6 17-3 25 7 9 2 15h24L50-28 44-56 38-91 27-108Z','#efdd9f50'))
+out+=rock(280,191,.48,mid)+rock(220,196,.8,far)+rock(97,220,1.28,far)+rock(16,231,1.48,dark)+rock(566,208,.78,far)+rock(595,220,1.05,dark)
+out+=group(370,246,.85,path('M-76-12q73 9 152-1L54 2H-51Z',dark)+rect(-14,-126,3,117,dark)+rect(30,-91,3,82,dark)+path('M-12-123Q-71-92-64-24Q-16-16 19-32L5-91Z','#b24424')+path('M32-89Q12-61 25-28L69-23 54-66Z','#e68c43')+seq(5,i=>rect(-50,-85+i*13,53+i*2,2,'#fdc470aa'))+rect(-44,-21,91,11,'#803c29')+rect(-32,-20,59,6,lit))
+out+=path('M0 251 38 264 73 265 101 277 140 288 160 305 260 326H0Z',dark)
+}
+if(k===1||k===3||k===6){
+if(k===3||k===6)out+=ridge(238,61,far)+path('M0 213 Q90 170 259 228 T600 192V340H0Z',mid)+path('M0 252Q167 280 355 233T600 239V340H0Z',far)+path('M313 231Q230 264 345 278T282 340H422Q470 291 359 272T325 231Z',lit+'dc')
+out+=seq(36,()=>{let a=rand()*600;return pine(a,247+Math.abs(a-300)*.18,(Math.abs(a-300)*.52+12)*(.32+rand()*.8),dark)})
+if(k===1){out+=path('M0 260Q219 227 410 251T600 220V330H0Z',dark)+group(292,255,.96,path('M-96-12v-65q0-13 12-13h126q11 0 20 13L91-42v30Z','#f4c999')+rect(-96,-46,187,35,'#c35032')+rect(-84,-77,51,28,dark)+rect(-31,-77,52,28,dark)+path('M29-77h21l26 30H29Z',dark)+rect(-75,-97,102,7,dark)+seq(2,i=>sun(-55+i*105,-12,17,'#281d30')+sun(-55+i*105,-12,7,'#c6a183'))+rect(77,-37,12,7,lit))}
+if(k===3)out+=group(390,222,.77,rect(-53,-41,100,45,lit)+path('M-68-39 -23-76 36-76 62-39Z','#b44d2c')+rect(-27,-28,19,32,dark)+rect(9,-27,21,17,far))
+if(k===6)out+=group(185,98,.8,path('M-13 33C-76-13-38-59 0-59S76-13 13 33Z','#b13d26')+path('M-6 33Q-42-59 0-59T6 33Z',lit)+rect(-8,41,16,11,dark))
+}
+if(k===2){out+=ridge(262,59,far)+seq(37,()=>pine(rand()*600,293,rand()*100,dark))+ridge(322,56,dark)+group(445,274,1.03,rect(-6,-170,12,170,dark)+rect(-1,-222,2,60,dark)+seq(3,i=>group(0,-50*i,1-.15*i,rect(-52,-45,104,50,'#ac4833')+rect(-47,-36,94,21,lit)+seq(8,j=>rect(-46+j*13,-37,5,26,dark))+path('M-86-59Q-44-50 0-94Q44-50 86-59L64-44H-64Z',dark))))}
+if(k===4)out+=seq(45,()=>{let a=rand()*600,b=118+rand()*144;return rect(a,b,40,230,far)+seq(12,i=>rect(a+7+i%3*9,b+7+Math.floor(i/3)*12,5,7,rand()>.5?lit:mid))})+seq(23,()=>{let a=rand()*600,b=210+rand()*112;return rect(a,b,67,150,dark)+seq(8,i=>rect(a+8+i%4*12,b+10+Math.floor(i/4)*16,6,7,rand()>.4?lit:far))})+group(291,303,1,path('M-30 0 -6-176H6L30 0Z',dark)+rect(-2,-250,4,75,dark)+rect(-23,-171,46,18,lit)+rect(-28,-155,56,6,dark)+rect(-13,-188,26,16,dark))
+if(k===5)out+=path('M0 199 82 205 180 187 270 201 290 237 336 249 355 295 393 326H0Z',dark)+path('M0 202 140 172 234 176 270 201 165 194 107 219Z','#89a662')+group(175,180,1,path('M-24 0 -14-91H14L24 0Z',lit)+rect(-19,-103,38,17,dark)+rect(-13,-99,26,10,'#fdb753')+path('M-24-103 0-124 24-103ZM-17-72H17L19-53H-19Z','#bd4f32')+rect(-5,-19,10,19,dark))
+out+=seq(5,i=>group(312+rand()*170,45+rand()*55,rand()*.75+.45,path('M-10-4Q-4-4 0 0Q5-5 11-4Q4-2 0 3Q-5-2-10-4',dark)))
+out+='<rect width="600" height="326" filter="url(#n'+k+')" opacity=".11" style="mix-blend-mode:overlay"/></svg>'
+return out}
+const group='group_Du lịch',page='Auto reel_1318840897988117',root='Thư mục gốc'
+const states={ai:['Đang đọc video','blue'],queued:['Đã hẹn lịch','green'],draft:['Bản nháp','gray'],stored:['Chỉ lưu kho','gray'],published:['Đã đăng','green'],failed:['Cần kiểm tra','red']}
+const clips=[
+[0,'Vịnh_Hạ_Long.mp4',group,'Đi cùng mình','queued','Gemini','Buồm đỏ lướt giữa núi đá. Một buổi sáng thật chậm trên vịnh Hạ Long.','00:28','18:30 hôm nay'],
+[1,'Cắm_trại_bên_hồ.mp4',page,'Auto reel','ai','','','00:42',''],
+[2,'03_Kyoto_mùa_thu.mov',group,'Chuyện đường xa','draft','Tên file','03_Kyoto_mùa_thu','00:19','Chưa có quy tắc'],
+[3,'Một_ngày_ở_Đà_Lạt.mp4',root,'','stored','Gemini','Qua khúc quanh này là căn nhà mái đỏ, giữa những đồi thông Đà Lạt.','00:36',''],
+[4,'Thành_phố_lên_đèn.mp4',page,'Auto reel','published','Gemini','Từng ô cửa sáng lên khi chút nắng cuối cùng khuất sau những mái nhà.','00:23','10:15 hôm nay'],
+[5,'Hải_đăng.mov',group,'Biển xanh','failed','Gemini','Men theo bờ đá đến ngọn hải đăng sọc đỏ, trước mặt chỉ còn biển xanh.','00:31','Trang đã rời nhóm']]
+const demo=[6,'Bình_minh_trên_đồi.mp4',group,'Đi cùng mình','ai','','','00:34','']
+let notice,active=null
+function toast(s){clearTimeout(notice);$('toast').textContent=s;$('toast').hidden=false;notice=setTimeout(()=>$('toast').hidden=true,4000)}
+for(const f of [root,group,page])$('folder').add(new Option(f===page?'Auto reel':f,f))
+for(const [key,[label]] of Object.entries(states))$('state').add(new Option(label,key))
+const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d').replaceAll('_',' ')
+const caption=c=>c[4]==='ai'?'<div class="processing"><i class="spin"></i>Gemini đang đọc video…</div>':'<p>'+c[6]+'</p>'
+function frame(c,button){
+const [label,tone]=states[c[4]]
+return (button?'<button class="frame" data-id="'+c[0]+'" aria-label="Xem '+c[1]+'">':'<div class="frame">')+art(c[0])+'<span class="pill '+tone+'"><i class="dot"></i>'+label+'</span><span class="dur">'+c[7]+'</span>'+(button?'<span class="open">'+icon('open')+'</span></button>':'</div>')}
+function source(c,button){return '<div class="source">'+(c[5]==='Tên file'?'<b class="gold">'+icon('file')+' Tên file · AI gặp lỗi</b>':c[5]?'<b class="blue">'+icon('ai')+' Gemini</b>':'<span>Đang tạo caption</span>')+(button?'<button data-id="'+c[0]+'">Chi tiết '+icon('arr')+'</button>':'')+'</div>'}
+function card(c){
+return '<article class="card">'+frame(c,true)+'<div class="body">'+caption(c)+source(c,true)+'<div class="meta"><span>'+icon('file')+c[1]+'</span><span>'+icon(c[8]?'clock':'folder')+(c[3]||'Thư mục gốc')+' · '+(c[8]||(c[3]?'Chờ caption':'Chưa chọn trang'))+'</span></div></div></article>'}
+function render(){
+const f=$('folder').value,s=$('state').value,o=$('origin').value,q=normalize($('q').value.trim())
+const result=clips.filter(c=>(!f||c[2]===f)&&(!s||c[4]===s)&&(!o||c[5]===o)&&normalize(c[1]+' '+c[6]).includes(q))
+$('total').textContent=result.length+' video'
+$('clear').hidden=!(q||f||s||o)
+$('summary').textContent=[['đang đọc',c=>c[4]==='ai'],['dùng tên file',c=>c[5]==='Tên file'],['cần kiểm tra',c=>c[4]==='failed']].map(([str,fn])=>result.filter(fn).length?result.filter(fn).length+' '+str:'').filter(Boolean).join('   ·   ')
+$('grid').innerHTML=result.map(card).join('')||'<div class="empty"><h3>Không tìm thấy video</h3><p>Thử đổi từ khóa hoặc chọn lại thư mục.</p><button class="btn" id="reset">Xóa bộ lọc</button></div>'
+$('recent').textContent='Mới nhất · '+clips[0][1]+' · '+states[clips[0][4]][0]
+if($('detail').open)show(active)
+}
+function show(id){
+active=id
+const c=clips.find(c=>c[0]===id)
+let msg={ai:'Worker đã chuyển file khỏi inbox. Caption sẽ xuất hiện tại đây khi Gemini xử lý xong.',draft:'Gemini không trả về caption hợp lệ. Hệ thống dùng tên gốc, giữ dấu gạch dưới và bỏ phần đuôi. Trang chưa có quy tắc nên bài ở dạng nháp.',stored:'Video thả ở thư mục gốc. Chưa có trang đích nên hệ thống chỉ lưu trong kho.',failed:'Trang đã rời nhóm trước khi tạo bài. Video và caption đã lưu, chưa đăng lên trang nào.'}[c[4]]
+$('detail').innerHTML='<div class="pad detail"><div class="title"><h2>Chi tiết video</h2><button class="close" aria-label="Đóng">'+icon('x')+'</button></div>'+frame(c,false)+caption(c)+source(c,false)+'<dl>'+[['Tên gốc',c[1]],['Nguồn',c[2]],['Trang nhận',c[3]||'Chưa chọn'],['Trạng thái',states[c[4]][0]],['Giờ Việt Nam',/^[0-9]/.test(c[8])?c[8]:'Chưa có lịch']].map(([k,v])=>'<div class="row"><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>'+(msg?'<div class="note">'+msg+'</div>':'')+'<small>Bản mẫu dùng ảnh minh họa. Bản thật phát video tại đây.</small></div>'
+if(!$('detail').open)$('detail').showModal()
+}
+function reset(){for(const id of ['q','folder','state','origin'])$(id).value='';render()}
+$('clear').onclick=reset
+for(const id of ['q','folder','state','origin'])$(id).oninput=render
+$('grid').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='reset')reset();else show(+b.dataset.id)}
+$('config').onclick=()=>$('drawer').showModal()
+$('explore').onclick=()=>toast('Bản thật sẽ mở thư mục inbox bằng Explorer.')
+document.querySelectorAll('dialog').forEach(d=>d.onclick=e=>{if(e.target===d||e.target.closest('.close'))d.close()})
+let running=false
+function finish(c,content,time){c[4]='queued';c[5]='Gemini';c[6]=content;c[8]=time;render()}
+$('demo').onclick=()=>{
+if(running)return
+running=true
+if(clips.includes(demo))clips.splice(clips.indexOf(demo),1)
+demo[4]='ai';demo[5]=demo[6]=demo[8]=''
+clips.unshift(demo);reset()
+$('demo').textContent='Đang mô phỏng…'
+toast('Đã chuyển video khỏi inbox. Gemini đang đọc video mới.')
+setTimeout(()=>finish(clips.find(c=>c[0]===1),'Chiếc xe nhỏ dừng bên hồ, vừa kịp lúc mặt trời chạm mặt nước.','19:00 hôm nay'),2300)
+setTimeout(()=>{finish(demo,'Một chiếc khinh khí cầu, một thung lũng đầy nắng. Chào buổi sáng từ trên cao!','19:30 hôm nay');$('demo').innerHTML=icon('plus')+' Mô phỏng lại';running=false;toast('Caption đã hiện dưới video. Đã hẹn lịch lúc 19:30 trong bản mẫu.')},4900)}
+render()
+</script>
+</html>

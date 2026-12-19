@@ -19,6 +19,9 @@ export const DAILY_SUMMARY = 'daily-summary'
 /** Dọn file media của bài đã đăng (cron 04:30). */
 export const MEDIA_CLEANUP = 'media-cleanup'
 
+/** Kéo số liệu Facebook (lượt xem, follower, bài) cho trang Tổng quan. */
+export const INSIGHTS_SYNC = 'insights-sync'
+
 /** Cao hơn nhiều so với thời gian upload video/reel dài nhất (mặc định pg-boss chỉ 15 phút). */
 export const PUBLISH_EXPIRE_SECONDS = 2 * 60 * 60
 
@@ -33,6 +36,7 @@ const QUEUES = [
   ALERTS_CHECK,
   DAILY_SUMMARY,
   MEDIA_CLEANUP,
+  INSIGHTS_SYNC,
 ] as const
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

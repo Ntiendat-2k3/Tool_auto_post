@@ -17,6 +17,24 @@ const interval = (
 const base = { busy: [], isFirst: false }
 
 describe('nextRuleSlot', () => {
+  it.each([
+    ['2026-12-08T09:00', '2026-12-08T11:00'],
+    ['2026-12-08T21:30', '2026-12-09T06:00'],
+  ])(
+    'tắt đăng ngay, bài đầu lúc %s chờ đủ khoảng và tránh giờ đêm',
+    (start, expected) => {
+      expect(
+        nextRuleSlot({
+          ...base,
+          isFirst: true,
+          rule: interval(120, { quietHours: true }),
+          now: vn(start),
+          lastScheduled: null,
+        }),
+      ).toEqual(vn(expected))
+    },
+  )
+
   it('interval: lastScheduled + 6 giờ', () => {
     const r = nextRuleSlot({
       ...base,

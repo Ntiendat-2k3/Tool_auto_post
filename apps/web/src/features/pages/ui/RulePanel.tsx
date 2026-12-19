@@ -193,9 +193,11 @@ export function RulePanel({
   saving = false,
   source,
   groupName,
-  onUseInherited,
-  inheritLabel = 'Dùng quy tắc mặc định chung',
-  inheriting = false,
+  onRemove,
+  removeLabel = 'Bỏ quy tắc',
+  removeHint,
+  removable = true,
+  removing = false,
 }: {
   /** Quy tắc đang áp dụng (null ⇒ form mặc định). */
   value: ScheduleRule | null
@@ -204,11 +206,14 @@ export function RulePanel({
   /** Nguồn của quy tắc; không truyền thì không hiện (vd chọn nhiều trang). */
   source?: RuleSource | null
   groupName?: string | null
-  /** Có ⇒ hiện nút bỏ quy tắc riêng để dùng quy tắc của nhóm/mặc định. */
-  onUseInherited?: () => void
-  /** Nhãn nút: "Dùng quy tắc của nhóm" chỉ khi nhóm thật sự có quy tắc. */
-  inheritLabel?: string
-  inheriting?: boolean
+  /** Có ⇒ hiện nút bỏ quy tắc đã lưu, rơi về quy tắc cấp trên. */
+  onRemove?: () => void
+  removeLabel?: string
+  /** Sau khi bỏ thì dùng quy tắc nào, vd "Trang sẽ dùng quy tắc của nhóm". */
+  removeHint?: string
+  /** false ⇒ nút khoá (chưa có quy tắc đã lưu ở cấp này); removeHint giải thích. */
+  removable?: boolean
+  removing?: boolean
 }) {
   const p = usePalette()
   const minutesId = useId()
@@ -272,16 +277,6 @@ export function RulePanel({
           <span>
             Đang dùng: <strong style={{ color: p.text }}>{sourceText}</strong>
           </span>
-          {onUseInherited && (
-            <Button
-              size="small"
-              shape="round"
-              loading={inheriting}
-              onClick={onUseInherited}
-            >
-              {inheritLabel}
-            </Button>
-          )}
         </div>
       )}
       <div>
@@ -357,7 +352,11 @@ export function RulePanel({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <SwitchRow
           label="Bài đầu tiên đăng ngay"
-          hint="Không chờ tới khung kế tiếp"
+          hint={
+            type === 'interval'
+              ? 'Khi tắt, nếu hàng đợi của trang trống, bài đầu sẽ chờ đủ khoảng nghỉ.'
+              : 'Khi tắt, bài đầu chờ đến khung giờ kế tiếp.'
+          }
           checked={first}
           onChange={setFirst}
         />
@@ -372,25 +371,44 @@ export function RulePanel({
         <span style={{ fontSize: 13, color: p.muted }}>
           Đổi quy tắc chỉ áp dụng cho bài mới. Bài đã xếp giờ giữ nguyên.
         </span>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => parsed.success && onSave(parsed.data)}
-          style={{
-            minHeight: 54,
-            border: 0,
-            borderRadius: 999,
-            background: p.accent,
-            color: p.onAccent,
-            fontFamily: 'inherit',
-            fontSize: 16,
-            fontWeight: 800,
-            cursor: disabled ? 'not-allowed' : 'pointer',
-            opacity: disabled ? 0.5 : 1,
-          }}
-        >
-          {saving ? 'Đang lưu...' : 'Lưu quy tắc'}
-        </button>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => parsed.success && onSave(parsed.data)}
+            style={{
+              flex: 1,
+              minHeight: 46,
+              border: 0,
+              borderRadius: 999,
+              background: p.accent,
+              color: p.onAccent,
+              fontFamily: 'inherit',
+              fontSize: 15,
+              fontWeight: 800,
+              cursor: disabled ? 'not-allowed' : 'pointer',
+              opacity: disabled ? 0.5 : 1,
+            }}
+          >
+            {saving ? 'Đang lưu...' : 'Lưu quy tắc'}
+          </button>
+          {onRemove && (
+            <Button
+              danger
+              shape="round"
+              loading={removing}
+              disabled={saving || !removable}
+              onClick={onRemove}
+              title={removeHint}
+              style={{ minHeight: 46, paddingInline: 18 }}
+            >
+              {removeLabel}
+            </Button>
+          )}
+        </div>
+        {onRemove && removeHint && (
+          <span style={{ fontSize: 12, color: p.dim }}>{removeHint}</span>
+        )}
       </div>
     </div>
   )

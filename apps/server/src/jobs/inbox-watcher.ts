@@ -2,8 +2,8 @@ import { stat } from 'node:fs/promises'
 import { type FSWatcher, watch } from 'chokidar'
 import { describeError } from '../lib/describe-error'
 import type { InboxService } from '../modules/inbox/inbox.service'
+import { isVideo } from '../modules/inbox/video-library'
 
-// chokidar trả đường dẫn kiểu `\` trên Windows: khớp cả hai loại dấu phân cách.
 const PARKED_DIR = /[\\/]_(trung|loi|bo_qua)([\\/]|$)/
 
 export const INBOX_SCAN_INTERVAL_MS = 5 * 60_000
@@ -26,9 +26,17 @@ export function startInboxWatcher(deps: {
   let chain: Promise<unknown> = Promise.resolve()
   let stopped = false
 
+  const queued = new Set<string>()
   const enqueue = (file: string) => {
+    if (!isVideo(file) || queued.has(file)) return
+    queued.add(file)
     chain = chain
-      .then(() => service.ingest(file))
+      .then(async () => {
+        // Khi AI đang xử lý, người dùng có thể thả tiếp file cùng tên.
+        queued.delete(file)
+        if ((await stat(file).catch(() => null))?.isFile())
+          await service.ingest(file)
+      })
       .catch((err) =>
         console.error('[inbox] nhập file lỗi:', describeError(err)),
       )
@@ -41,11 +49,16 @@ export function startInboxWatcher(deps: {
     watchedDir = dir
     watcher = watch(dir, {
       // Thư mục chứa file đã chuyển đi không phải thư mục trang/nhóm.
-      ignored: (p) => PARKED_DIR.test(p),
+      ignored: (p, info) =>
+        PARKED_DIR.test(p) ||
+        p.endsWith('.inbox-part') ||
+        (info?.isFile() === true && !isVideo(p)),
       ignoreInitial: true,
+      followSymlinks: false,
       awaitWriteFinish: { stabilityThreshold: INBOX_STABLE_MS },
     })
     watcher.on('add', enqueue)
+    watcher.on('change', enqueue)
     watcher.on('error', (err) =>
       console.error('[inbox] theo dõi lỗi:', describeError(err)),
     )
@@ -56,6 +69,11 @@ export function startInboxWatcher(deps: {
     try {
       await service.syncFolders()
       await ensureWatching()
+      chain = chain
+        .then(() => service.resume())
+        .catch((err) =>
+          console.error('[inbox] khôi phục lỗi:', describeError(err)),
+        )
       for (const file of await service.pendingFiles()) {
         // File đang được chép dở (mới ghi gần đây) thì để lần sau / chokidar lo.
         const s = await stat(file).catch(() => null)

@@ -93,9 +93,9 @@ function AlertRow({
           </div>
         )}
         <div style={{ fontSize: 12, color: p.dim, marginTop: 8 }}>
-          Lần đầu {formatVn(a.firstSeen, 'HH:mm DD/MM')} · gần nhất{' '}
-          {formatVn(a.lastSeen, 'HH:mm DD/MM')}
-          {a.count > 1 && ` · ${a.count} lần`}
+          {a.count > 1
+            ? `Đang diễn ra từ ${formatVn(a.firstSeen, 'HH:mm DD/MM')} · kiểm tra gần nhất ${formatVn(a.lastSeen, 'HH:mm DD/MM')}`
+            : `Phát hiện lúc ${formatVn(a.firstSeen, 'HH:mm DD/MM')}`}
           {a.dismissed && ' · đã ẩn'}
         </div>
       </div>

@@ -1,18 +1,16 @@
 import { Link } from '@tanstack/react-router'
-import type { AlertDto, PageDto, TargetDto } from '@tap/shared'
+import type { AlertDto, TargetDto } from '@tap/shared'
 import dayjs from 'dayjs'
-import { Fragment } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { KIND_LABEL } from '../../../shared/lib/labels'
 import { formatVn, TZ } from '../../../shared/lib/time'
 import {
   Accent,
-  ModeTag,
-  PageAvatar,
   PageHeader,
   PillLink,
   panelStyle,
   SectionTitle,
-  Tag,
+  scalePad,
   usePalette,
 } from '../../../shared/ui/atoms/design'
 import { TargetStatusBadge } from '../../../shared/ui/molecules/TargetStatusBadge'
@@ -40,12 +38,13 @@ function firstLine(text: string): string {
 
 export function DashboardCards({
   data,
-  pages,
   topAlert = null,
   now = new Date(),
+  insights,
 }: {
   data: Dashboard
-  pages: PageDto[]
+  /** Số liệu Facebook (Tổng quan), chèn ngay dưới dải tiến độ của tool. */
+  insights?: ReactNode
   /** Cảnh báo đang mở nặng nhất (thẻ cảnh báo). */
   topAlert?: AlertDto | null
   now?: Date
@@ -84,12 +83,6 @@ export function DashboardCards({
   const nowIdx = timeline.findIndex((x) => x.at > now.toISOString())
   const nowAt = nowIdx === -1 ? timeline.length : nowIdx
 
-  const nextByPage = new Map<string, string>()
-  for (const t of data.upcoming24h) {
-    const cur = nextByPage.get(t.pageId)
-    if (!cur || t.scheduledAt < cur) nextByPage.set(t.pageId, t.scheduledAt)
-  }
-  const invalid = new Set(data.invalidPages.map((x) => x.id))
   const attention = data.failedCount + data.invalidPages.length
 
   const statCard = {
@@ -214,7 +207,7 @@ export function DashboardCards({
           style={{
             flex: '2 1 420px',
             boxSizing: 'border-box',
-            padding: '26px 28px',
+            padding: scalePad('26px 28px'),
             borderRadius: 10,
             background: p.accent,
             color: p.onAccent,
@@ -338,6 +331,8 @@ export function DashboardCards({
         </div>
       </section>
 
+      {insights}
+
       <div
         style={{
           display: 'flex',
@@ -392,65 +387,12 @@ export function DashboardCards({
             gap: 20,
           }}
         >
-          <section aria-label="Fanpage" style={panelStyle(p)}>
-            <SectionTitle link={{ to: '/fanpage', label: 'Quản lý' }}>
-              Fanpage
-            </SectionTitle>
-            {pages.length === 0 && (
-              <p style={{ margin: 0, color: p.muted, fontSize: 14 }}>
-                Chưa có trang nào.
-              </p>
-            )}
-            {pages.map((pg) => {
-              const next = nextByPage.get(pg.id)
-              return (
-                <div
-                  key={pg.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: '12px 0',
-                    borderTop: `1px solid ${p.rowLine}`,
-                  }}
-                >
-                  <PageAvatar name={pg.name} pictureUrl={pg.pictureUrl} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: 15,
-                        fontWeight: 600,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {pg.name}
-                    </div>
-                    <div style={{ fontSize: 12, color: p.muted, marginTop: 2 }}>
-                      {next
-                        ? `Tiếp theo ${formatVn(next, isToday(next) ? 'HH:mm' : 'HH:mm DD/MM')}`
-                        : 'Chưa có bài trong 24 giờ tới'}
-                    </div>
-                  </div>
-                  {invalid.has(pg.id) ? (
-                    <Tag color={p.rose} bg="rgba(238,143,143,.16)">
-                      TOKEN HỎNG
-                    </Tag>
-                  ) : (
-                    <ModeTag mode={pg.publishMode} />
-                  )}
-                </div>
-              )
-            })}
-          </section>
-
           {topAlert ? (
             <section
               aria-label="Cảnh báo"
               style={{
                 boxSizing: 'border-box',
-                padding: '24px 28px',
+                padding: scalePad('24px 28px'),
                 borderRadius: 10,
                 background: p.warnBg,
                 border: `1px solid ${p.warnBorder}`,
@@ -508,7 +450,7 @@ export function DashboardCards({
               aria-label="Nhắc nhở"
               style={{
                 boxSizing: 'border-box',
-                padding: '24px 28px',
+                padding: scalePad('24px 28px'),
                 borderRadius: 10,
                 background: p.warnBg,
                 border: `1px solid ${p.warnBorder}`,

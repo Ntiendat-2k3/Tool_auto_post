@@ -41,6 +41,9 @@ export const postTargets = pgTable(
     note: text('note'),
     commentDueAt: timestamp('comment_due_at', { withTimezone: true }),
     publishedAt: timestamp('published_at', { withTimezone: true }),
+    removedFromQueueAt: timestamp('removed_from_queue_at', {
+      withTimezone: true,
+    }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../db/client'
 import { media, pages, posts, postTargets } from '../../db/schema'
@@ -46,6 +47,76 @@ describe.skipIf(!up)(
       }
     }
 
+    it('xóa đúng những bài đã chọn, hủy lịch nội bộ và giữ các bài đang xử lý', () =>
+      inTx(async (db) => {
+        const repo = createTargetsRepository(db)
+        const comments = createTargetCommentsRepository(db)
+        const statuses = [
+          'queued',
+          'draft',
+          'failed',
+          'missed',
+          'cancelled',
+          'published',
+          'publishing',
+          'scheduled_on_fb',
+          'queued',
+        ] as const
+        const pageId = 'pg_remove_queue'
+        await db.insert(pages).values({ id: pageId, name: 'Trang thử' })
+        const inserted = await db
+          .insert(posts)
+          .values(
+            statuses.map((status) => ({
+              kind: 'text' as const,
+              content: status,
+            })),
+          )
+          .returning()
+        const rows = await db
+          .insert(postTargets)
+          .values(
+            inserted.map(({ id }, i) => ({
+              postId: id,
+              pageId,
+              status: statuses[i],
+              scheduledAt: new Date(),
+              originalScheduledAt: new Date(),
+              fbPostId: statuses[i] === 'published' ? 'fb_known' : null,
+            })),
+          )
+          .returning()
+        const ids = rows.map((row) => row.id)
+        const queuedId = ids[0] ?? ''
+        await comments.insertMany([
+          { targetId: queuedId, orderIndex: 0, text: 'Chờ' },
+        ])
+        expect((await repo.removeFromQueue(ids.slice(0, 8))).sort()).toEqual(
+          ids.slice(0, 6).sort(),
+        )
+        expect(await repo.removeFromQueue([queuedId])).toEqual([])
+        expect(
+          (await repo.list({ pageId })).map((row) => row.id).sort(),
+        ).toEqual(ids.slice(6).sort())
+        expect(await repo.list({ targetId: queuedId })).toEqual([])
+        expect(await repo.get(queuedId)).toBeNull()
+        expect(
+          await repo.updateIf(queuedId, ['cancelled'], { status: 'queued' }),
+        ).toBe(false)
+        const saved = await db
+          .select()
+          .from(postTargets)
+          .where(eq(postTargets.pageId, pageId))
+        expect(saved).toHaveLength(9)
+        expect(saved.filter((t) => t.status === 'cancelled')).toHaveLength(5)
+        expect(saved.find((t) => t.status === 'published')?.fbPostId).toBe(
+          'fb_known',
+        )
+        expect((await comments.listForTarget(queuedId))[0]?.status).toBe(
+          'cancelled',
+        )
+      }))
+
     it('getMany, lockTargetsForUpdate, withTransaction, attachComments, replacePending & claimAndMark', () =>
       inTx(async (db) => {
         const targetComments = createTargetCommentsRepository(db)
@@ -85,6 +156,8 @@ describe.skipIf(!up)(
           .returning({ id: postTargets.id })
         const t1Id = t1?.id ?? ''
         const t2Id = t2?.id ?? ''
+        const focused = await targetsRepo.list({ targetId: t1Id })
+        expect(focused.map((row) => row.id)).toEqual([t1Id])
 
         const [activeImg, deletedImg] = await db
           .insert(media)

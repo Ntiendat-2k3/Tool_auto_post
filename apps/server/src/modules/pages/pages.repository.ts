@@ -1,7 +1,21 @@
 import type { PageStatus, PublishMode } from '@tap/shared'
-import { eq, inArray, sql } from 'drizzle-orm'
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { createDb } from '../../db/client'
-import { pages } from '../../db/schema'
+import {
+  bioBatchItems,
+  pages,
+  postTargets,
+  videoImports,
+} from '../../db/schema'
 
 export type PageRow = {
   id: string
@@ -24,6 +38,7 @@ export type PageUpsert = {
 }
 
 export type PagesRepository = {
+  removeMany?(ids: string[]): Promise<string[]>
   list(): Promise<PageRow[]>
   get(id: string): Promise<PageRow | null>
   getMany(ids: string[]): Promise<PageRow[]>
@@ -47,17 +62,91 @@ const columns = {
 export function createPagesRepository(
   db: ReturnType<typeof createDb>['db'],
 ): PagesRepository {
+  const visible = isNull(pages.removedAt)
   return {
+    async removeMany(ids) {
+      const now = new Date()
+      const removed = await db
+        .update(pages)
+        .set({
+          status: 'disabled',
+          groupId: null,
+          accessToken: null,
+          removedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            visible,
+            inArray(pages.id, ids),
+            notExists(
+              db
+                .select({ id: postTargets.id })
+                .from(postTargets)
+                .where(
+                  and(
+                    eq(postTargets.pageId, pages.id),
+                    or(
+                      inArray(postTargets.status, [
+                        'queued',
+                        'publishing',
+                        'scheduled_on_fb',
+                      ]),
+                      and(
+                        eq(postTargets.status, 'published'),
+                        isNotNull(postTargets.commentDueAt),
+                      ),
+                    ),
+                  ),
+                ),
+            ),
+            notExists(
+              db
+                .select({ id: videoImports.id })
+                .from(videoImports)
+                .where(
+                  and(
+                    eq(videoImports.pageId, pages.id),
+                    inArray(videoImports.stage, [
+                      'moving',
+                      'analyzing',
+                      'ready',
+                    ]),
+                  ),
+                ),
+            ),
+            notExists(
+              db
+                .select({ id: bioBatchItems.id })
+                .from(bioBatchItems)
+                .where(
+                  and(
+                    eq(bioBatchItems.pageId, pages.id),
+                    eq(bioBatchItems.status, 'pending'),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .returning({ id: pages.id })
+      return removed.map((row) => row.id)
+    },
     list() {
-      return db.select(columns).from(pages).orderBy(pages.name)
+      return db.select(columns).from(pages).where(visible).orderBy(pages.name)
     },
     async get(id) {
-      const rows = await db.select(columns).from(pages).where(eq(pages.id, id))
+      const rows = await db
+        .select(columns)
+        .from(pages)
+        .where(and(visible, eq(pages.id, id)))
       return rows[0] ?? null
     },
     async getMany(ids) {
       if (ids.length === 0) return []
-      return db.select(columns).from(pages).where(inArray(pages.id, ids))
+      return db
+        .select(columns)
+        .from(pages)
+        .where(and(visible, inArray(pages.id, ids)))
     },
     async upsertMany(rows) {
       if (rows.length === 0) return
@@ -73,7 +162,8 @@ export function createPagesRepository(
                 name: r.name,
                 pictureUrl: r.pictureUrl,
                 accessToken: r.accessToken,
-                status: sql`CASE WHEN ${pages.status} = 'disabled' THEN 'disabled' ELSE 'active' END`,
+                removedAt: null,
+                status: sql`CASE WHEN ${pages.removedAt} is null and ${pages.status} = 'disabled' THEN 'disabled' ELSE 'active' END`,
                 updatedAt: now,
               },
             })
@@ -84,19 +174,19 @@ export function createPagesRepository(
       await db
         .update(pages)
         .set({ publishMode: mode, updatedAt: new Date() })
-        .where(eq(pages.id, id))
+        .where(and(visible, eq(pages.id, id)))
     },
     async setStatus(id, status) {
       await db
         .update(pages)
         .set({ status, updatedAt: new Date() })
-        .where(eq(pages.id, id))
+        .where(and(visible, eq(pages.id, id)))
     },
     async setAbout(id, about) {
       await db
         .update(pages)
         .set({ about, updatedAt: new Date() })
-        .where(eq(pages.id, id))
+        .where(and(visible, eq(pages.id, id)))
     },
   }
 }

@@ -15,6 +15,8 @@ import { createRaiseAlert } from './modules/alerts/raise-alert'
 import { createGraphClient } from './modules/facebook/graph-client'
 import { createGroupsRepository } from './modules/groups/groups.repository'
 import { createGroupsService } from './modules/groups/groups.service'
+import { createInsightsRepository } from './modules/insights/insights.repository'
+import { createInsightsSync } from './modules/insights/insights.sync'
 import {
   createCleanupRepo,
   resolveContainedPath,
@@ -130,6 +132,34 @@ export function createContainer(env: Env, jobs?: FbJobs) {
       }
     }
   }
+  const insightsRepo = createInsightsRepository(db)
+  const insightsSync = createInsightsSync({
+    graph,
+    repo: insightsRepo,
+    listPages: async () => {
+      const out: { id: string; token: string }[] = []
+      for (const id of await insightsRepo.activePageIds()) {
+        if ((await pages.getStatus(id)) !== 'active') continue
+        try {
+          out.push({ id, token: await pages.getPageToken(id) })
+        } catch {
+          // Trang chưa có token: bỏ qua.
+        }
+      }
+      return out
+    },
+    log: (msg) => console.log(`[insights] ${msg}`),
+  })
+  const insights = {
+    overview: (days: number) => insightsRepo.overview(days, new Date()),
+    content: (days: number, pageId: string | null) =>
+      insightsRepo.content(days, pageId, new Date()),
+    syncNow: () => {
+      insightsSync
+        .run()
+        .catch((e) => console.error('[insights] đồng bộ lỗi:', e))
+    },
+  }
   const checkQueries = createCheckQueries(db)
   const makeTelegramClient = (token: string) =>
     createTelegramClient({ fetch, token })
@@ -161,6 +191,8 @@ export function createContainer(env: Env, jobs?: FbJobs) {
     log: (msg) => console.log(`[alerts] ${msg}`),
   })
   return {
+    insights,
+    insightsSync,
     makeTelegramClient,
     notifier,
     db,

@@ -7,6 +7,7 @@ import {
   poolItems,
   postTargetComments,
   postTargets,
+  videoImports,
 } from '../../db/schema'
 
 const DAY_MS = 24 * 60 * 60_000
@@ -27,12 +28,18 @@ export function resolveContainedPath(
   return abs
 }
 
-/** Điều kiện SQL khớp media không còn gắn vào bài đăng, kho ảnh hoặc bình luận nào. */
+/** Chỉ dọn media rời khi không còn bài, video nhập, ảnh kho hay bình luận tham chiếu. */
 export function unreferencedMediaCondition(
   db: ReturnType<typeof createDb>['db'],
 ) {
   return and(
     isNull(media.postId),
+    notExists(
+      db
+        .select({ id: videoImports.id })
+        .from(videoImports)
+        .where(eq(videoImports.mediaId, media.id)),
+    ),
     notExists(
       db
         .select({ id: poolItems.id })

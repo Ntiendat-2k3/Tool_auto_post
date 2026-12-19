@@ -57,6 +57,55 @@
       "when": 1797439410474,
       "tag": "0007_regular_mariko_yashida",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797529717274,
+      "tag": "0008_wandering_fixer",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797586876760,
+      "tag": "0009_equal_beast",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797590980466,
+      "tag": "0010_useful_sally_floyd",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797593377385,
+      "tag": "0011_deep_red_ghost",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797654399436,
+      "tag": "0012_so_lieu_facebook",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797662917587,
+      "tag": "0013_so_lieu_bai_viet",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797665657241,
+      "tag": "0014_bo_theo_doi",
+      "breakpoints": true
     }
   ]
 }

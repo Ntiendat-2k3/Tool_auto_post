@@ -77,8 +77,14 @@ export function ComposerForm({
   onConfirm,
   onUpload,
   poolSummaries = {},
+  spacingControl,
 }: {
   pages: PageDto[]
+  /**
+   * Ô chỉnh giãn cách giữa các trang (lưu vào cài đặt). `onChanged` xoá lịch
+   * xem trước cũ vì nó tính theo giãn cách trước đó.
+   */
+  spacingControl?: (onChanged: () => void) => ReactNode
   /** Kho hiệu lực theo từng trang (pageId ⇒ tóm tắt), để ghi chú "bốc từ kho". */
   poolSummaries?: PoolSummaries
   onPreview: (draft: PostDraft) => Promise<PlannedTarget[]>
@@ -460,6 +466,11 @@ export function ComposerForm({
           >
             {SCHEDULE_HINT[scheduleMode]}
           </p>
+          {spacingControl && scheduleMode !== 'slots' && pageIds.length > 1 && (
+            <div style={{ marginTop: 8 }}>
+              {spacingControl(() => edit(() => {}))}
+            </div>
+          )}
         </Field>
       </section>
 
@@ -506,7 +517,8 @@ export function ComposerForm({
             </p>
           )}
           {validationError && !targets && (
-            <div style={{ marginTop: 14, color: p.rose, fontSize: 13 }}>
+            // Còn thiếu thông tin là bình thường khi đang soạn: gợi ý nhẹ, không báo đỏ.
+            <div style={{ marginTop: 14, color: p.muted, fontSize: 13 }}>
               {validationError}
             </div>
           )}

@@ -26,3 +26,58 @@ body {
   outline: 2px solid #f2a86f;
   outline-offset: 2px;
 }
+
+.app-nav {
+  flex: 0 0 240px;
+  position: sticky;
+  height: 100vh;
+  padding: 32px 16px;
+  flex-direction: column;
+}
+.app-brand {
+  padding: 0 12px 28px;
+}
+.app-health {
+  display: flex;
+}
+.app-theme {
+  margin-top: 12px;
+}
+.app-shell > main {
+  padding: 44px 48px 64px;
+}
+
+@media (max-width: 980px) {
+  .app-shell {
+    flex-direction: column;
+  }
+  .app-shell > .app-nav {
+    position: static;
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    height: auto;
+    padding: 8px 12px;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .app-nav > .app-brand {
+    padding: 0 10px;
+  }
+  .app-nav > .app-health {
+    display: none;
+  }
+  .app-nav > .app-theme {
+    margin-top: 0;
+  }
+  .app-shell > main {
+    padding: 16px 10px 32px;
+  }
+}
+
+/* Điện thoại: panel bớt đệm để nội dung rộng hơn. */
+@media (max-width: 600px) {
+  :root {
+    --pad: 0.5;
+  }
+}

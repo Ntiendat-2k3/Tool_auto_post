@@ -80,7 +80,7 @@ describe('planSchedule', () => {
     ).toEqual([])
   })
 
-  it('rule: 3 bài cùng trang interval 1 giờ => cách nhau 1 giờ', () => {
+  it('rule: tắt đăng ngay, 3 bài cùng trang lần lượt sau 1, 2 và 3 giờ', () => {
     const now = new Date('2026-12-08T01:00:00Z')
     const r = planSchedule({
       ...base,
@@ -98,9 +98,9 @@ describe('planSchedule', () => {
       lastByPage: { a: null },
     })
     expect(iso(r)).toEqual([
-      '2026-12-08T01:00:00.000Z',
       '2026-12-08T02:00:00.000Z',
       '2026-12-08T03:00:00.000Z',
+      '2026-12-08T04:00:00.000Z',
     ])
   })
 

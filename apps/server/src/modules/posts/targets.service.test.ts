@@ -52,6 +52,7 @@ function setup(
     },
     upcoming: async () => [],
     recentPublished: async () => [],
+    removeFromQueue: async () => [],
     failedCount: async () => 2,
   }
   const enqueue = vi.fn(async (_id: string, _at: Date) => {})
@@ -298,6 +299,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
         },
         upcoming: async () => [],
         recentPublished: async () => [],
+        removeFromQueue: async () => [],
         failedCount: async () => 0,
       },
       posts: { get: async () => null },
@@ -341,6 +343,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
         },
         upcoming: async () => [],
         recentPublished: async () => [],
+        removeFromQueue: async () => [],
         failedCount: async () => 0,
       },
       posts: {
@@ -464,6 +467,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
         updateIf: async () => false,
         upcoming: async () => [],
         recentPublished: async () => [],
+        removeFromQueue: async () => [],
         failedCount: async () => 0,
       },
       posts: {
@@ -737,6 +741,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
       updateIf: async () => false,
       upcoming: async () => [],
       recentPublished: async () => [],
+      removeFromQueue: async () => [],
       failedCount: async () => 0,
       withTransaction: async (fn) => {
         events.push('tx:start')
@@ -1040,6 +1045,7 @@ describe('targets đợt 2 (cancel/update/freshVariant/backfillComments)', () =>
       updateIf: async () => false,
       upcoming: async () => [],
       recentPublished: async () => [],
+      removeFromQueue: async () => [],
       failedCount: async () => 0,
       withTransaction: async (fn) =>
         fn({ targets: targetsRepo, targetComments: targetCommentsRepo }),
