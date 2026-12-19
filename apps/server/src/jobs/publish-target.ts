@@ -1,6 +1,8 @@
 import type { PostKind, PublishMode } from '@tap/shared'
 import { describeError } from '../lib/describe-error'
+import type { TokensService } from '../modules/accounts/tokens.service'
 import { type GraphClient, GraphError } from '../modules/facebook/graph-client'
+import { scrubToken } from '../modules/facebook/graph-error'
 import type {
   PublishInput,
   PublishResult,
@@ -46,7 +48,11 @@ export type PublishTargetDeps = {
     getPublishMode(id: string): Promise<PublishMode | null>
     getPageToken(id: string): Promise<string>
     check(id: string): Promise<unknown>
+    /** Đặt trang `token_invalid` khi mọi page token đều hỏng. */
+    markTokenInvalid?(id: string): Promise<void>
   }
+  /** Có ⇒ đăng bài chính theo vòng xoay token và chuyển token khi lỗi. */
+  tokens?: Pick<TokensService, 'pickToken' | 'markUsed' | 'markInvalid'>
   settings: {
     getSchedulingParams(): Promise<{
       spacingMinMinutes: number
@@ -145,8 +151,8 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
   async function buildInput(
     target: PublishTarget,
     content: string,
+    token: string,
   ): Promise<PublishInput> {
-    const token = await pages.getPageToken(target.pageId)
     const mediaRows = await targets.mediaOf(target.postId)
     return {
       pageId: target.pageId,
@@ -161,6 +167,84 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     }
   }
 
+  type TokenRun<T> =
+    | { ok: true; value: T; accountId: string | null; token: string }
+    | { ok: false; err: unknown; exhausted: boolean }
+
+  /**
+   * Chạy `run` với page token theo vòng xoay. Lỗi token/quyền ⇒ đánh token đó hỏng
+   * và thử ngay token kế tiếp; `exhausted` = đã hết token sau ít nhất một lỗi token.
+   */
+  async function runWithTokens<T>(
+    pageId: string,
+    run: (token: string) => Promise<T>,
+  ): Promise<TokenRun<T>> {
+    if (!deps.tokens) {
+      try {
+        const token = await pages.getPageToken(pageId)
+        return { ok: true, value: await run(token), accountId: null, token }
+      } catch (err) {
+        return { ok: false, err, exhausted: false }
+      }
+    }
+    const tried = new Set<string>()
+    let lastTokenErr: unknown = null
+    for (;;) {
+      let picked: { token: string; accountId: string | null }
+      try {
+        picked = await deps.tokens.pickToken(pageId, tried)
+      } catch (err) {
+        return lastTokenErr
+          ? { ok: false, err: lastTokenErr, exhausted: true }
+          : { ok: false, err, exhausted: false }
+      }
+      try {
+        const value = await run(picked.token)
+        return { ok: true, value, ...picked }
+      } catch (err) {
+        const cause =
+          err instanceof PublishError
+            ? err.cause
+            : err instanceof GraphError
+              ? err
+              : null
+        const tokenFail =
+          cause !== null &&
+          (cause.kind === 'token' || cause.kind === 'permission')
+        if (!tokenFail || picked.accountId === null)
+          return { ok: false, err, exhausted: false }
+        await deps.tokens.markInvalid(
+          pageId,
+          picked.accountId,
+          scrubToken(cause.message, [picked.token]),
+        )
+        log(
+          `trang ${pageId}: token của tài khoản ${picked.accountId} hỏng, thử token khác`,
+        )
+        tried.add(picked.accountId)
+        lastTokenErr = err
+      }
+    }
+  }
+
+  /** Ghi lượt dùng token; lỗi chỉ ghi log (bài đã đăng xong). */
+  async function markUsedSafe(pageId: string, accountId: string | null) {
+    try {
+      await deps.tokens?.markUsed(pageId, accountId)
+    } catch (e) {
+      log(`ghi lượt dùng token trang ${pageId} lỗi: ${describeError(e)}`)
+    }
+  }
+
+  /** Hết token sau lỗi token: đặt trang `token_invalid` (lỗi chỉ ghi log). */
+  async function onTokensExhausted(pageId: string) {
+    try {
+      await pages.markTokenInvalid?.(pageId)
+    } catch (e) {
+      log(`đặt token_invalid trang ${pageId} lỗi: ${describeError(e)}`)
+    }
+  }
+
   /**
    * Phân loại lỗi đăng/đẩy lịch. Lỗi mơ hồ ở bước cuối ⇒ failed, không thử lại.
    * `requeue(at)` đưa target về queued để thử lại lúc `at`.
@@ -170,6 +254,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     target: PublishTarget,
     attempts: number,
     requeue: (at: Date) => Promise<void>,
+    opts: { exhausted?: boolean } = {},
   ): Promise<void> {
     const pe =
       err instanceof PublishError
@@ -195,12 +280,14 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       return
     }
     if (cause.kind === 'token') {
-      try {
-        await pages.check(target.pageId)
-      } catch (checkErr) {
-        log(
-          `kiểm tra token trang ${target.pageId} lỗi: ${describeError(checkErr)}`,
-        )
+      if (!opts.exhausted) {
+        try {
+          await pages.check(target.pageId)
+        } catch (checkErr) {
+          log(
+            `kiểm tra token trang ${target.pageId} lỗi: ${describeError(checkErr)}`,
+          )
+        }
       }
       await fail(target.id, target.pageId, {
         attempts,
@@ -270,14 +357,15 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     if (!claimed) return
     const current = (await targets.getTarget(target.id)) ?? target
     const attempts = target.attempts + 1
-    let result: { fbPostId: string; permalink: string | null }
-    try {
-      const input = await buildInput(target, current.renderedContent ?? '')
-      result = await deps.scheduleOnFb(graph, {
-        ...input,
+    const pushed = await runWithTokens(target.pageId, async (token) =>
+      deps.scheduleOnFb(graph, {
+        ...(await buildInput(target, current.renderedContent ?? '', token)),
         at: current.scheduledAt,
-      })
-    } catch (err) {
+      }),
+    )
+    if (!pushed.ok) {
+      const err = pushed.err
+      if (pushed.exhausted) await onTokensExhausted(target.pageId)
       if (err instanceof UnsupportedScheduleError) {
         await targets.update(target.id, ['publishing'], {
           status: 'queued',
@@ -312,7 +400,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       }
       // Đẩy lịch sớm bị lỗi: chưa đến giờ đăng nên không failed, không tính lượt.
       // Trả về queued kèm ghi chú; job đúng giờ sẽ đăng theo kiểu tool.
-      if (pe?.cause.kind === 'token') {
+      if (pe?.cause.kind === 'token' && !pushed.exhausted) {
         try {
           await pages.check(target.pageId)
         } catch (checkErr) {
@@ -333,6 +421,7 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     }
 
     // Đã hẹn trên Facebook: lỗi từ đây không được dẫn tới đẩy lại.
+    const result = pushed.value
     const scheduledAt = current.scheduledAt
     const hasPendingComments =
       Boolean(current.renderedComment) ||
@@ -345,12 +434,14 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       fbPostId: result.fbPostId,
       permalink: result.permalink,
       fbScheduledAt: now(),
+      publishedByAccountId: pushed.accountId,
       commentDueAt,
       attempts,
       note: withoutNote(current.note, FB_PUSH_FAILED_NOTE),
       errorCode: null,
       errorMessage: null,
     })
+    await markUsedSafe(target.pageId, pushed.accountId)
     log(`target ${target.id} (trang ${target.pageId}) đã hẹn trên Facebook`)
     try {
       if (commentDueAt) await deps.fbJobs.dueComment(target.id, commentDueAt)
@@ -464,24 +555,35 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     const current = (await targets.getTarget(target.id)) ?? target
 
     const attempts = target.attempts + 1
-    let input: PublishInput
-    let result: PublishResult
-    try {
-      input = await buildInput(target, current.renderedContent ?? '')
-      // 6. Đăng.
-      result = await deps.publish(graph, input)
-    } catch (err) {
+    // 6. Đăng (xoay vòng token, token hỏng thì thử token khác ngay).
+    const run = await runWithTokens(target.pageId, async (token) => {
+      const input = await buildInput(
+        target,
+        current.renderedContent ?? '',
+        token,
+      )
+      return { input, result: await deps.publish(graph, input) }
+    })
+    if (!run.ok) {
       // 7. Phân loại lỗi.
-      await onPublishError(err, target, attempts, async (at) => {
-        await targets.update(target.id, ['publishing'], {
-          status: 'queued',
-          attempts,
-          scheduledAt: at,
-        })
-        await enqueue(target.id, at)
-      })
+      if (run.exhausted) await onTokensExhausted(target.pageId)
+      await onPublishError(
+        run.err,
+        target,
+        attempts,
+        async (at) => {
+          await targets.update(target.id, ['publishing'], {
+            status: 'queued',
+            attempts,
+            scheduledAt: at,
+          })
+          await enqueue(target.id, at)
+        },
+        { exhausted: run.exhausted },
+      )
       return
     }
+    const { input, result } = run.value
 
     // Đã đăng xong: lỗi ghi DB từ đây không được dẫn tới đăng lại.
     await targets.update(target.id, ['publishing'], {
@@ -492,8 +594,10 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
       attempts,
       errorCode: null,
       errorMessage: null,
+      publishedByAccountId: run.accountId,
     })
     log(`target ${target.id} (trang ${target.pageId}) published`)
+    await markUsedSafe(target.pageId, run.accountId)
     await deliverTargetComments(
       {
         graph,

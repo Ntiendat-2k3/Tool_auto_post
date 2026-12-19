@@ -100,6 +100,7 @@ async function startWithBackoff(): Promise<{
         pages: c.pages,
         settings: c.settings,
         pacing: c.pacing,
+        tokens: c.tokens,
         graph: c.graph,
         publish,
         scheduleOnFb,

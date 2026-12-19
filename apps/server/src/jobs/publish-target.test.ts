@@ -43,6 +43,8 @@ function setup(
     last?: Date | null
     /** Lần đăng gần nhất của trang khác. */
     lastElsewhere?: Date | null
+    /** Có ⇒ dùng vòng xoay token: danh sách tài khoản theo thứ tự chọn. */
+    tokens?: string[]
     globalGapMinutes?: number
     publish?: () => Promise<unknown>
     postComment?: () => Promise<{ id: string }>
@@ -126,6 +128,25 @@ function setup(
     confirm: vi.fn(async () => {}),
   }
   const getPageToken = vi.fn(async () => 'tok')
+  const markTokenInvalid = vi.fn(async () => {})
+  const tokenLog = { used: [] as string[], invalid: [] as string[] }
+  const tokens = opts.tokens
+    ? {
+        pickToken: async (_pageId: string, exclude?: Set<string>) => {
+          const id = (opts.tokens ?? []).find(
+            (a) => !exclude?.has(a) && !tokenLog.invalid.includes(a),
+          )
+          if (!id) throw new Error('Trang chưa có token')
+          return { token: `tok-${id}`, accountId: id }
+        },
+        markUsed: async (_p: string, a: string | null) => {
+          if (a) tokenLog.used.push(a)
+        },
+        markInvalid: async (_p: string, a: string | null) => {
+          if (a) tokenLog.invalid.push(a)
+        },
+      }
+    : undefined
   const inFlight = new Set<string>()
   const clock = { t: new Date(NOW) }
   const handler = createPublishTargetHandler({
@@ -136,7 +157,9 @@ function setup(
       getPublishMode: async () => opts.publishMode ?? 'tool',
       getPageToken,
       check,
+      markTokenInvalid,
     },
+    tokens,
     settings: {
       getSchedulingParams: async () => ({
         spacingMinMinutes: 3,
@@ -170,6 +193,8 @@ function setup(
     check,
     enqueue,
     getPageToken,
+    markTokenInvalid,
+    tokenLog,
     scheduleOnFb,
     fbJobs,
     clock,
@@ -185,6 +210,84 @@ const pubErr =
   ) =>
   () =>
     Promise.reject(new PublishError(phase, new GraphError(kind, 'boom', extra)))
+
+const tokenErr = () =>
+  new PublishError(
+    'prepare',
+    new GraphError('token', 'Error validating access token', { code: 190 }),
+  )
+const failFirst = <T>(err: () => Error, ok: T) => {
+  let n = 0
+  return async () => {
+    n++
+    if (n === 1) throw err()
+    return ok
+  }
+}
+
+describe('publish-target xoay vòng token', () => {
+  it('token đầu lỗi ⇒ đăng bằng token kế tiếp trong cùng lần chạy', async () => {
+    const s = setup(
+      {},
+      {
+        tokens: ['a', 'b'],
+        publish: failFirst(tokenErr, {
+          fbPostId: '1_2',
+          permalink: 'https://fb/1_2',
+          commentObjectId: '1_2',
+        }),
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('published')
+    expect(s.row.attempts).toBe(1)
+    expect(s.tokenLog.invalid).toEqual(['a'])
+    expect(s.tokenLog.used).toEqual(['b'])
+    expect(s.row.publishedByAccountId).toBe('b')
+  })
+
+  it('mọi token lỗi ⇒ failed và trang token_invalid', async () => {
+    const s = setup(
+      {},
+      {
+        tokens: ['a', 'b'],
+        publish: async () => {
+          throw tokenErr()
+        },
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorMessage).toBe('Token trang hỏng, hãy nhập lại')
+    expect(s.tokenLog.invalid).toEqual(['a', 'b'])
+    expect(s.markTokenInvalid).toHaveBeenCalledWith('p1')
+  })
+
+  it('đăng thành công ghi markUsed đúng tài khoản', async () => {
+    const s = setup({}, { tokens: ['a'] })
+    await s.handler('t1')
+    expect(s.tokenLog.used).toEqual(['a'])
+    expect(s.row.publishedByAccountId).toBe('a')
+  })
+
+  it('đẩy lịch Facebook: token lỗi ⇒ token khác, ghi publishedByAccountId', async () => {
+    const s = setup(
+      { scheduledAt: min(60), originalScheduledAt: min(60) },
+      {
+        publishMode: 'facebook',
+        tokens: ['a', 'b'],
+        scheduleOnFb: failFirst(tokenErr, {
+          fbPostId: 'P_9',
+          permalink: 'https://fb/P_9',
+        }),
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('scheduled_on_fb')
+    expect(s.row.publishedByAccountId).toBe('b')
+    expect(s.tokenLog.used).toEqual(['b'])
+  })
+})
 
 describe('publish-target handler', () => {
   it('thành công kèm comment', async () => {

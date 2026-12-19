@@ -46,6 +46,7 @@ export type PublishPatch = Partial<{
   errorMessage: string | null
   commentWarning: string | null
   note: string | null
+  publishedByAccountId: string | null
 }>
 
 export type PageScheduleRow = {
