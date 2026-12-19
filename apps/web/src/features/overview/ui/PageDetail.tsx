@@ -1,19 +1,14 @@
 import { Link } from '@tanstack/react-router'
-import type { ContentPost, OverviewDto, OverviewPage } from '@tap/shared'
-import { useState } from 'react'
+import type { OverviewDto } from '@tap/shared'
 import { formatVn } from '../../../shared/lib/time'
 import { PageAvatar, usePalette } from '../../../shared/ui/atoms/design'
 import { useContent } from '../overview.api'
-import { ContentModal } from './ContentModal'
-import { fmt, fmtDuration } from './charts'
+import { ContentTable } from './ContentTable'
+import { fmt } from './charts'
+import { InsightCards } from './InsightCards'
 import { DeltaText, useStatusChip } from './PagesOverview'
-import {
-  FollowBars,
-  fmtDist,
-  KIND_LABEL,
-  PostsChart,
-  vnDayOf,
-} from './page-charts'
+import { vnDayOf } from './page-charts'
+import { periodLabel, ViewsPanel } from './ViewsPanel'
 import './overview.css'
 
 const WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
@@ -62,151 +57,22 @@ function Panel({
   )
 }
 
-/** Gợi ý từ trung vị theo loại: loại nào ăn view gấp bao nhiêu lần loại kế tiếp. */
-function kindTip(kinds: OverviewPage['kinds']): string | null {
-  const [a, b] = kinds
-  if (!a || !b || b.median <= 0 || a.count < 2 || b.count < 2) return null
-  const r = a.median / b.median
-  if (r < 1.5) return null
-  return `${KIND_LABEL[a.kind]} ăn view gấp ~${r.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} lần ${KIND_LABEL[b.kind].toLowerCase()} trên trang này.`
-}
-
-function PostsTable({
-  rows,
-  loading,
-}: {
-  rows: ContentPost[]
-  loading: boolean
-}) {
-  const p = usePalette()
-  if (loading) return <div style={{ color: p.muted }}>Đang tải…</div>
-  if (rows.length === 0)
-    return (
-      <div style={{ color: p.muted }}>Chưa có bài nào trong khoảng này.</div>
-    )
-  const pctText = (r: ContentPost) => {
-    const last = r.retention?.at(-1)
-    return last == null ? '—' : `${Math.round(last * 100)}%`
-  }
-  return (
-    <div className="ov-scroll">
-      <table className="pd-table">
-        <thead>
-          <tr>
-            <th scope="col" style={{ width: '34%' }}>
-              Bài viết
-            </th>
-            <th scope="col" style={{ width: '8%' }}>
-              Loại
-            </th>
-            <th scope="col" className="num" style={{ width: '10%' }}>
-              Lượt xem
-            </th>
-            <th scope="col" className="num" style={{ width: '10%' }}>
-              Người xem
-            </th>
-            <th scope="col" className="num" style={{ width: '10%' }}>
-              Tương tác
-            </th>
-            <th scope="col" className="num" style={{ width: '10%' }}>
-              Phân phối
-            </th>
-            <th scope="col" className="num" style={{ width: '9%' }}>
-              Xem TB
-            </th>
-            <th scope="col" className="num" style={{ width: '9%' }}>
-              Xem tới cuối
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const d = r.distribution
-            return (
-              <tr key={r.id}>
-                <th scope="row">
-                  <div className="pd-post">
-                    {r.picture ? (
-                      <img src={r.picture} alt="" />
-                    ) : (
-                      <span style={{ background: p.card2 }} />
-                    )}
-                    <div style={{ minWidth: 0 }}>
-                      <div className="ov-ellipsis" style={{ fontWeight: 600 }}>
-                        {r.permalink ? (
-                          <a
-                            href={r.permalink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: p.text }}
-                          >
-                            {r.message?.split('\n')[0] || '(không có chữ)'}
-                          </a>
-                        ) : (
-                          r.message?.split('\n')[0] || '(không có chữ)'
-                        )}
-                      </div>
-                      <div style={{ fontSize: 12, color: p.muted }}>
-                        {r.byTool ? 'Tool' : 'Đăng tay'} ·{' '}
-                        {formatVn(r.createdTime, 'HH:mm DD/MM')}
-                      </div>
-                    </div>
-                  </div>
-                </th>
-                <td>{KIND_LABEL[r.kind]}</td>
-                <td className="num" style={{ fontWeight: 700 }}>
-                  {fmt(r.views)}
-                </td>
-                <td className="num">{fmt(r.viewers)}</td>
-                <td className="num">
-                  {fmt(r.reactions + r.comments + r.shares)}
-                </td>
-                <td
-                  className="num"
-                  style={{
-                    fontWeight: 700,
-                    color:
-                      d == null
-                        ? p.text
-                        : d >= 1.2
-                          ? p.mint
-                          : d <= 0.8
-                            ? p.rose
-                            : p.text,
-                  }}
-                >
-                  {d != null && d >= 1.2
-                    ? '↑ '
-                    : d != null && d <= 0.8
-                      ? '↓ '
-                      : ''}
-                  {fmtDist(d)}
-                </td>
-                <td className="num">{fmtDuration(r.avgWatchMs)}</td>
-                <td className="num">{pctText(r)}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 /** Chi tiết một trang: số liệu, bài, người theo dõi và lịch của riêng trang đó. */
 export function PageDetail({
   data,
   pageId,
   toolbar,
+  onPeriod,
 }: {
   data: OverviewDto
   pageId: string
   toolbar: React.ReactNode
+  /** Đổi kỳ (1, 7, 14, 28, 30, 60 ngày). */
+  onPeriod: (days: number) => void
 }) {
   const p = usePalette()
   const pg = data.pages.find((x) => x.id === pageId) ?? data.pages[0]
   const content = useContent(data.days, pg?.id ?? null, Boolean(pg))
-  const [fullOpen, setFullOpen] = useState(false)
   const chip = useStatusChip(pg)
   if (!pg)
     return (
@@ -220,11 +86,8 @@ export function PageDetail({
       ? pg.newFollows.value - (pg.unfollows.value ?? 0)
       : null
   const tools = pg.posts.filter((x) => x.byTool).length
-  const topRows = [...(content.data?.posts ?? [])]
-    .sort((a, b) => (b.views ?? -1) - (a.views ?? -1))
-    .slice(0, 6)
-  const tip = kindTip(pg.kinds)
-  const maxMedian = Math.max(...pg.kinds.map((k) => k.median), 1)
+  const posts = content.data?.posts ?? []
+  const period = periodLabel(data.days).toLowerCase()
 
   const today = vnDayOf(new Date().toISOString())
   const week = Array.from({ length: 7 }, (_, i) => {
@@ -257,7 +120,10 @@ export function PageDetail({
             <Link
               key={x.id}
               to="/"
-              search={{ trang: x.id, ky: data.days === 7 ? 7 : undefined }}
+              search={{
+                trang: x.id,
+                ky: data.days === 30 ? undefined : data.days,
+              }}
               aria-current={on ? 'page' : undefined}
               className="pd-tab"
               style={{
@@ -311,17 +177,17 @@ export function PageDetail({
 
       <div className="pd-kpis">
         <Kpi
-          label={`Lượt xem · ${data.days} ngày`}
+          label={`Lượt xem · ${period}`}
           value={fmt(pg.views.value)}
           sub={<DeltaText m={pg.views} suffix="so với kỳ trước" />}
         />
         <Kpi
-          label={`Người xem · ${data.days} ngày`}
+          label={`Người xem · ${period}`}
           value={fmt(pg.reach.value)}
           sub={<DeltaText m={pg.reach} suffix="so với kỳ trước" />}
         />
         <Kpi
-          label={`Tương tác · ${data.days} ngày`}
+          label={`Tương tác · ${period}`}
           value={fmt(pg.engagements.value)}
           sub={<DeltaText m={pg.engagements} suffix="so với kỳ trước" />}
         />
@@ -336,7 +202,7 @@ export function PageDetail({
           }
         />
         <Kpi
-          label={`Bài đã đăng · ${data.days} ngày`}
+          label={`Bài đã đăng · ${period}`}
           value={String(pg.posts.length)}
           sub={
             <span style={{ fontSize: 13, color: p.muted }}>
@@ -346,88 +212,24 @@ export function PageDetail({
         />
       </div>
 
+      <ViewsPanel pg={pg} days={days} period={data.days} onPeriod={onPeriod} />
+
+      <InsightCards pg={pg} posts={posts} />
+
       <Panel
-        title="Lượt xem theo ngày · từng bài đăng"
+        title={`Bài của trang · ${period}`}
         aside={
           <div style={{ fontSize: 13, color: p.muted }}>
-            Chấm = ngày có bài ·{' '}
-            <b style={{ color: p.accentText }}>cam: tool</b> ·{' '}
-            <b style={{ color: p.dim }}>xám: đăng tay</b> · rê chuột để xem bài
+            Số liệu trọn đời của từng bài · bấm dòng để xem chi tiết bài
           </div>
         }
       >
-        <PostsChart
-          days={days}
-          values={pg.viewsSeries}
-          posts={pg.posts}
-          focusDay={pg.best ? vnDayOf(pg.best.createdTime) : null}
+        <ContentTable
+          rows={posts}
+          loading={content.isLoading}
+          days={data.days}
+          fileName={`noi-dung-${pg.id}`}
         />
-      </Panel>
-
-      <div className="pd-two">
-        <Panel title="Người theo dõi">
-          <div style={{ fontSize: 13, color: p.muted }}>
-            Cột lên: <b style={{ color: p.sky }}>theo dõi mới</b> · cột xuống:{' '}
-            <b style={{ color: p.accentText }}>bỏ theo dõi</b> · thực trong kỳ:{' '}
-            <b style={{ color: p.text }}>
-              {net == null ? '—' : `${net > 0 ? '+' : ''}${fmt(net)}`}
-            </b>
-          </div>
-          <FollowBars
-            days={days}
-            follows={pg.followsSeries}
-            unfollows={pg.unfollowsSeries}
-          />
-        </Panel>
-        <Panel title="Loại bài nào ăn view">
-          <div style={{ fontSize: 13, color: p.muted }}>
-            Trung vị lượt xem mỗi bài, 30 ngày
-          </div>
-          {pg.kinds.length === 0 && (
-            <div style={{ color: p.muted }}>Chưa có số liệu bài.</div>
-          )}
-          {pg.kinds.map((k) => (
-            <div key={k.kind} className="pd-kind">
-              <b>{KIND_LABEL[k.kind]}</b>
-              <div className="pd-kind-track" style={{ background: p.sel }}>
-                <div
-                  style={{
-                    width: `${(k.median / maxMedian) * 100}%`,
-                    background: p.sky,
-                  }}
-                />
-              </div>
-              <div style={{ fontSize: 14, textAlign: 'right' }}>
-                <b>{fmt(Math.round(k.median))}</b>{' '}
-                <span style={{ color: p.muted }}>· {k.count} bài</span>
-              </div>
-            </div>
-          ))}
-          {tip && (
-            <div
-              className="pd-tip"
-              style={{ background: p.sel, color: p.text2 }}
-            >
-              {tip}
-            </div>
-          )}
-        </Panel>
-      </div>
-
-      <Panel
-        title={`Bài của trang · ${data.days} ngày`}
-        aside={
-          <button
-            type="button"
-            className="ov-linkbtn"
-            style={{ color: p.accentText }}
-            onClick={() => setFullOpen(true)}
-          >
-            Mở bảng đầy đủ (lọc, sắp xếp, xuất CSV) ›
-          </button>
-        }
-      >
-        <PostsTable rows={topRows} loading={content.isLoading} />
       </Panel>
 
       <Panel
@@ -475,14 +277,6 @@ export function PageDetail({
           })}
         </div>
       </Panel>
-
-      <ContentModal
-        open={fullOpen}
-        pageId={pg.id}
-        days={data.days}
-        pages={data.pages}
-        onClose={() => setFullOpen(false)}
-      />
     </div>
   )
 }

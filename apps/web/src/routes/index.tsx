@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { PAGE_RANGES } from '@tap/shared'
 import { Alert } from 'antd'
 import { useOverview, useSyncOverview } from '../features/overview/overview.api'
 import { PageDetail } from '../features/overview/ui/PageDetail'
@@ -6,7 +7,8 @@ import { PagesOverview, trendOf } from '../features/overview/ui/PagesOverview'
 import { formatVn } from '../shared/lib/time'
 import { Segmented, usePalette } from '../shared/ui/atoms/design'
 
-type Search = { trang?: string; ky?: 7 }
+/** ky: kỳ đang xem (mặc định 30 ngày). Trang "Tất cả trang" chỉ dùng 7/30. */
+type Search = { trang?: string; ky?: number }
 
 export const Route = createFileRoute('/')({
   validateSearch: (s: Record<string, unknown>): Search => ({
@@ -17,7 +19,11 @@ export const Route = createFileRoute('/')({
         : typeof s.trang === 'number'
           ? String(s.trang)
           : undefined,
-    ky: Number(s.ky) === 7 ? 7 : undefined,
+    ky:
+      (PAGE_RANGES as readonly number[]).includes(Number(s.ky)) &&
+      Number(s.ky) !== 30
+        ? Number(s.ky)
+        : undefined,
   }),
   component: Overview,
 })
@@ -36,11 +42,28 @@ function Overview() {
   const p = usePalette()
   const { trang, ky } = Route.useSearch()
   const navigate = useNavigate({ from: '/' })
-  const days = ky ?? 30
+  // Kỳ 1/14/28/60 chỉ có ở trang chi tiết; về "Tất cả trang" thì dùng 30.
+  const days = trang ? (ky ?? 30) : ky === 7 ? 7 : 30
   const overview = useOverview(days)
   const sync = useSyncOverview()
   const data = overview.data
 
+  const syncButton = (
+    <button
+      type="button"
+      className="ov-pill"
+      disabled={sync.isPending || sync.isSuccess}
+      onClick={() => sync.mutate()}
+      style={{
+        minHeight: 44,
+        border: `1px solid ${p.lineStrong}`,
+        background: 'transparent',
+        color: p.text,
+      }}
+    >
+      {sync.isSuccess ? 'Đang đồng bộ…' : 'Đồng bộ ngay'}
+    </button>
+  )
   const toolbar = (
     <div
       style={{
@@ -63,20 +86,7 @@ function Overview() {
           { value: '30', label: '30 ngày' },
         ]}
       />
-      <button
-        type="button"
-        className="ov-pill"
-        disabled={sync.isPending || sync.isSuccess}
-        onClick={() => sync.mutate()}
-        style={{
-          minHeight: 44,
-          border: `1px solid ${p.lineStrong}`,
-          background: 'transparent',
-          color: p.text,
-        }}
-      >
-        {sync.isSuccess ? 'Đang đồng bộ…' : 'Đồng bộ ngay'}
-      </button>
+      {syncButton}
     </div>
   )
 
@@ -84,7 +94,19 @@ function Overview() {
     return <Alert type="error" showIcon title={overview.error.message} />
   if (!data) return <div style={{ color: p.muted }}>Đang tải số liệu…</div>
 
-  if (trang) return <PageDetail data={data} pageId={trang} toolbar={toolbar} />
+  if (trang)
+    return (
+      <PageDetail
+        data={data}
+        pageId={trang}
+        toolbar={syncButton}
+        onPeriod={(n) =>
+          void navigate({
+            search: (s) => ({ ...s, ky: n === 30 ? undefined : n }),
+          })
+        }
+      />
+    )
 
   const up = data.pages.filter((x) => trendOf(x) === 'up').length
   const down = data.pages.filter((x) => trendOf(x) === 'down').length

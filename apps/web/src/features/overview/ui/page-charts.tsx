@@ -148,11 +148,20 @@ export function PostsChart({
   values,
   posts,
   focusDay,
+  label = 'Lượt xem',
+  unitLabel = 'lượt xem trang',
+  format,
 }: {
   days: string[]
   values: (number | null)[]
   posts: PagePostMark[]
   focusDay: string | null
+  /** Tên chỉ số đang vẽ (cho trình đọc màn hình). */
+  label?: string
+  /** Đơn vị sau số trong chú thích ngày. */
+  unitLabel?: string
+  /** Định dạng số trên trục và chú thích (mặc định: số đếm). */
+  format?: (v: number) => string
 }) {
   const p = usePalette()
   const [ref, W] = useWidth(1180)
@@ -182,7 +191,7 @@ export function PostsChart({
       <svg
         viewBox={`0 0 ${W} ${H + 28}`}
         role="img"
-        aria-label="Lượt xem theo ngày kèm các bài đã đăng"
+        aria-label={`${label} theo ngày kèm các bài đã đăng`}
         style={{ width: '100%', height: 'auto', display: 'block' }}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => {
@@ -208,9 +217,11 @@ export function PostsChart({
               fontSize={12}
               fill={p.dim}
             >
-              {Intl.NumberFormat('vi-VN', { notation: 'compact' }).format(
-                Math.round(max * t),
-              )}
+              {format
+                ? format(max * t)
+                : Intl.NumberFormat('vi-VN', { notation: 'compact' }).format(
+                    Math.round(max * t),
+                  )}
             </text>
           </g>
         ))}
@@ -231,7 +242,7 @@ export function PostsChart({
             fontSize={14}
             fill={p.muted}
           >
-            Chưa có số liệu lượt xem từ Facebook
+            Chưa có dữ liệu {label.toLowerCase()} từ Facebook
           </text>
         )}
         {active != null && (
@@ -294,8 +305,13 @@ export function PostsChart({
           }}
         >
           <div style={{ fontWeight: 700 }}>
-            {dayLabel(days[active] ?? '')} · {fmt(values[active] ?? null)} lượt
-            xem trang
+            {dayLabel(days[active] ?? '')} ·{' '}
+            {values[active] == null
+              ? '—'
+              : format
+                ? format(values[active] ?? 0)
+                : fmt(values[active] ?? null)}{' '}
+            {unitLabel}
           </div>
           {dayPosts.length === 0 && (
             <div style={{ opacity: 0.8 }}>Không có bài nào trong ngày</div>
