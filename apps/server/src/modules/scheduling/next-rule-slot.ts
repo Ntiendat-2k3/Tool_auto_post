@@ -1,7 +1,7 @@
 import { TZDate } from '@date-fns/tz'
 import { QUIET_HOURS, type ScheduleRule } from '@tap/shared'
 import { nextNaturalSlot } from './natural-slot'
-import { NO_PACING, type Pacing } from './pacing'
+import { NO_PACING, type Pacing, pushPastGlobalGap } from './pacing'
 import { ScheduleError } from './plan-schedule'
 
 export interface NextRuleSlotInput {
@@ -70,14 +70,27 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
   const nowMs = now.getTime()
   const shift = (ms: number) => (rule.quietHours ? applyQuietHours(ms, tz) : ms)
 
-  if (isFirst && rule.firstPostImmediately) return new Date(shift(nowMs))
+  const pacing = input.pacing ?? NO_PACING
+  const rng = input.rng ?? Math.random
+  const jitterMs = pacing.jitterMinutes * MINUTE_MS
+  /** Độ lệch ngẫu nhiên (chỉ về sau), tránh giờ đêm, rồi giãn cách với trang khác. */
+  const finish = (ms: number) => {
+    const jitter =
+      pacing.jitterMinutes > 0
+        ? Math.floor(rng() * (pacing.jitterMinutes + 1)) * MINUTE_MS
+        : 0
+    return new Date(pushPastGlobalGap(shift(ms + jitter), pacing, shift))
+  }
+
+  if (isFirst && rule.firstPostImmediately)
+    return new Date(pushPastGlobalGap(nowMs, pacing, shift))
 
   if (rule.type === 'interval') {
     // Bài quá hạn đang dời lịch có thể không có mốc trước, nhưng đã chờ rồi.
-    if (!isFirst && !lastScheduled) return new Date(shift(nowMs))
+    if (!isFirst && !lastScheduled) return finish(nowMs)
     const next =
       (lastScheduled?.getTime() ?? nowMs) + rule.intervalMinutes * MINUTE_MS
-    return new Date(shift(Math.max(nowMs, next)))
+    return finish(Math.max(nowMs, next))
   }
 
   if (rule.type === 'natural')
@@ -86,12 +99,15 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
       pageId: input.pageId ?? '',
       now,
       busy: input.busy,
-      pacing: input.pacing ?? NO_PACING,
-      rng: input.rng ?? Math.random,
+      pacing,
+      rng,
       timeZone: tz,
     })
 
-  const busy = new Set(input.busy.map((d) => minuteKey(d.getTime())))
+  // Bài đã cộng độ lệch vẫn chiếm khung gốc: bận nếu có bài trong [khung, khung + lệch].
+  const busyMs = input.busy.map((d) => minuteKey(d.getTime()) * MINUTE_MS)
+  const taken = (ms: number) =>
+    busyMs.some((b) => b >= ms && b <= ms + jitterMs)
   const fromMs = Math.max(nowMs, lastScheduled?.getTime() ?? 0)
   const localFrom = new TZDate(fromMs, tz)
   let best: number | undefined
@@ -113,10 +129,10 @@ export function nextRuleSlot(input: NextRuleSlotInput): Date {
       const ms = c.getTime()
       if (ms <= fromMs || ms > fromMs + HORIZON_MS) continue
       const shifted = shift(ms)
-      if (busy.has(minuteKey(shifted))) continue
+      if (taken(shifted)) continue
       if (best === undefined || shifted < best) best = shifted
     }
   }
   if (best === undefined) throw new ScheduleError('no_slots')
-  return new Date(best)
+  return finish(best)
 }
