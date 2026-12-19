@@ -11,7 +11,6 @@ import {
   Tag,
   usePalette,
 } from '../../../shared/ui/atoms/design'
-import { RepostInline } from '../../settings/ui/InlineSettings'
 import type { InboxRecent, InboxOverview as Overview } from '../inbox.api'
 
 /** Phân loại dòng nhật ký theo tiền tố kết quả mà máy chủ ghi. */
@@ -186,10 +185,9 @@ export function InboxOverview({
         </div>
         <p style={{ margin: 0, fontSize: 13, color: p.muted, lineHeight: 1.6 }}>
           Thả MP4 / MOV vào thư mục gốc → chỉ lưu kho. Thả vào thư mục của trang
-          hoặc nhóm → tạo bài theo quy tắc. Gemini viết caption (có thể tính
+          → tạo bài theo quy tắc. Gemini viết caption (có thể tính
           phí); lỗi thì dùng tên file và chỉ lưu nháp.
         </p>
-        <RepostInline />
       </section>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
@@ -209,8 +207,7 @@ export function InboxOverview({
           </div>
           {data.folders.length === 0 ? (
             <div style={{ color: p.muted, fontSize: 14 }}>
-              Chưa có thư mục con. Bấm "Tạo lại thư mục" để tạo cho mọi trang và
-              nhóm.
+              Chưa có thư mục con. Bấm "Tạo lại thư mục" để tạo cho mọi trang.
             </div>
           ) : (
             <ul
@@ -243,15 +240,8 @@ export function InboxOverview({
                       onClick={() => pickFolder(active ? null : key)}
                       style={folderButton(p, active)}
                     >
-                      <Tag
-                        color={f.pageOrGroup === 'group' ? p.lilac : p.text}
-                        bg={f.pageOrGroup === 'group' ? alpha(p.lilac) : p.chip}
-                      >
-                        {f.pageOrGroup === 'group'
-                          ? 'NHÓM'
-                          : f.pageOrGroup === 'root'
-                            ? 'KHO'
-                            : 'TRANG'}
+                      <Tag color={p.text} bg={p.chip}>
+                        {f.pageOrGroup === 'root' ? 'KHO' : 'TRANG'}
                       </Tag>
                       <span
                         style={{

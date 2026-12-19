@@ -24,7 +24,6 @@ import {
   type CreatePost,
   composeCaptionWithLink,
   extractSeqFromFilename,
-  type GroupDto,
   type LinkFormatRule,
   type PageDto,
   type PoolDto,
@@ -52,10 +51,9 @@ import { planSchedule } from '../scheduling/plan-schedule'
 import { classifyFile, type InboxKind, mimeFromPath } from './classify-file'
 import { distribute } from './distribute'
 import {
-  groupFolderName,
+  isLegacyGroupFolder,
   pageFolderName,
   parseFolderName,
-  sanitizeName,
 } from './folder-names'
 import type { InboxRecent, InboxRecentStore } from './inbox.repository'
 import type { Claim, VideoImportStore } from './video-imports.repository'
@@ -71,13 +69,14 @@ class MissingComment extends Error {}
 class DestinationChanged extends Error {}
 const TZ = 'Asia/Ho_Chi_Minh'
 const SKIPPED_DIR = '_bo_qua'
+export const MSG_LEGACY_GROUP_FOLDER =
+  'bỏ qua: thư mục nhóm đã bỏ, chuyển video sang thư mục trang'
 
 export type InboxOverview = {
   dir: string
   folders: {
     name: string
-    pageOrGroup: 'page' | 'group' | 'root'
-
+    pageOrGroup: 'page' | 'root'
     pendingFiles: number
   }[]
   recent: InboxRecent[]
@@ -130,13 +129,9 @@ export function createInboxService(deps: {
     schedule(id: string): Promise<{ scheduledAt: string }>
   }
   settings: {
-    get(): Promise<
-      Pick<SettingsResponse, 'inboxDir'> &
-        Partial<Pick<SettingsResponse, 'repostCooldownDays'>>
-    >
+    get(): Promise<Pick<SettingsResponse, 'inboxDir'>>
   }
   pages: { list(): Promise<PageDto[]> }
-  groups: { list(): Promise<GroupDto[]> }
   rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
   pools: {
     pick(
@@ -224,14 +219,10 @@ export function createInboxService(deps: {
   /** Lệch giờ ngẫu nhiên 0–12 phút để giờ đăng không đều tăm tắp như máy. */
   const JITTER_MINUTES = 12
 
-  async function plan(
-    pageId: string,
-    notBefore: Date | null = null,
-  ): Promise<Date | null> {
+  async function plan(pageId: string): Promise<Date | null> {
     const rule = await deps.rules.getEffectiveRule(pageId)
     if (!rule) return null
-    const from =
-      notBefore && notBefore.getTime() > now().getTime() ? notBefore : now()
+    const from = now()
     const busy = (await deps.posts.busyByPage([pageId]))[pageId] ?? []
     const last = busy.length
       ? new Date(Math.max(...busy.map((d) => d.getTime())))
@@ -275,22 +266,12 @@ export function createInboxService(deps: {
     const rootVideo = parts.length === 1
     const folder = parseFolderName(parts[0] ?? '')
     let candidates: PageDto[] = []
-    let groupId: string | null = null
     if (!rootVideo) {
+      if (isLegacyGroupFolder(parts[0] ?? ''))
+        return record(filePath, MSG_LEGACY_GROUP_FOLDER)
       if (parts.length < 2 || !folder)
-        return record(filePath, 'bỏ qua: không nằm trong thư mục trang/nhóm')
-      const pages = await deps.pages.list()
-      if (folder.type === 'page')
-        candidates = pages.filter((p) => p.id === folder.id)
-      else {
-        const group = (await deps.groups.list()).find(
-          (g) => sanitizeName(g.name) === folder.name,
-        )
-        if (group) {
-          groupId = group.id
-          candidates = pages.filter((p) => p.groupId === group.id)
-        }
-      }
+        return record(filePath, 'bỏ qua: không nằm trong thư mục trang')
+      candidates = (await deps.pages.list()).filter((p) => p.id === folder.id)
       candidates = candidates.filter((p) => p.status === 'active')
       if (!candidates.length)
         return record(
@@ -378,11 +359,11 @@ export function createInboxService(deps: {
       }
     }
 
-    return receiveVideo(filePath, parts[0] ?? '', kind, sha256, pageId, groupId)
+    return receiveVideo(filePath, parts[0] ?? '', kind, sha256, pageId)
   }
 
   async function completeImport(claim: Claim): Promise<string> {
-    const { id, lease, sourcePath: filePath, sha256, pageId, groupId } = claim
+    const { id, lease, sourcePath: filePath, sha256, pageId } = claim
     const imports = deps.imports
     const update = (patch: Parameters<VideoImportStore['update']>[2]) =>
       imports.update(id, lease, patch)
@@ -455,10 +436,7 @@ export function createInboxService(deps: {
       }
       async function checkDestination() {
         const current = (await deps.pages.list()).find((p) => p.id === pageId)
-        if (
-          current?.status !== 'active' ||
-          (groupId && groupId !== current.groupId)
-        ) {
+        if (current?.status !== 'active') {
           throw new DestinationChanged()
         }
         await assertLease()
@@ -472,7 +450,6 @@ export function createInboxService(deps: {
         pageId,
         kind: claim.kind,
         sha256,
-        fromGroup: groupId !== null,
         caption,
         contentConfig: config,
         checkDestination,
@@ -506,7 +483,6 @@ export function createInboxService(deps: {
     kind: 'video' | 'reel',
     sha256: string,
     pageId: string | null,
-    groupId: string | null,
   ) {
     const claim = await deps.imports.claim({
       sourcePath: resolve(filePath),
@@ -515,7 +491,6 @@ export function createInboxService(deps: {
       kind,
       sha256,
       pageId,
-      groupId,
       path: newRelPath(mimeFromPath(filePath)),
     })
     if (claim) return completeImport(claim)
@@ -528,7 +503,6 @@ export function createInboxService(deps: {
     pageId,
     kind,
     sha256,
-    fromGroup,
     caption,
     contentConfig,
     checkDestination,
@@ -538,8 +512,6 @@ export function createInboxService(deps: {
     pageId: string
     kind: InboxKind
     sha256: string
-    /** Thả vào thư mục nhóm: tool tự chọn trang nên mới giãn cách giữa các trang. */
-    fromGroup: boolean
     caption: SavedCaption
     contentConfig: EffectiveContentConfig | null
     checkDestination: () => Promise<void>
@@ -547,20 +519,11 @@ export function createInboxService(deps: {
     const needsAiCaption = caption.source !== 'gemini'
     const history = await historyOf(sha256)
     const repeatOnPage = history.some((h) => h.pageId === pageId)
-    const cooldownDays = (await deps.settings.get()).repostCooldownDays ?? 0
-    const latest = history[0]?.at ?? null
-    // Thư mục một trang là người dùng tự chọn trang nên không lùi lịch.
-    const notBefore =
-      fromGroup && latest && cooldownDays > 0
-        ? new Date(latest.getTime() + cooldownDays * 86_400_000)
-        : null
     const scheduledAt =
-      needsAiCaption || repeatOnPage ? null : await plan(pageId, notBefore)
+      needsAiCaption || repeatOnPage ? null : await plan(pageId)
     const linkRules = deps.linkFormat ? await deps.linkFormat.getRules() : []
     const baseCaption = caption.text
     const notes = [`caption: ${caption.source}`]
-    if (notBefore && !repeatOnPage && !needsAiCaption)
-      notes.push(`giãn cách ${cooldownDays} ngày sau lần đăng trước`)
 
     const pickLinkedLink = async (
       linkPoolId: string,
@@ -684,7 +647,7 @@ export function createInboxService(deps: {
     const legacyFiles: string[] = []
     async function collect(
       name: string,
-      pageOrGroup: 'page' | 'group' | 'root',
+      pageOrGroup: 'page' | 'root',
       files: string[],
     ) {
       const before = pending.length
@@ -801,8 +764,6 @@ export function createInboxService(deps: {
             recursive: true,
           })
       }
-      for (const g of await deps.groups.list())
-        await mkdir(join(dir, groupFolderName(g.name)), { recursive: true })
     },
 
     /** Nhập một file; lỗi được ghi vào `recent` chứ không ném ra ngoài. */

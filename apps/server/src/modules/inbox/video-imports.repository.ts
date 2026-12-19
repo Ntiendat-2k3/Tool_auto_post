@@ -18,7 +18,6 @@ export type ImportInput = Pick<
   | 'path'
   | 'kind'
   | 'pageId'
-  | 'groupId'
 >
 type Patch = Partial<
   Pick<Claim, 'stage' | 'caption' | 'captionSource' | 'reason'>

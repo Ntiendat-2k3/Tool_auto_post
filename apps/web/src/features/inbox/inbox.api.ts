@@ -13,7 +13,7 @@ export const inboxOverviewSchema = z.object({
   folders: z.array(
     z.object({
       name: z.string(),
-      pageOrGroup: z.enum(['page', 'group', 'root']),
+      pageOrGroup: z.enum(['page', 'root']),
       pendingFiles: z.number().int(),
     }),
   ),

@@ -301,7 +301,6 @@ async function startWithBackoff(): Promise<{
           ),
           settings: c.settings,
           pages: c.pages,
-          groups: c.groups,
           rules: c.rulesRepo,
           pools: c.pools,
           linkFormat: c.linkFormat,

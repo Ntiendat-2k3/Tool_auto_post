@@ -118,7 +118,6 @@ const app = createApp({
     targets: targetsService,
     settings,
     pages,
-    groups,
     rules: rulesRepo,
     pools,
     linkFormat,

@@ -5,6 +5,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -26,7 +27,7 @@ import type {
 } from '../pools/pools.repository'
 import { createPoolsService } from '../pools/pools.service'
 import type { InboxRecent, InboxRecentStore } from './inbox.repository'
-import { createInboxService } from './inbox.service'
+import { createInboxService, MSG_LEGACY_GROUP_FOLDER } from './inbox.service'
 import type { Claim, VideoImportStore } from './video-imports.repository'
 import { captionFor } from './video-library'
 import { sha256Of } from './video-transfer'
@@ -142,9 +143,6 @@ function setup(
     ) => Promise<PoolDto | null>
     linkRules?: LinkFormatRule[]
     history?: { pageId: string; at: Date }[]
-    repostCooldownDays?: number
-    /** Trang thuộc nhóm "Nhom"; dropToGroup thả vào thư mục group_Nhom. */
-    inGroup?: boolean
   } = {},
 ) {
   const entries: InboxRecent[] = []
@@ -160,7 +158,6 @@ function setup(
     pictureUrl: null,
     status: 'active',
     publishMode: 'tool',
-    groupId: opts.inGroup ? 'g1' : null,
     rule: null,
   }
   const inbox = join(tmp, 'inbox')
@@ -178,16 +175,9 @@ function setup(
     imports,
     captionVideo: opts.captionVideo ?? (async () => 'Caption video'),
     settings: {
-      get: async () => ({
-        inboxDir: inbox,
-        repostCooldownDays: opts.repostCooldownDays ?? 3,
-      }),
+      get: async () => ({ inboxDir: inbox }),
     },
     pages: { list: async () => [page] },
-    groups: {
-      list: async () =>
-        opts.inGroup ? [{ id: 'g1', name: 'Nhom', pageIds: ['123'] }] : [],
-    },
     rules: { getEffectiveRule: async () => opts.rule ?? null },
     pools: {
       pick: pickFn,
@@ -691,7 +681,6 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
           },
         ],
       },
-      groups: { list: async () => [] },
       rules: { getEffectiveRule: async () => RULE },
       pools: poolsSvc,
       posts: {
@@ -811,7 +800,6 @@ function setupWithPoolsService(opts: {
         },
       ],
     },
-    groups: { list: async () => [] },
     rules: { getEffectiveRule: async () => RULE },
     pools: poolsSvc,
     posts: {
@@ -1004,23 +992,13 @@ describe('inboxService chống đăng trùng video', () => {
     expect(result).toContain('không tự đăng lại')
   })
 
-  it('thư mục nhóm: đã lên trang khác thì hẹn sau lần đăng gần nhất ít nhất N ngày', async () => {
-    const { svc, create, drop } = setup({
-      rule: RULE,
-      repostCooldownDays: 3,
-      inGroup: true,
-      history: [{ pageId: 'khac', at: new Date('2026-12-07T10:00:00Z') }],
-    })
-    const result = await svc.ingest(
-      await drop('clip.mp4', 'data', 'group_Nhom'),
-    )
-    const at = new Date(
-      create.mock.calls[0]?.[0].targets[0]?.scheduledAt ?? '',
-    ).getTime()
-    expect(at).toBeGreaterThanOrEqual(
-      new Date('2026-12-10T10:00:00Z').getTime(),
-    )
-    expect(result).toContain('giãn cách 3 ngày')
+  it('thư mục nhóm cũ: bỏ qua, giữ nguyên file và ghi lý do', async () => {
+    const { svc, create, drop } = setup({ rule: RULE })
+    const file = await drop('clip.mp4', 'data', 'group_Nhom')
+    const result = await svc.ingest(file)
+    expect(result).toContain(MSG_LEGACY_GROUP_FOLDER)
+    expect(create).not.toHaveBeenCalled()
+    await expect(stat(file)).resolves.toBeTruthy()
   })
 })
 
@@ -1069,7 +1047,6 @@ describe('inboxService caption mới cho video trong kho', () => {
       captionVideo: async () => 'Caption Gemini',
       settings: { get: async () => ({ inboxDir: tmp }) },
       pages: { list: async () => [] },
-      groups: { list: async () => [] },
       rules: { getEffectiveRule: async () => null },
       pools: { pick: async () => null },
       posts: { create: vi.fn(), busyByPage: async () => ({}) },
