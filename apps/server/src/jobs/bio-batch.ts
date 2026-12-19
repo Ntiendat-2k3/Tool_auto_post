@@ -16,7 +16,7 @@ export function createBioBatchHandler({
 }: {
   stepDelayMs?: number
   repo: BioRepository
-  pages: Pick<PagesService, 'getPageToken' | 'markTokenInvalid'>
+  pages: Pick<PagesService, 'getPageToken' | 'markTokenInvalid' | 'check'>
   graph: Pick<GraphClient, 'get' | 'post'>
 }) {
   return async (job: BioBatchJob) => {
@@ -43,7 +43,12 @@ export function createBioBatchHandler({
         await updatePageAbout(graph, item.pageId, token, about)
       } catch (error) {
         const kind = error instanceof GraphError ? error.kind : null
-        if (kind === 'token') await pages.markTokenInvalid(item.pageId)
+        // Trang có thể còn token của quản trị viên khác: kiểm tra lại từng token.
+        if (kind === 'token') {
+          try {
+            await pages.check(item.pageId)
+          } catch {}
+        }
         const message =
           error instanceof GraphError || error instanceof HttpError
             ? error.message

@@ -18,6 +18,7 @@ describe('backfillLegacyTokens', () => {
       },
       markInvalid: async () => {},
       getAccount: async () => null,
+      clearMigratedLegacyTokens: async () => {},
     } as unknown as AccountsRepository
     const res = await backfillLegacyTokens({
       repo,

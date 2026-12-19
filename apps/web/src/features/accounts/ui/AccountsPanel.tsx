@@ -176,7 +176,7 @@ export function AccountsPanel() {
               <Space>
                 <Button
                   size="small"
-                  disabled={!a.hasUserToken}
+                  disabled={!a.hasUserToken || a.status === 'disabled'}
                   title={
                     a.hasUserToken
                       ? undefined

@@ -1,5 +1,5 @@
 import type { AccountStatus, PageTokenStatus } from '@tap/shared'
-import { and, eq, isNotNull, isNull, notExists, sql } from 'drizzle-orm'
+import { and, eq, exists, isNotNull, isNull, notExists, sql } from 'drizzle-orm'
 import type { createDb } from '../../db/client'
 import { fbAccounts, pages, pageTokens } from '../../db/schema'
 import type { TokenRow } from './choose-token'
@@ -47,9 +47,7 @@ export function createAccountsRepository(db: Db) {
           target: fbAccounts.id,
           set: {
             name: a.name,
-            ...(a.userToken !== null
-              ? { userToken: a.userToken, status: 'active' as const }
-              : {}),
+            ...(a.userToken !== null ? { userToken: a.userToken } : {}),
             updatedAt: new Date(),
           },
         })
@@ -128,6 +126,11 @@ export function createAccountsRepository(db: Db) {
             lastError: null,
           },
         })
+      // Trang đã dùng page_tokens: bỏ token cũ để xoá tài khoản không làm nó quay lại.
+      await db
+        .update(pages)
+        .set({ accessToken: null })
+        .where(eq(pages.id, t.pageId))
     },
 
     async tokensOfPage(pageId: string): Promise<TokenRow[]> {
@@ -185,6 +188,24 @@ export function createAccountsRepository(db: Db) {
           and(
             eq(pageTokens.pageId, pageId),
             eq(pageTokens.accountId, accountId),
+          ),
+        )
+    },
+
+    /** Bỏ token cũ của mọi trang đã có page_tokens. */
+    async clearMigratedLegacyTokens(): Promise<void> {
+      await db
+        .update(pages)
+        .set({ accessToken: null })
+        .where(
+          and(
+            isNotNull(pages.accessToken),
+            exists(
+              db
+                .select({ x: sql`1` })
+                .from(pageTokens)
+                .where(eq(pageTokens.pageId, pages.id)),
+            ),
           ),
         )
     },

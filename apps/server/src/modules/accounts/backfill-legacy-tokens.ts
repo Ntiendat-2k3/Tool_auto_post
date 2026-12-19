@@ -16,6 +16,7 @@ export async function backfillLegacyTokens(deps: {
     | 'upsertPageToken'
     | 'markInvalid'
     | 'getAccount'
+    | 'clearMigratedLegacyTokens'
   >
   pages: Pick<PagesRepository, 'get'>
   graph: GraphClient
@@ -24,6 +25,7 @@ export async function backfillLegacyTokens(deps: {
   log: (m: string) => void
 }): Promise<{ moved: number; invalid: number; skipped: number }> {
   const { repo, graph, cipher, log } = deps
+  await repo.clearMigratedLegacyTokens()
   const ids = await repo.pagesWithoutTokens()
   const out = { moved: 0, invalid: 0, skipped: 0 }
   const creds = await deps.settings.getAppCredentials()

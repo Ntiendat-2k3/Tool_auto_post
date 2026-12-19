@@ -10,6 +10,7 @@ function setup() {
   const pages = {
     getPageToken: vi.fn().mockResolvedValue('secret'),
     markTokenInvalid: vi.fn(),
+    check: vi.fn(),
   }
   const repo = {
     claimQueuedBatch: vi.fn().mockResolvedValue([
@@ -49,7 +50,9 @@ it('invalidates token and stops cleanly on throttling', async () => {
     .mockRejectedValueOnce(new GraphError('token', 'secret'))
     .mockRejectedValueOnce(new GraphError('rate_limit', 'slow'))
   await run({ batchId: 'b', action: 'apply' })
-  expect(pages.markTokenInvalid).toHaveBeenCalledWith('p')
+  // Trang có thể còn token của quản trị viên khác: kiểm tra lại thay vì chặn cả trang.
+  expect(pages.check).toHaveBeenCalledWith('p')
+  expect(pages.markTokenInvalid).not.toHaveBeenCalled()
   expect(JSON.stringify(repo.updateItem.mock.calls)).not.toContain('secret')
   expect(repo.failRemaining).toHaveBeenCalledOnce()
   expect(repo.finalizeBatchWithCounts).toHaveBeenCalledOnce()

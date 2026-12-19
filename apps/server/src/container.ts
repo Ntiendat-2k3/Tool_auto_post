@@ -146,6 +146,7 @@ export function createContainer(env: Env, jobs?: FbJobs) {
         ),
   })
   const accounts = createAccountsService({
+    onTokenInvalid: (p, a, err) => tokens.markInvalid(p, a, err),
     repo: accountsRepo,
     pages: pagesRepo,
     graph,

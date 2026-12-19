@@ -25,6 +25,7 @@ function setup(
     tokens?: TokenRow[]
     pageToken?: string | null
     notify?: (text: string) => Promise<void>
+    creds?: boolean
   } = {},
 ) {
   const tokens = opts.tokens ?? []
@@ -66,8 +67,13 @@ function setup(
     repo,
     pages: pagesRepo,
     cipher,
-    graph: {} as never,
-    settings: { getAppCredentials: async () => null },
+    graph: {
+      get: async () => ({ data: { is_valid: false } }),
+    } as never,
+    settings: {
+      getAppCredentials: async () =>
+        opts.creds ? { appId: 'a', appSecret: 's' } : null,
+    },
     notify: opts.notify,
     now: () => new Date(clock++),
     rng: () => 0,
@@ -108,6 +114,15 @@ describe('tokens service', () => {
     await expect(svc.pickToken('p1')).rejects.toMatchObject({
       code: 'token_missing',
     })
+  })
+
+  it('kiểm tra trang thấy token hỏng ⇒ cũng gửi Telegram', async () => {
+    const notify = vi.fn(async () => {})
+    const { svc } = setup({ tokens: [tok('a')], notify, creds: true })
+    await svc.checkPage('p1')
+    expect(notify).toHaveBeenCalledWith(
+      'Tài khoản An mất quyền đăng trang Trang 1',
+    )
   })
 
   it('markInvalid gửi Telegram tên tài khoản và trang', async () => {

@@ -172,8 +172,9 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     | { ok: false; err: unknown; exhausted: boolean }
 
   /**
-   * Chạy `run` với page token theo vòng xoay. Lỗi token/quyền ⇒ đánh token đó hỏng
-   * và thử ngay token kế tiếp; `exhausted` = đã hết token sau ít nhất một lỗi token.
+   * Chạy `run` với page token theo vòng xoay. Lỗi token ⇒ đánh token đó hỏng rồi thử
+   * ngay token kế tiếp; lỗi quyền ⇒ thử token kế tiếp nhưng không đánh hỏng (có thể do
+   * trang/bài, không do token). `exhausted` = hết token và mọi lần thử đều lỗi token.
    */
   async function runWithTokens<T>(
     pageId: string,
@@ -189,11 +190,14 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
     }
     const tried = new Set<string>()
     let lastTokenErr: unknown = null
+    let lastPermErr: unknown = null
     for (;;) {
       let picked: { token: string; accountId: string | null }
       try {
         picked = await deps.tokens.pickToken(pageId, tried)
       } catch (err) {
+        if (lastPermErr)
+          return { ok: false, err: lastPermErr, exhausted: false }
         return lastTokenErr
           ? { ok: false, err: lastTokenErr, exhausted: true }
           : { ok: false, err, exhausted: false }
@@ -213,6 +217,14 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
           (cause.kind === 'token' || cause.kind === 'permission')
         if (!tokenFail || picked.accountId === null)
           return { ok: false, err, exhausted: false }
+        tried.add(picked.accountId)
+        if (cause.kind === 'permission') {
+          lastPermErr = err
+          log(
+            `trang ${pageId}: tài khoản ${picked.accountId} bị từ chối quyền, thử token khác`,
+          )
+          continue
+        }
         await deps.tokens.markInvalid(
           pageId,
           picked.accountId,
@@ -221,7 +233,6 @@ export function createPublishTargetHandler(deps: PublishTargetDeps) {
         log(
           `trang ${pageId}: token của tài khoản ${picked.accountId} hỏng, thử token khác`,
         )
-        tried.add(picked.accountId)
         lastTokenErr = err
       }
     }

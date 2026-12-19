@@ -263,6 +263,29 @@ describe('publish-target xoay vòng token', () => {
     expect(s.markTokenInvalid).toHaveBeenCalledWith('p1')
   })
 
+  it('lỗi quyền ở mọi token ⇒ chỉ bài failed, không đánh token hỏng, không khoá trang', async () => {
+    const s = setup(
+      {},
+      {
+        tokens: ['a', 'b'],
+        publish: async () => {
+          throw new PublishError(
+            'prepare',
+            new GraphError('permission', 'not allowed', {
+              code: 200,
+              fbMessage: 'Trang không được đăng Reels',
+            }),
+          )
+        },
+      },
+    )
+    await s.handler('t1')
+    expect(s.row.status).toBe('failed')
+    expect(s.row.errorMessage).toBe('Thiếu quyền: Trang không được đăng Reels')
+    expect(s.tokenLog.invalid).toEqual([])
+    expect(s.markTokenInvalid).not.toHaveBeenCalled()
+  })
+
   it('đăng thành công ghi markUsed đúng tài khoản', async () => {
     const s = setup({}, { tokens: ['a'] })
     await s.handler('t1')

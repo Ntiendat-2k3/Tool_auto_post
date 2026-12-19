@@ -52,6 +52,12 @@ export function createAccountsService(deps: {
   graph: GraphClient
   cipher: Cipher
   settings: Pick<SettingsService, 'getAppCredentials'>
+  /** Đánh token hỏng kèm thông báo và kiểm tra bài hẹn (TokensService.markInvalid). */
+  onTokenInvalid?: (
+    pageId: string,
+    accountId: string,
+    error: string,
+  ) => Promise<void>
   now?: () => Date
 }) {
   const { repo, pages, graph, cipher } = deps
@@ -114,7 +120,7 @@ export function createAccountsService(deps: {
       for (const t of await repo.allTokens()) {
         if (t.accountId !== accountId || seen.has(t.pageId)) continue
         if (t.status === 'active') {
-          await repo.markInvalid(
+          await (deps.onTokenInvalid ?? repo.markInvalid)(
             t.pageId,
             accountId,
             'Tài khoản không còn quyền đăng trang',
@@ -133,6 +139,24 @@ export function createAccountsService(deps: {
     return { linked, candidates }
   }
 
+  /** Lưu user token mới; tài khoản người dùng đã tắt thì vẫn giữ tắt. */
+  async function saveAccount(
+    me: { id: string; name: string },
+    longToken: string,
+  ) {
+    const existing = await repo.getAccount(me.id)
+    await repo.upsertAccount({
+      id: me.id,
+      name: me.name,
+      userToken: cipher.encrypt(longToken),
+    })
+    await repo.setAccountStatus(
+      me.id,
+      existing?.status === 'disabled' ? 'disabled' : 'active',
+      now(),
+    )
+  }
+
   async function connect(userToken: string): Promise<AddAccountResult> {
     const creds = await requireCredentials()
     const { longToken, accounts } = await fetchUserAccounts(
@@ -141,12 +165,7 @@ export function createAccountsService(deps: {
       userToken,
     )
     const me = await fetchMe(graph, longToken, [creds.appSecret, userToken])
-    await repo.upsertAccount({
-      id: me.id,
-      name: me.name,
-      userToken: cipher.encrypt(longToken),
-    })
-    await repo.setAccountStatus(me.id, 'active', now())
+    await saveAccount(me, longToken)
     const r = await link(me.id, accounts)
     return { account: await requireDto(me.id), ...r }
   }
@@ -180,11 +199,7 @@ export function createAccountsService(deps: {
       pageIds: string[],
     ): Promise<void> {
       const me = await fetchMe(graph, longToken)
-      await repo.upsertAccount({
-        id: me.id,
-        name: me.name,
-        userToken: cipher.encrypt(longToken),
-      })
+      await saveAccount(me, longToken)
       await link(me.id, accounts, new Set(pageIds))
     },
 

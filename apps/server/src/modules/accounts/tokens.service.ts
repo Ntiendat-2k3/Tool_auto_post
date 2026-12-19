@@ -130,7 +130,7 @@ export function createTokensService(deps: {
         if (valid === true && t.status !== 'active')
           await repo.setTokenStatus(pageId, t.accountId, 'active')
         if (valid === false && t.status === 'active')
-          await repo.markInvalid(pageId, t.accountId, 'Token không còn hợp lệ')
+          await this.markInvalid(pageId, t.accountId, 'Token không còn hợp lệ')
         const nowActive = valid === null ? t.status === 'active' : valid
         if (nowActive && t.accountStatus !== 'disabled') active++
       }

@@ -52,7 +52,7 @@ function setup(
       name: string
       userToken: string | null
     }) {
-      accounts.set(a.id, { ...a, status: 'active' })
+      accounts.set(a.id, { status: 'active', ...accounts.get(a.id), ...a })
     },
     async getAccount(id: string) {
       return (accounts.get(id) as never) ?? null
@@ -130,7 +130,12 @@ function setup(
       throw new Error(`no response for ${path}`)
     },
   } as never
+  const invalidated: string[] = []
   const svc = createAccountsService({
+    onTokenInvalid: async (p, a) => {
+      invalidated.push(`${p}/${a}`)
+      await repo.markInvalid(p, a)
+    },
     repo: repo as unknown as AccountsRepository,
     pages,
     graph,
@@ -139,7 +144,7 @@ function setup(
       getAppCredentials: async () => ({ appId: 'a', appSecret: 's' }),
     },
   })
-  return { svc, repo, pageStatus, accounts }
+  return { svc, repo, pageStatus, accounts, invalidated }
 }
 
 describe('accounts service', () => {
@@ -159,6 +164,33 @@ describe('accounts service', () => {
     expect(r.candidates.map((c) => c.id)).toEqual(['p9'])
     expect(s.repo.tokens.get('p1/u2')?.accessToken).toBe('enc:tok-p1')
     expect(s.accounts.get('u2')?.userToken).toBe('enc:LONG')
+  })
+
+  it('làm mới tài khoản đã tắt thì vẫn giữ tắt', async () => {
+    const s = setup({
+      pagesInTool: ['p1'],
+      me: { id: 'u2', name: 'Bình' },
+      accounts: [acc('p1', ['CREATE_CONTENT'])],
+    })
+    s.accounts.set('u2', {
+      id: 'u2',
+      name: 'Bình',
+      userToken: 'enc:old',
+      status: 'disabled',
+    })
+    const r = await s.svc.refresh('u2')
+    expect(r.account.status).toBe('disabled')
+  })
+
+  it('làm mới mà tài khoản mất quyền ở trang cũ ⇒ báo token hỏng', async () => {
+    const s = setup({
+      pagesInTool: ['p1', 'p2'],
+      me: { id: 'u2', name: 'Bình' },
+      accounts: [acc('p1', ['CREATE_CONTENT'])],
+      tokens: [['p2', 'u2']],
+    })
+    await s.svc.add('tok')
+    expect(s.invalidated).toEqual(['p2/u2'])
   })
 
   it('xoá tài khoản cuối cùng của trang ⇒ trang token_invalid', async () => {
