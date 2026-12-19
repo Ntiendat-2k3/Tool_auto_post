@@ -1,6 +1,8 @@
 import { DeleteOutlined } from '@ant-design/icons'
 import {
   INTERVAL_PRESETS,
+  NATURAL_DEFAULTS,
+  type NaturalRule,
   QUIET_HOURS,
   type ScheduleRule,
   scheduleRuleSchema,
@@ -16,7 +18,7 @@ import {
   SwitchRow,
   usePalette,
 } from '../../../shared/ui/atoms/design'
-import type { RuleSource } from '../rules.api'
+import { type RuleSource, useRulePreview } from '../rules.api'
 
 const TIME_FORMAT = 'HH:mm'
 const MIN_INTERVAL = 5
@@ -35,6 +37,12 @@ const DAYS: { label: string; value: number }[] = [
 
 type RuleType = ScheduleRule['type']
 type Row = { key: number; timeOfDay: string; weekdays: number[] }
+type Win = { key: number; start: string; end: string }
+
+const toMin = (hhmm: string) => {
+  const [h = 0, m = 0] = hhmm.split(':').map(Number)
+  return h * 60 + m
+}
 
 /** 360 ⇒ "6 giờ", 1440 ⇒ "1 ngày", 90 ⇒ "1 giờ 30 phút". */
 export function formatMinutes(m: number): string {
@@ -185,6 +193,169 @@ function presetStyle(p: Palette, on: boolean) {
   }
 }
 
+/** Số bài/ngày, các khung giờ và khoảng cách tối thiểu của quy tắc "Tự nhiên". */
+function NaturalFields({
+  perDay,
+  setPerDay,
+  wins,
+  setWins,
+  gap,
+  setGap,
+}: {
+  perDay: { min: number | null; max: number | null }
+  setPerDay: (v: { min: number | null; max: number | null }) => void
+  wins: Win[]
+  setWins: (fn: (ws: Win[]) => Win[]) => void
+  gap: number | null
+  setGap: (v: number | null) => void
+}) {
+  const p = usePalette()
+  const gapId = useId()
+  const total = wins.reduce(
+    (sum, w) => sum + Math.max(0, toMin(w.end) - toMin(w.start)),
+    0,
+  )
+  const perPost = perDay.max ? Math.floor(total / perDay.max) : 0
+  const tight = gap !== null && perDay.max !== null && perPost < gap
+  const label = { fontSize: 13, fontWeight: 700, color: p.muted }
+  const update = (key: number, patch: Partial<Win>) =>
+    setWins((ws) => ws.map((w) => (w.key === key ? { ...w, ...patch } : w)))
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={label}>Số bài mỗi ngày từ</span>
+        <InputNumber
+          aria-label="Số bài mỗi ngày tối thiểu"
+          min={1}
+          max={10}
+          precision={0}
+          value={perDay.min}
+          onChange={(v) => setPerDay({ ...perDay, min: v })}
+          style={{ width: 80 }}
+        />
+        <span style={label}>đến</span>
+        <InputNumber
+          aria-label="Số bài mỗi ngày tối đa"
+          min={1}
+          max={10}
+          precision={0}
+          value={perDay.max}
+          onChange={(v) => setPerDay({ ...perDay, max: v })}
+          style={{ width: 80 }}
+        />
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <span style={label}>Khung giờ hoạt động</span>
+        {wins.map((w) => (
+          <div
+            key={w.key}
+            style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+          >
+            <TimePicker
+              aria-label="Bắt đầu"
+              format={TIME_FORMAT}
+              allowClear={false}
+              needConfirm={false}
+              value={dayjs(w.start, TIME_FORMAT)}
+              onChange={(d) =>
+                update(w.key, { start: d ? d.format(TIME_FORMAT) : '' })
+              }
+            />
+            <span style={{ color: p.muted }}>–</span>
+            <TimePicker
+              aria-label="Kết thúc"
+              format={TIME_FORMAT}
+              allowClear={false}
+              needConfirm={false}
+              value={dayjs(w.end, TIME_FORMAT)}
+              onChange={(d) =>
+                update(w.key, { end: d ? d.format(TIME_FORMAT) : '' })
+              }
+            />
+            <Button
+              type="text"
+              shape="round"
+              aria-label="Xoá khung"
+              icon={<DeleteOutlined />}
+              disabled={wins.length <= 1}
+              onClick={() => setWins((ws) => ws.filter((x) => x.key !== w.key))}
+            />
+          </div>
+        ))}
+        <Button
+          type="dashed"
+          onClick={() =>
+            setWins((ws) => [
+              ...ws,
+              {
+                key: Math.max(0, ...ws.map((x) => x.key)) + 1,
+                start: '15:00',
+                end: '16:00',
+              },
+            ])
+          }
+        >
+          + Thêm khung
+        </Button>
+      </div>
+      <label
+        htmlFor={gapId}
+        style={{ display: 'flex', alignItems: 'center', gap: 10, ...label }}
+      >
+        Cách nhau tối thiểu
+        <InputNumber
+          id={gapId}
+          min={30}
+          max={720}
+          precision={0}
+          value={gap}
+          onChange={(v) => setGap(v)}
+          suffix="phút"
+          style={{ width: 140 }}
+        />
+      </label>
+      {tight && (
+        <span style={{ fontSize: 13, color: p.amber }}>
+          Khung giờ hẹp: với {perDay.max} bài/ngày, mỗi bài chỉ có khoảng{' '}
+          {perPost} phút. Hãy giảm khoảng cách xuống ≤ {perPost} phút hoặc mở
+          rộng khung.
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** Giờ đăng dự kiến 3 ngày tới của quy tắc đang soạn (chưa cần lưu). */
+function RulePreview({
+  pageId,
+  rule,
+}: {
+  pageId: string
+  rule: ScheduleRule | null
+}) {
+  const p = usePalette()
+  const q = useRulePreview(pageId, rule)
+  if (!rule) return null
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <span style={{ fontSize: 13, fontWeight: 700, color: p.muted }}>
+        Dự kiến 3 ngày tới
+      </span>
+      {q.isLoading ? (
+        <span style={{ fontSize: 13, color: p.dim }}>Đang tính...</span>
+      ) : q.data && q.data.times.length > 0 ? (
+        <span style={{ fontSize: 13, color: p.text2 }}>
+          {q.data.times.map((t) => dayjs(t).format('DD/MM HH:mm')).join(' · ')}
+        </span>
+      ) : (
+        <span style={{ fontSize: 13, color: p.dim }}>
+          Không có giờ đăng nào trong 3 ngày tới.
+        </span>
+      )}
+    </div>
+  )
+}
+
 const SOURCE_LABEL: Record<RuleSource, string> = {
   page: 'Quy tắc riêng của trang',
   global: 'Theo mặc định chung',
@@ -200,6 +371,7 @@ export function RulePanel({
   removeHint,
   removable = true,
   removing = false,
+  previewPageId,
 }: {
   /** Quy tắc đang áp dụng (null ⇒ form mặc định). */
   value: ScheduleRule | null
@@ -215,6 +387,8 @@ export function RulePanel({
   /** false ⇒ nút khoá (chưa có quy tắc đã lưu ở cấp này); removeHint giải thích. */
   removable?: boolean
   removing?: boolean
+  /** Có ⇒ hiện "Dự kiến 3 ngày tới" cho trang này. */
+  previewPageId?: string
 }) {
   const p = usePalette()
   const minutesId = useId()
@@ -227,25 +401,43 @@ export function RulePanel({
       ? value.slots.map((s, i) => ({ key: i, ...s }))
       : [],
   )
+  const nat: NaturalRule = value?.type === 'natural' ? value : NATURAL_DEFAULTS
+  const [perDay, setPerDay] = useState<{
+    min: number | null
+    max: number | null
+  }>(nat.postsPerDay)
+  const [wins, setWins] = useState<Win[]>(() =>
+    nat.windows.map((w, i) => ({ key: i, ...w })),
+  )
+  const [gap, setGap] = useState<number | null>(nat.minGapMinutes)
   const [first, setFirst] = useState(value?.firstPostImmediately ?? false)
-  const [quiet, setQuiet] = useState(value?.quietHours ?? false)
+  // Quy tắc mới mặc định không đăng ban đêm.
+  const [quiet, setQuiet] = useState(value?.quietHours ?? true)
 
   const common = { firstPostImmediately: first, quietHours: quiet }
   const draft =
     type === 'interval'
       ? { type, intervalMinutes: minutes ?? 0, ...common }
-      : {
-          type,
-          slots: rows.map((r) => ({
-            timeOfDay: r.timeOfDay,
-            weekdays: [...r.weekdays].sort((a, b) => a - b),
-          })),
-          ...common,
-        }
+      : type === 'natural'
+        ? {
+            type,
+            postsPerDay: { min: perDay.min ?? 0, max: perDay.max ?? 0 },
+            windows: wins.map(({ start, end }) => ({ start, end })),
+            minGapMinutes: gap ?? 0,
+            ...common,
+          }
+        : {
+            type,
+            slots: rows.map((r) => ({
+              timeOfDay: r.timeOfDay,
+              weekdays: [...r.weekdays].sort((a, b) => a - b),
+            })),
+            ...common,
+          }
   const parsed = scheduleRuleSchema.safeParse(draft)
   const valid =
     parsed.success &&
-    (type === 'interval' || rows.every((r) => r.weekdays.length > 0))
+    (type !== 'fixed_slots' || rows.every((r) => r.weekdays.length > 0))
   const disabled = !valid || saving
 
   let sourceText: ReactNode = null
@@ -297,6 +489,7 @@ export function RulePanel({
           options={[
             { value: 'interval', label: 'Khoảng nghỉ' },
             { value: 'fixed_slots', label: 'Khung giờ cố định' },
+            { value: 'natural', label: 'Tự nhiên' },
           ]}
         />
       </div>
@@ -345,8 +538,23 @@ export function RulePanel({
             Từ {MIN_INTERVAL} phút đến {formatMinutes(MAX_INTERVAL)}.
           </span>
         </div>
+      ) : type === 'natural' ? (
+        <NaturalFields
+          perDay={perDay}
+          setPerDay={setPerDay}
+          wins={wins}
+          setWins={setWins}
+          gap={gap}
+          setGap={setGap}
+        />
       ) : (
         <SlotRows rows={rows} setRows={setRows} />
+      )}
+      {previewPageId && (
+        <RulePreview
+          pageId={previewPageId}
+          rule={valid && parsed.success ? parsed.data : null}
+        />
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <SwitchRow
@@ -354,7 +562,9 @@ export function RulePanel({
           hint={
             type === 'interval'
               ? 'Khi tắt, nếu hàng đợi của trang trống, bài đầu sẽ chờ đủ khoảng nghỉ.'
-              : 'Khi tắt, bài đầu chờ đến khung giờ kế tiếp.'
+              : type === 'natural'
+                ? 'Khi tắt, bài đầu chờ đến giờ ngẫu nhiên trong khung kế tiếp.'
+                : 'Khi tắt, bài đầu chờ đến khung giờ kế tiếp.'
           }
           checked={first}
           onChange={setFirst}

@@ -10,6 +10,7 @@ import {
 import { CleanupSettings } from '../features/settings/ui/CleanupSettings'
 import { GeminiSettings } from '../features/settings/ui/GeminiSettings'
 import { MetaAppGuide } from '../features/settings/ui/MetaAppGuide'
+import { PacingSettings } from '../features/settings/ui/PacingSettings'
 import { PostingSettings } from '../features/settings/ui/PostingSettings'
 import { SettingsForm } from '../features/settings/ui/SettingsForm'
 import { TelegramSettings } from '../features/settings/ui/TelegramSettings'
@@ -171,6 +172,12 @@ function SettingsPage() {
                   note="Giờ đăng chỉnh ở Fanpage, giãn cách nhiều trang ở Soạn bài."
                 >
                   <PostingSettings settings={s} onSave={onSave} />
+                </SubSection>
+                <SubSection
+                  title="Lịch đăng tự nhiên"
+                  note="Giúp giờ đăng của các trang không đều tăm tắp và không dồn sát nhau."
+                >
+                  <PacingSettings settings={s} onSave={onSave} />
                 </SubSection>
                 <SubSection
                   title="Dọn file đã đăng"

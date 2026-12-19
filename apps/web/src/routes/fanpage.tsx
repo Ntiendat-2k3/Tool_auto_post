@@ -270,6 +270,7 @@ function FanpagePage() {
             value={eff.rule}
             saving={applyRule.isPending}
             source={single ? eff.source : undefined}
+            previewPageId={single ? focusPage.id : undefined}
             removing={removeRule.isPending}
             removeLabel={
               single

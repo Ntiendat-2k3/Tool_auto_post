@@ -36,6 +36,29 @@ export function removeOwnRule(type: 'page', id: string) {
   return http(`/api/rules/${type}/${enc(id)}`, { method: 'DELETE' })
 }
 
+/** Giờ đăng dự kiến 3 ngày tới nếu trang dùng `rule` (có thể chưa lưu). */
+export function previewRule(
+  pageId: string,
+  rule: ScheduleRule,
+): Promise<{ times: string[] }> {
+  return http('/api/rules/preview', {
+    method: 'POST',
+    json: { pageId, rule },
+    schema: z.object({ times: z.array(z.string()) }),
+  })
+}
+
+export function useRulePreview(
+  pageId: string | null,
+  rule: ScheduleRule | null,
+) {
+  return useQuery({
+    queryKey: ['rule-preview', pageId, rule],
+    queryFn: () => previewRule(pageId ?? '', rule as ScheduleRule),
+    enabled: pageId !== null && rule !== null,
+  })
+}
+
 export const effectiveRuleKey = (pageId: string) =>
   ['rules', 'effective', pageId] as const
 
