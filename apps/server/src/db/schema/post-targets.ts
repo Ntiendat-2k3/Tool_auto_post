@@ -8,6 +8,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { fbAccounts } from './fb-accounts'
 import { pages } from './pages'
 import { posts } from './posts'
 
@@ -41,6 +42,11 @@ export const postTargets = pgTable(
     note: text('note'),
     commentDueAt: timestamp('comment_due_at', { withTimezone: true }),
     publishedAt: timestamp('published_at', { withTimezone: true }),
+    /** Tài khoản có token đã đăng bài chính (hoặc đẩy lịch lên Facebook). */
+    publishedByAccountId: text('published_by_account_id').references(
+      () => fbAccounts.id,
+      { onDelete: 'set null' },
+    ),
     removedFromQueueAt: timestamp('removed_from_queue_at', {
       withTimezone: true,
     }),

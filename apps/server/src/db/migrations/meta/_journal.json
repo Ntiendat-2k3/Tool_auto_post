@@ -120,6 +120,13 @@
       "when": 1797684939033,
       "tag": "0016_bo_nhom_trang",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797690010254,
+      "tag": "0017_xoay_vong_admin",
+      "breakpoints": true
     }
   ]
 }

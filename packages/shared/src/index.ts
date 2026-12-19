@@ -1,3 +1,4 @@
+export * from './accounts/account.schema'
 export * from './alerts/alert.schema'
 export * from './health/health.schema'
 export * from './inbox/video.schema'
