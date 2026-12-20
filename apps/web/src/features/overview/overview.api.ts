@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { contentDto, overviewDto } from '@tap/shared'
 import { http } from '../../shared/lib/http'
 
@@ -8,6 +13,8 @@ export function useOverview(days: number) {
     queryFn: () => http(`/api/overview?days=${days}`, { schema: overviewDto }),
     // Số liệu Facebook chỉ đổi khi đồng bộ (3 giờ/lần): không cần tải lại dày.
     staleTime: 60_000,
+    // Đổi kỳ: giữ số cũ trên màn hình tới khi số mới về, không chớp trang.
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -41,5 +48,7 @@ export function useContent(
       ),
     enabled,
     staleTime: 60_000,
+    // Đổi kỳ: giữ số cũ trên màn hình tới khi số mới về, không chớp trang.
+    placeholderData: keepPreviousData,
   })
 }

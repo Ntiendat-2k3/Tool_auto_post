@@ -63,12 +63,18 @@ export function PageDetail({
   pageId,
   toolbar,
   onPeriod,
+  period: chosen,
+  pending = false,
 }: {
   data: OverviewDto
   pageId: string
   toolbar: React.ReactNode
   /** Đổi kỳ (1, 7, 14, 28, 30, 60 ngày). */
   onPeriod: (days: number) => void
+  /** Kỳ vừa chọn (số liệu của nó có thể đang tải). */
+  period?: number
+  /** Đang tải kỳ mới: vẫn hiện số kỳ cũ, làm mờ nhẹ, không chớp trang. */
+  pending?: boolean
 }) {
   const p = usePalette()
   const pg = data.pages.find((x) => x.id === pageId) ?? data.pages[0]
@@ -212,9 +218,23 @@ export function PageDetail({
         />
       </div>
 
-      <ViewsPanel pg={pg} days={days} period={data.days} onPeriod={onPeriod} />
-
-      <InsightCards pg={pg} posts={posts} />
+      <div
+        style={{
+          display: 'grid',
+          gap: 18,
+          opacity: pending ? 0.55 : 1,
+          transition: 'opacity 150ms',
+        }}
+        aria-busy={pending}
+      >
+        <ViewsPanel
+          pg={pg}
+          days={days}
+          period={chosen ?? data.days}
+          onPeriod={onPeriod}
+        />
+        <InsightCards pg={pg} posts={posts} />
+      </div>
 
       <Panel
         title={`Bài của trang · ${period}`}

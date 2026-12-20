@@ -100,6 +100,8 @@ function Overview() {
         data={data}
         pageId={trang}
         toolbar={syncButton}
+        period={days}
+        pending={overview.isPlaceholderData}
         onPeriod={(n) =>
           void navigate({
             search: (s) => ({ ...s, ky: n === 30 ? undefined : n }),
