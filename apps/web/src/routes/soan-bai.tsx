@@ -16,7 +16,6 @@ import { VideoAiBatch } from '../features/composer/ui/VideoAiBatch'
 import { usePages } from '../features/pages/use-pages'
 import { fetchPoolSummary, poolSummaryKey } from '../features/pools/pools.api'
 import { PoolDrawer } from '../features/pools/ui/PoolDrawer'
-import { SpacingInline } from '../features/settings/ui/InlineSettings'
 import { Accent, PageHeader } from '../shared/ui/atoms/design'
 
 export const Route = createFileRoute('/soan-bai')({
@@ -107,9 +106,6 @@ function ComposePage() {
         <ComposerForm
           pages={pages.data ?? []}
           poolSummaries={poolSummaries}
-          spacingControl={(onChanged) => (
-            <SpacingInline onChanged={onChanged} />
-          )}
           onUpload={uploadMedia}
           onPreview={previewPost}
           onConfirm={async (body) => {

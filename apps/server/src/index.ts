@@ -84,7 +84,6 @@ const postsService = createPostsService({
   pages,
   rules: rulesRepo,
   pools,
-  settings,
   pacing,
   enqueue,
 })

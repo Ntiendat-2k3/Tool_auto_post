@@ -323,7 +323,6 @@ async function startWithBackoff(): Promise<{
         pages: c.pages,
         rules: c.rulesRepo,
         pools: c.pools,
-        settings: c.settings,
         pacing: c.pacing,
         enqueue,
       })

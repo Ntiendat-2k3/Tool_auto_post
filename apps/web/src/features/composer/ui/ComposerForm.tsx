@@ -41,9 +41,9 @@ const MAX_PHOTOS = 10
 type ScheduleMode = 'now' | 'at' | 'slots'
 
 const SCHEDULE_HINT: Record<ScheduleMode, string> = {
-  now: 'Trang đầu đăng ngay, các trang sau giãn cách ngẫu nhiên.',
-  at: 'Bắt đầu từ giờ đã chọn, các trang sau giãn cách ngẫu nhiên.',
-  slots: 'Mỗi trang lấy khung trống sớm nhất theo khung giờ của trang đó.',
+  now: 'Đăng ngay lên trang đã chọn.',
+  at: 'Đăng vào giờ đã chọn.',
+  slots: 'Lấy khung trống sớm nhất theo khung giờ của trang.',
 }
 
 function Field({
@@ -77,14 +77,8 @@ export function ComposerForm({
   onConfirm,
   onUpload,
   poolSummaries = {},
-  spacingControl,
 }: {
   pages: PageDto[]
-  /**
-   * Ô chỉnh giãn cách giữa các trang (lưu vào cài đặt). `onChanged` xoá lịch
-   * xem trước cũ vì nó tính theo giãn cách trước đó.
-   */
-  spacingControl?: (onChanged: () => void) => ReactNode
   /** Kho hiệu lực theo từng trang (pageId ⇒ tóm tắt), để ghi chú "bốc từ kho". */
   poolSummaries?: PoolSummaries
   onPreview: (draft: PostDraft) => Promise<PlannedTarget[]>
@@ -152,7 +146,7 @@ export function ComposerForm({
   let draft: PostDraft | null = null
   let validationError: string | null = null
   if (pageIds.length === 0) {
-    validationError = 'Chọn ít nhất một trang'
+    validationError = 'Chọn trang để đăng'
   } else if (scheduleMode === 'at' && !at) {
     validationError = 'Chọn thời điểm đăng'
   } else if (media.some((m) => m.status === 'error')) {
@@ -315,7 +309,7 @@ export function ComposerForm({
           >
             <span>
               Spintax <code style={{ color: p.amber }}>{'{a|b}'}</code> · mỗi
-              trang một biến thể
+              lần tạo một biến thể
             </span>
             <button
               type="button"
@@ -402,16 +396,10 @@ export function ComposerForm({
                 return (
                   <Choice
                     key={pg.id}
-                    type="checkbox"
+                    type="radio"
                     name="pages"
                     checked={on}
-                    onChange={() =>
-                      edit(() =>
-                        setPageIds((cur) =>
-                          on ? cur.filter((x) => x !== pg.id) : [...cur, pg.id],
-                        ),
-                      )
-                    }
+                    onChange={() => edit(() => setPageIds([pg.id]))}
                     style={{
                       ...chip(on),
                       minHeight: 46,
@@ -466,11 +454,6 @@ export function ComposerForm({
           >
             {SCHEDULE_HINT[scheduleMode]}
           </p>
-          {spacingControl && scheduleMode !== 'slots' && pageIds.length > 1 && (
-            <div style={{ marginTop: 8 }}>
-              {spacingControl(() => edit(() => {}))}
-            </div>
-          )}
         </Field>
       </section>
 
@@ -513,7 +496,7 @@ export function ComposerForm({
             <SchedulePreviewTable targets={targets} pages={pages} />
           ) : (
             <p style={{ margin: '8px 0 0', color: p.muted, fontSize: 14 }}>
-              Bấm "Xem trước lịch" để xem giờ đăng và nội dung từng trang.
+              Bấm "Xem trước lịch" để xem giờ đăng và nội dung bài.
             </p>
           )}
           {validationError && !targets && (
@@ -529,9 +512,7 @@ export function ComposerForm({
               onClick={confirm}
               style={bigButton(busy !== null)}
             >
-              {busy === 'confirm'
-                ? 'Đang tạo...'
-                : `Xác nhận ${targets.length} bài`}
+              {busy === 'confirm' ? 'Đang tạo...' : 'Xác nhận đăng'}
             </button>
           ) : (
             <button
@@ -543,16 +524,6 @@ export function ComposerForm({
               {busy === 'preview' ? 'Đang tính lịch...' : 'Xem trước lịch'}
             </button>
           )}
-          <p
-            style={{
-              margin: '10px 0 0',
-              fontSize: 12,
-              color: p.dim,
-              textAlign: 'center',
-            }}
-          >
-            Các trang cách nhau ngẫu nhiên vài phút
-          </p>
         </section>
       </aside>
     </div>

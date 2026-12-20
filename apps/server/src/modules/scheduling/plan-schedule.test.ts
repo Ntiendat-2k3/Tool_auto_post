@@ -3,7 +3,6 @@ import { NO_PACING } from './pacing'
 import { planSchedule, ScheduleError } from './plan-schedule'
 
 const base = {
-  spacing: { minMinutes: 3, maxMinutes: 8 },
   slotsByPage: {},
   busyByPage: {},
   rng: () => 0,
@@ -12,52 +11,17 @@ const iso = (rows: { scheduledAt: Date }[]) =>
   rows.map((r) => r.scheduledAt.toISOString())
 
 describe('planSchedule', () => {
-  it('now: cách nhau theo gap tối thiểu', () => {
+  it('now: đăng ngay lên trang đã chọn', () => {
     const now = new Date('2026-12-08T01:00:00Z')
-    const r = planSchedule({
-      ...base,
-      mode: 'now',
-      pageIds: ['a', 'b', 'c'],
-      now,
-    })
-    expect(r.map((x) => x.pageId)).toEqual(['a', 'b', 'c'])
-    expect(iso(r)).toEqual([
-      '2026-12-08T01:00:00.000Z',
-      '2026-12-08T01:03:00.000Z',
-      '2026-12-08T01:06:00.000Z',
-    ])
+    const r = planSchedule({ ...base, mode: 'now', pageIds: ['a'], now })
+    expect(r).toEqual([{ pageId: 'a', scheduledAt: now }])
   })
 
-  it('làm tròn gap: rng=0.5 => round(5.5)=6 phút', () => {
-    const now = new Date('2026-12-08T01:00:00Z')
-    const r = planSchedule({
-      ...base,
-      rng: () => 0.5,
-      mode: 'now',
-      pageIds: ['a', 'b', 'c'],
-      now,
-    })
-    expect(iso(r)).toEqual([
-      '2026-12-08T01:00:00.000Z',
-      '2026-12-08T01:06:00.000Z',
-      '2026-12-08T01:12:00.000Z',
-    ])
-  })
-
-  it('at: bắt đầu đúng tại at', () => {
+  it('at: đăng đúng tại at', () => {
     const now = new Date('2026-12-08T01:00:00Z')
     const at = new Date('2026-12-08T05:00:00Z')
-    const r = planSchedule({
-      ...base,
-      mode: 'at',
-      at,
-      pageIds: ['a', 'b'],
-      now,
-    })
-    expect(iso(r)).toEqual([
-      '2026-12-08T05:00:00.000Z',
-      '2026-12-08T05:03:00.000Z',
-    ])
+    const r = planSchedule({ ...base, mode: 'at', at, pageIds: ['a'], now })
+    expect(iso(r)).toEqual(['2026-12-08T05:00:00.000Z'])
   })
 
   it('at ở quá khứ => at_in_past', () => {

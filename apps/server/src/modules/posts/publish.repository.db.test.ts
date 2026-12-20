@@ -151,7 +151,6 @@ describe.skipIf(!up)('publish.repository (Postgres, luôn rollback)', () => {
         mode: 'rule',
         pageIds: [pageId],
         now: new Date('2030-01-01T00:00:00Z'),
-        spacing: { minMinutes: 0, maxMinutes: 0 },
         slotsByPage: {},
         rulesByPage: {
           [pageId]: {

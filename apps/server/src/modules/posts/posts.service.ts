@@ -23,7 +23,6 @@ import {
 } from '../pools/pools.service'
 import { loadPacing, type PacingSource } from '../scheduling/pacing'
 import { planSchedule, ScheduleError } from '../scheduling/plan-schedule'
-import type { SettingsService } from '../settings/settings.service'
 import type { PostsRepository } from './posts.repository'
 import { filterNonEmptyComments } from './sync-target-comments'
 
@@ -48,14 +47,13 @@ export function createPostsService(deps: {
     consume(itemIds: string[]): Promise<void>
   } & Partial<CommentResolverPools>
   resolvePageComments?: typeof resolvePageComments
-  settings: Pick<SettingsService, 'getSchedulingParams'>
   /** Giãn cách toàn hệ thống và độ lệch giờ; thiếu thì tắt. */
   pacing?: PacingSource
   enqueue: (targetId: string, at: Date) => Promise<void>
   now?: () => Date
   rng?: () => number
 }) {
-  const { posts, pages, rules, pools, settings, enqueue } = deps
+  const { posts, pages, rules, pools, enqueue } = deps
   const now = deps.now ?? (() => new Date())
   const rng = deps.rng ?? Math.random
 
@@ -149,7 +147,6 @@ export function createPostsService(deps: {
       ) {
         await checkMedia(draft)
       }
-      const params = await settings.getSchedulingParams()
       // Chế độ 'slots' của web = theo quy tắc hiệu lực của từng trang.
       const rulesByPage: Record<string, ScheduleRule> = {}
       if (draft.schedule.mode === 'slots') {
@@ -177,10 +174,6 @@ export function createPostsService(deps: {
               ? new Date(draft.schedule.at)
               : undefined,
           now: now(),
-          spacing: {
-            minMinutes: params.spacingMinMinutes,
-            maxMinutes: params.spacingMaxMinutes,
-          },
           slotsByPage: {},
           rulesByPage,
           lastByPage,

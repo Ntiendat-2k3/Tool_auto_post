@@ -253,7 +253,6 @@ function createTestHarness() {
       pages,
       rules: { getEffectiveRule: async () => null },
       pools: { peekMany: async () => ({}), consume: async () => {} },
-      settings,
       enqueue: unused,
     }),
     targets: targetsService,

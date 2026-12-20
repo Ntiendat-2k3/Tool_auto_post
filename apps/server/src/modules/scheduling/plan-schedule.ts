@@ -24,7 +24,6 @@ export interface PlanScheduleInput {
   pageIds: string[]
   at?: Date
   now: Date
-  spacing: { minMinutes: number; maxMinutes: number }
   slotsByPage: Record<string, { timeOfDay: string; weekdays: number[] }[]>
   rulesByPage?: Record<string, ScheduleRule>
   lastByPage?: Record<string, Date | null>
@@ -41,20 +40,13 @@ export interface PlannedPost {
 }
 
 const DEFAULT_TZ = 'Asia/Ho_Chi_Minh'
-const MINUTE_MS = 60_000
 
-function planSequential(input: PlanScheduleInput, start: Date): PlannedPost[] {
-  const { minMinutes, maxMinutes } = input.spacing
-  let t = start.getTime()
-  return input.pageIds.map((pageId, i) => {
-    if (i > 0) {
-      const gap = Math.round(
-        minMinutes + input.rng() * (maxMinutes - minMinutes),
-      )
-      t += gap * MINUTE_MS
-    }
-    return { pageId, scheduledAt: new Date(t) }
-  })
+/** Đăng ngay / giờ cụ thể: mỗi bài một trang nên đăng đúng mốc đó. */
+function planAt(input: PlanScheduleInput, start: Date): PlannedPost[] {
+  return input.pageIds.map((pageId) => ({
+    pageId,
+    scheduledAt: new Date(start),
+  }))
 }
 
 /** Mỗi trang gọi nextRuleSlot; bài trước của cùng trang làm mốc cho bài sau. */
@@ -106,13 +98,13 @@ export function planSchedule(input: PlanScheduleInput): PlannedPost[] {
   if (input.pageIds.length === 0) return []
   const tz = input.timeZone ?? DEFAULT_TZ
 
-  if (input.mode === 'now') return planSequential(input, input.now)
+  if (input.mode === 'now') return planAt(input, input.now)
 
   if (input.mode === 'at') {
     if (!input.at) throw new ScheduleError('at_required')
     if (input.at.getTime() < input.now.getTime())
       throw new ScheduleError('at_in_past')
-    return planSequential(input, input.at)
+    return planAt(input, input.at)
   }
 
   return planByRule(input, tz)

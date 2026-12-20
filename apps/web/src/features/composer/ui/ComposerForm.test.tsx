@@ -60,7 +60,7 @@ describe('ComposerForm', () => {
   it('chọn link mà trống URL thì Xem trước lịch bị disable và hiện lỗi', () => {
     setup()
     fireEvent.click(screen.getByRole('radio', { name: 'Link' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang A' }))
     const btn = screen.getByRole('button', { name: /Xem trước lịch/ })
     expect((btn as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('Bài link cần linkUrl')).toBeTruthy()
@@ -71,7 +71,7 @@ describe('ComposerForm', () => {
     fireEvent.change(screen.getByLabelText('Nội dung'), {
       target: { value: 'Xin chào' },
     })
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang A' }))
     fireEvent.click(screen.getByRole('button', { name: /Xem trước lịch/ }))
     await waitFor(() => expect(onPreview).toHaveBeenCalled())
     fireEvent.click(await screen.findByRole('button', { name: /Xác nhận/ }))
@@ -104,7 +104,7 @@ describe('ComposerForm', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang A' }))
     const btn = screen.getByRole('button', { name: /Xem trước lịch/ })
     expect((btn as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(/Khớp STT/i)).toBeTruthy()
@@ -131,7 +131,7 @@ describe('ComposerForm', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang A' }))
     const btn = screen.getByRole('button', { name: /Xem trước lịch/ })
     expect((btn as HTMLButtonElement).disabled).toBe(false)
     expect(screen.getByText(/Kho Random/)).toBeTruthy()
@@ -157,59 +157,11 @@ describe('ComposerForm', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang A' }))
     const btn = screen.getByRole('button', { name: /Xem trước lịch/ })
     expect((btn as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(/Tên tệp \+ Link chung 1 dòng/)).toBeTruthy()
     expect(screen.getByText(/Link Inline/)).toBeTruthy()
-  })
-
-  it('trộn trang random (không Link Pool) và trang filename_link (có Link Pool) không rò tên Link Pool sang dòng random', () => {
-    const mixedPages: PageDto[] = [
-      ...pages,
-      {
-        id: 'p2',
-        name: 'Trang B',
-        pictureUrl: null,
-        status: 'active',
-        publishMode: 'tool',
-        rule: null,
-      },
-    ]
-    render(
-      <ComposerForm
-        pages={mixedPages}
-        poolSummaries={{
-          p1: {
-            caption: { poolName: 'Kho Random', itemCount: 3 },
-            comment: null,
-            link: null,
-            contentMode: 'random',
-            linkedLinkPoolName: null,
-          },
-          p2: {
-            caption: null,
-            comment: null,
-            link: null,
-            contentMode: 'filename_link',
-            linkedLinkPoolName: 'Link Phim B',
-          },
-        }}
-        onPreview={vi.fn()}
-        onConfirm={vi.fn()}
-        onUpload={vi.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang B' }))
-
-    const randomLine = screen.getByText(/Để trống sẽ bốc từ kho "Kho Random"/)
-    expect(randomLine.textContent).not.toContain('Link Phim B')
-    expect(randomLine.textContent).not.toContain('kèm Link Pool')
-
-    const folderLine = screen.getByText(/Trang B: đang đặt chế độ/)
-    expect(folderLine.textContent).toContain('Link Phim B')
   })
 
   it('cho phép nhập nhiều tầng comment kèm upload ảnh và gửi comments + renderedComments preview', async () => {
@@ -268,7 +220,7 @@ describe('ComposerForm', () => {
       target: { value: 'Tầng 2' },
     })
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang A' }))
     fireEvent.click(screen.getByRole('button', { name: /Xem trước lịch/ }))
 
     await waitFor(() => expect(onPreview).toHaveBeenCalled())
@@ -346,16 +298,15 @@ describe('ComposerForm', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang A' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang B' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Trang C' }))
-
+    // Mỗi bài một trang: đổi trang thì ghi chú kho đổi theo trang đó.
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang A' }))
     expect(screen.getByText(/5 comment\/bài/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang B' }))
     expect(screen.getByText(/rải hết kho/)).toBeTruthy()
+    expect(screen.queryByText(/5 comment\/bài/)).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'Trang C' }))
     expect(
-      screen.getByText(
-        /Trang C: Ảnh: folder_named \(2 ảnh\) · Kho "Kho Ảnh Tên File"/,
-      ),
+      screen.getByText(/Ảnh: folder_named \(2 ảnh\) · Kho "Kho Ảnh Tên File"/),
     ).toBeTruthy()
     expect(
       screen.queryByText(/Để trống sẽ bốc từ kho.*Kho Ảnh Tên File/),

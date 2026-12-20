@@ -18,6 +18,15 @@ const base = {
 }
 
 describe('postDraftSchema', () => {
+  it('mỗi bài chỉ đăng lên một trang: 2 trang thì fail', () => {
+    expect(
+      postDraftSchema.safeParse({
+        ...base,
+        kind: 'text',
+        pageIds: ['p1', 'p2'],
+      }).success,
+    ).toBe(false)
+  })
   it('link thiếu linkUrl vẫn hợp lệ (lấy từ kho, service kiểm sau)', () => {
     expect(postDraftSchema.safeParse({ ...base, kind: 'link' }).success).toBe(
       true,

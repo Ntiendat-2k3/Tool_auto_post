@@ -233,7 +233,6 @@ export function createInboxService(deps: {
       mode: 'rule',
       pageIds: [pageId],
       now: from,
-      spacing: { minMinutes: 0, maxMinutes: 0 },
       slotsByPage: {},
       rulesByPage: { [pageId]: rule },
       lastByPage: { [pageId]: last },

@@ -33,7 +33,8 @@ export const postDraftSchema = z
     firstComment: z.string().nullable().optional(),
     comments: z.array(commentDraftItemSchema).max(20).optional(),
     mediaIds: z.array(z.string()),
-    pageIds: z.array(z.string()).min(1),
+    /** Mỗi trang một chủ đề riêng: mỗi bài chỉ đăng lên đúng một trang. */
+    pageIds: z.array(z.string()).length(1, 'Mỗi bài chỉ đăng lên một trang'),
     schedule: scheduleSchema,
   })
   .superRefine((p, ctx) => {

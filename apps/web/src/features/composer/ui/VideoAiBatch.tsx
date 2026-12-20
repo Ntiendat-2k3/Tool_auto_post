@@ -342,16 +342,11 @@ export function VideoAiBatch({
         {active.map((page) => (
           <label key={page.id}>
             <input
-              type="checkbox"
+              type="radio"
+              name="video-ai-page"
               checked={selected.includes(page.id)}
               disabled={busy}
-              onChange={(e) =>
-                setSelected(
-                  e.target.checked
-                    ? [...selected, page.id]
-                    : selected.filter((id) => id !== page.id),
-                )
-              }
+              onChange={() => setSelected([page.id])}
             />{' '}
             {page.name}
           </label>

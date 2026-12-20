@@ -97,16 +97,6 @@ function setup(
     },
     rules: { getEffectiveRule: async () => opts.rule ?? null },
     pools: { peekMany, peekFromPools, consume },
-    settings: {
-      getSchedulingParams: async () => ({
-        spacingMinMinutes: 10,
-        spacingMaxMinutes: 10,
-        missedGraceHours: 6,
-        missedPolicy: 'shift_next_slot' as const,
-        globalGapMinutes: 0,
-        jitterMinutes: 0,
-      }),
-    },
     enqueue,
     now: () => NOW,
     rng: () => 0,
@@ -133,19 +123,12 @@ async function status(p: Promise<unknown>) {
 }
 
 describe('posts.preview', () => {
-  it('2 trang: chọn biến thể và giãn cách đúng', async () => {
+  it('1 trang: xếp đúng giờ chọn, điền nội dung', async () => {
     const { svc } = setup()
-    const out = await svc.preview(draft)
-    expect(out).toEqual([
+    expect(await svc.preview({ ...draft, pageIds: ['p1'] })).toEqual([
       {
         pageId: 'p1',
         scheduledAt: '2026-12-08T10:00:00.000Z',
-        renderedContent: 'A',
-        renderedComment: null,
-      },
-      {
-        pageId: 'p2',
-        scheduledAt: '2026-12-08T10:10:00.000Z',
         renderedContent: 'A',
         renderedComment: null,
       },
@@ -775,16 +758,6 @@ describe('comment nhiều tầng & ảnh comment trong preview/create', () => {
       pages: { list: async () => [page('p1'), page('p2')] },
       rules: { getEffectiveRule: async () => null },
       pools: poolsSvc,
-      settings: {
-        getSchedulingParams: async () => ({
-          spacingMinMinutes: 10,
-          spacingMaxMinutes: 10,
-          missedGraceHours: 6,
-          missedPolicy: 'shift_next_slot' as const,
-          globalGapMinutes: 0,
-          jitterMinutes: 0,
-        }),
-      },
       enqueue: async () => {},
       now: () => NOW,
       rng: () => 0,

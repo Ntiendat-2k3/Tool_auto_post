@@ -352,7 +352,6 @@ export function createTargetsService(deps: {
           mode: 'rule',
           pageIds: [row.pageId],
           now: now(),
-          spacing: { minMinutes: 0, maxMinutes: 0 },
           slotsByPage: {},
           rulesByPage: { [row.pageId]: rule },
           lastByPage: { [row.pageId]: last },
