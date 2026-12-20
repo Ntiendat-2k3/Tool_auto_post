@@ -80,7 +80,7 @@ export function useInboxVideos(filters: VideoFilters, enabled = true) {
 export function useInboxActions() {
   const qc = useQueryClient()
   const refresh = () => qc.invalidateQueries({ queryKey: ['inbox'] })
-  // Caption mới có thể xếp lịch bài nháp nên làm mới cả Hàng đợi.
+  // Duyệt, bỏ duyệt hay caption mới đều đổi bài trong Hàng đợi.
   const refreshAll = () =>
     Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['targets'] })])
   const sync = useMutation({ mutationFn: syncInbox, onSuccess: refresh })
@@ -118,7 +118,25 @@ export function useInboxActions() {
       }),
     onSuccess: refreshAll,
   })
+  const approve = useMutation({
+    mutationFn: (id: string) =>
+      http(`/api/inbox/videos/${encodeURIComponent(id)}/approve`, {
+        method: 'POST',
+        schema: z.object({ scheduledAt: z.string() }),
+      }),
+    onSuccess: refreshAll,
+  })
+  const unapprove = useMutation({
+    mutationFn: (id: string) =>
+      http(`/api/inbox/videos/${encodeURIComponent(id)}/unapprove`, {
+        method: 'POST',
+        schema: z.object({ status: z.string() }),
+      }),
+    onSuccess: refreshAll,
+  })
   return {
+    approve,
+    unapprove,
     sync,
     open,
     changeDir,

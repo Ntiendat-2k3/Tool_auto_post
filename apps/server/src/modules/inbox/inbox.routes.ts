@@ -25,6 +25,12 @@ export function inboxRoutes(svc: InboxService) {
     .post('/videos/:id/regenerate-caption', async (c) =>
       c.json(await svc.regenerateCaption(parse(z.uuid(), c.req.param('id')))),
     )
+    .post('/videos/:id/approve', async (c) =>
+      c.json(await svc.approveVideo(parse(z.uuid(), c.req.param('id')))),
+    )
+    .post('/videos/:id/unapprove', async (c) =>
+      c.json(await svc.unapproveVideo(parse(z.uuid(), c.req.param('id')))),
+    )
     .post('/sync', async (c) => {
       await svc.syncFolders()
       return c.json({ ok: true })

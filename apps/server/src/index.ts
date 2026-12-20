@@ -18,6 +18,7 @@ import { createShutdown } from './lib/shutdown'
 import { createHealthService } from './modules/health/health.service'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
+import { readPageSkill } from './modules/inbox/page-skill'
 import { createVideoImportsRepository } from './modules/inbox/video-imports.repository'
 import { videoCaptioner } from './modules/inbox/video-library'
 import {
@@ -117,11 +118,12 @@ const app = createApp({
     imports: createVideoImportsRepository(db),
     listVideos: createVideoListRepository(db),
     removeVideos: (ids) => removeLibraryVideos(db, ids),
-    captionVideo: videoCaptioner(captionAi, mediaService),
+    captionVideo: videoCaptioner(captionAi, mediaService, async (pageId) =>
+      readPageSkill((await settings.get()).inboxDir, pageId),
+    ),
     targets: targetsService,
     settings,
     pages,
-    rules: rulesRepo,
     pools,
     linkFormat,
     posts: {
@@ -130,7 +132,6 @@ const app = createApp({
       sameVideoHistory: postsRepo.sameVideoHistory,
     },
     mediaDir,
-    pacing,
     recent: createInboxRecentStore(db),
   }),
   alerts,

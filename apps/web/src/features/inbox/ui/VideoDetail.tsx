@@ -88,7 +88,7 @@ function resultMessage(result: VideoCaptionResult) {
   if (result.note)
     return {
       type: 'warning' as const,
-      text: `Đã lưu caption, bài vẫn là nháp: ${result.note}`,
+      text: `Đã lưu caption. ${result.note}`,
     }
   return { type: 'success' as const, text: 'Đã lưu caption.' }
 }
@@ -223,8 +223,8 @@ export function VideoDetail({
             {reason}
             {captionDraft && (
               <strong style={{ display: 'block' }}>
-                Chưa có caption AI nên bài chỉ là nháp. Tạo lại hoặc sửa caption
-                để tự hẹn lịch.
+                Chưa có caption AI. Tạo lại hoặc sửa caption, rồi chọn Duyệt ở
+                cột Trạng thái để xếp lịch đăng.
               </strong>
             )}
           </div>

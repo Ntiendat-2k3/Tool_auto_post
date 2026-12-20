@@ -53,6 +53,7 @@ import {
 } from './modules/facebook/publishers'
 import { createInboxRecentStore } from './modules/inbox/inbox.repository'
 import { createInboxService } from './modules/inbox/inbox.service'
+import { readPageSkill } from './modules/inbox/page-skill'
 import { createVideoImportsRepository } from './modules/inbox/video-imports.repository'
 import { videoCaptioner } from './modules/inbox/video-library'
 import {
@@ -332,10 +333,11 @@ async function startWithBackoff(): Promise<{
           captionVideo: videoCaptioner(
             c.captionAi,
             createMediaService({ repo: c.mediaRepo, mediaDir: c.mediaDir }),
+            async (pageId) =>
+              readPageSkill((await c.settings.get()).inboxDir, pageId),
           ),
           settings: c.settings,
           pages: c.pages,
-          rules: c.rulesRepo,
           pools: c.pools,
           linkFormat: c.linkFormat,
           posts: {
@@ -344,7 +346,6 @@ async function startWithBackoff(): Promise<{
             sameVideoHistory: c.postsRepo.sameVideoHistory,
           },
           mediaDir: c.mediaDir,
-          pacing: c.pacing,
           recent: createInboxRecentStore(c.db),
           log,
         }),

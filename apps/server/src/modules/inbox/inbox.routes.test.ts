@@ -65,3 +65,21 @@ it.each(['page=0', 'page=1.2', 'page=x', 'group=ai', 'id=abc'])(
     expect(videos).not.toHaveBeenCalled()
   },
 )
+
+it('duyệt và bỏ duyệt caption của video', async () => {
+  const approveVideo = vi.fn(async () => ({
+    scheduledAt: '2026-12-20T01:30:00.000Z',
+  }))
+  const unapproveVideo = vi.fn(async () => ({ status: 'draft' }))
+  const app = new Hono()
+    .route('/api/inbox', inboxRoutes({ approveVideo, unapproveVideo } as never))
+    .onError(errorHandler)
+  const id = '7f9c2a4e-1b3d-4c5e-8f6a-0b1c2d3e4f5a'
+  const ok = await app.request(`/api/inbox/videos/${id}/approve`, {
+    method: 'POST',
+  })
+  expect(await ok.json()).toEqual({ scheduledAt: '2026-12-20T01:30:00.000Z' })
+  expect(approveVideo).toHaveBeenCalledWith(id)
+  await app.request(`/api/inbox/videos/${id}/unapprove`, { method: 'POST' })
+  expect(unapproveVideo).toHaveBeenCalledWith(id)
+})

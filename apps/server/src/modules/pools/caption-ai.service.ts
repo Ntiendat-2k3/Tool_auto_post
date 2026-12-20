@@ -171,7 +171,7 @@ export function createCaptionAiService({
   }
   return {
     async generateVideo(
-      input: VideoCaptionInput,
+      input: VideoCaptionInput & { pageGuide?: string },
       media: Pick<MediaService, 'openFile'>,
     ) {
       const credentials = await config()
@@ -188,6 +188,9 @@ export function createCaptionAiService({
               ? 'Thêm 3 đến 5 hashtag liên quan ở cuối.'
               : 'Không thêm hashtag.',
             input.prompt ? `Yêu cầu về cách viết: ${input.prompt}` : '',
+            input.pageGuide
+              ? `Hướng dẫn viết cho trang sẽ đăng video (chủ trang soạn; theo đúng giọng văn, độ dài và cách trình bày trong đó, nhưng vẫn bám sát nội dung video và không bịa):\n<<<\n${input.pageGuide}\n>>>`
+              : '',
           ].join('\n')
           const { texts } = await call(
             {

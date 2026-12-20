@@ -33,21 +33,26 @@ export function captionPrompt(avoid: string[]): string {
   )
 }
 
+/** `guideOf` trả skill.md của trang để Gemini viết đúng giọng trang đó. */
 export function videoCaptioner(
   ai: Pick<CaptionAiService, 'generateVideo'>,
   media: Pick<MediaService, 'openFile'>,
+  guideOf?: (pageId: string) => Promise<string | null>,
 ) {
-  return async (mediaId: string, avoid: string[] = []) =>
-    (
+  return async (mediaId: string, avoid: string[] = [], pageId?: string) => {
+    const pageGuide = pageId && guideOf ? await guideOf(pageId) : null
+    return (
       await ai.generateVideo(
         {
           mediaId,
           prompt: captionPrompt(avoid),
           generateHashtags: false,
+          ...(pageGuide ? { pageGuide } : {}),
         },
         media,
       )
     ).text
+  }
 }
 export type SavedCaption = {
   text: string

@@ -376,6 +376,11 @@ export function createTargetsService(deps: {
       return toDto(updated)
     },
 
+    /** Bỏ duyệt: bài đang chờ đăng về lại nháp; job đã hẹn tự bỏ qua vì chỉ nhận bài queued. */
+    async unschedule(id: string): Promise<TargetDto> {
+      return toDto(await write(id, ['queued'], { status: 'draft' }))
+    },
+
     async freshVariant(id: string): Promise<{
       renderedContent: string
       renderedComment: string | null

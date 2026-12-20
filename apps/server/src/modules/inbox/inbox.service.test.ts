@@ -17,6 +17,7 @@ import type {
   PoolDto,
   PoolKind,
   ScheduleRule,
+  VideoCard,
 } from '@tap/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -178,7 +179,6 @@ function setup(
       get: async () => ({ inboxDir: inbox }),
     },
     pages: { list: async () => [page] },
-    rules: { getEffectiveRule: async () => opts.rule ?? null },
     pools: {
       pick: pickFn,
       ...(opts.contentConfig
@@ -247,7 +247,7 @@ describe('inboxService.ingest', () => {
     const result = svc.ingest(file)
     try {
       await vi.waitFor(() =>
-        expect(captionVideo).toHaveBeenCalledWith('m1', []),
+        expect(captionVideo).toHaveBeenCalledWith('m1', [], '123'),
       )
       expect(items[0]?.stage).toBe('analyzing')
       expect(await readdir(join(inbox, 'Trang A_123'))).toEqual([])
@@ -279,15 +279,16 @@ describe('inboxService.ingest', () => {
     expect(new Set(items.map((item) => item.mediaId)).size).toBe(4)
     expect(await readdir(inbox)).not.toContain('_trung')
   })
-  it('tắt đăng ngay thì hẹn video đầu sau 120 phút với caption AI', async () => {
-    const { svc, create, drop } = setup({
-      rule: { ...RULE, intervalMinutes: 120, firstPostImmediately: false },
-    })
-    await svc.ingest(await drop('clip.mp4', 'data'))
+  it('caption AI vào nháp chờ duyệt, không tự hẹn lịch dù trang có quy tắc', async () => {
+    const captionVideo = vi.fn(async () => 'Caption video')
+    const { svc, create, drop } = setup({ rule: RULE, captionVideo })
+    const result = await svc.ingest(await drop('clip.mp4', 'data'))
     expect(create.mock.calls[0]?.[0].targets[0]).toMatchObject({
       renderedContent: 'Caption video',
-      scheduledAt: '2026-12-08T12:00:00.000Z',
     })
+    expect(create.mock.calls[0]?.[1]).toEqual({ draft: true })
+    expect(result).toContain('chờ duyệt')
+    expect(captionVideo).toHaveBeenCalledWith(expect.any(String), [], '123')
   })
   it('AI lỗi chỉ lưu tên file vào nháp kể cả khi bật đăng ngay, không lộ lỗi', async () => {
     const { svc, create, drop, items } = setup({
@@ -679,7 +680,6 @@ describe('inboxService content modes, sequential STT, link restore & comment pla
           },
         ],
       },
-      rules: { getEffectiveRule: async () => RULE },
       pools: poolsSvc,
       posts: {
         create: async (input) => {
@@ -797,7 +797,6 @@ function setupWithPoolsService(opts: {
         },
       ],
     },
-    rules: { getEffectiveRule: async () => RULE },
     pools: poolsSvc,
     posts: {
       create: async (input, createOpts) => {
@@ -1007,69 +1006,99 @@ describe('inboxService chống đăng trùng video', () => {
   })
 })
 
+function librarySetup(overrides: Partial<VideoCard> = {}) {
+  const update = vi.fn(async () => ({ status: overrides.status ?? 'draft' }))
+  const schedule = vi.fn(async () => ({
+    scheduledAt: '2026-12-20T01:30:00.000Z',
+  }))
+  const unschedule = vi.fn(async () => ({ status: 'draft' }))
+  const setCaption = vi.fn(async () => true)
+  const captionVideo = vi.fn(async () => 'Caption Gemini')
+  const video: VideoCard = {
+    id: 'v1',
+    mediaId: 'm1',
+    available: true,
+    filename: 'clip.mp4',
+    folder: 'Trang A',
+    pageId: '123',
+    pageName: 'Trang A',
+    caption: 'clip',
+    captionSource: 'filename',
+    reason: 'Gemini lỗi',
+    status: 'draft',
+    targetId: 't1',
+    renderedContent: 'clip\nhttps://x.test/a',
+    scheduledAt: null,
+    durationSec: 10,
+    createdAt: '2026-12-19T00:00:00.000Z',
+    ...overrides,
+  }
+  const svc = createInboxService({
+    imports: { setCaption } as unknown as VideoImportStore,
+    listVideos: async () => ({
+      items: [video],
+      total: 1,
+      pages: [],
+      counts: {
+        all: 1,
+        processing: 0,
+        needs_caption: 1,
+        draft: 0,
+        scheduled: 0,
+        published: 0,
+        failed: 0,
+      },
+    }),
+    targets: { update, schedule, unschedule },
+    captionVideo,
+    settings: { get: async () => ({ inboxDir: tmp }) },
+    pages: { list: async () => [] },
+    pools: { pick: async () => null },
+    posts: { create: vi.fn(), busyByPage: async () => ({}) },
+    mediaDir: tmp,
+    recent: { add: async () => {}, list: async () => [] },
+  })
+  return { svc, update, schedule, unschedule, setCaption, captionVideo }
+}
+
 describe('inboxService caption mới cho video trong kho', () => {
-  it('sửa caption thay vào bài nháp (giữ link) rồi tự xếp lịch', async () => {
-    const update = vi.fn(async () => ({ status: 'draft' }))
-    const schedule = vi.fn(async () => ({
-      scheduledAt: '2026-12-20T01:30:00.000Z',
-    }))
-    const setCaption = vi.fn(async () => true)
-    const video = {
-      id: 'v1',
-      mediaId: 'm1',
-      available: true,
-      filename: 'clip.mp4',
-      folder: 'Trang A',
-      pageId: '123',
-      pageName: 'Trang A',
-      caption: 'clip',
-      captionSource: 'filename',
-      reason: 'Gemini lỗi',
-      status: 'draft',
-      targetId: 't1',
-      renderedContent: 'clip\nhttps://x.test/a',
-      scheduledAt: null,
-      durationSec: 10,
-      createdAt: '2026-12-19T00:00:00.000Z',
-    } as const
-    const svc = createInboxService({
-      imports: { setCaption } as unknown as VideoImportStore,
-      listVideos: async () => ({
-        items: [video],
-        total: 1,
-        pages: [],
-        counts: {
-          all: 1,
-          processing: 0,
-          needs_caption: 1,
-          draft: 0,
-          scheduled: 0,
-          published: 0,
-          failed: 0,
-        },
-      }),
-      targets: { update, schedule },
-      captionVideo: async () => 'Caption Gemini',
-      settings: { get: async () => ({ inboxDir: tmp }) },
-      pages: { list: async () => [] },
-      rules: { getEffectiveRule: async () => null },
-      pools: { pick: async () => null },
-      posts: { create: vi.fn(), busyByPage: async () => ({}) },
-      mediaDir: tmp,
-      recent: { add: async () => {}, list: async () => [] },
-    })
-
+  it('sửa caption thay vào bài nháp (giữ link), không tự xếp lịch', async () => {
+    const { svc, update, schedule, setCaption } = librarySetup()
     const result = await svc.updateCaption('v1', 'Caption mới')
-
     expect(setCaption).toHaveBeenCalledWith('v1', 'Caption mới', 'manual')
     expect(update).toHaveBeenCalledWith('t1', {
       renderedContent: 'Caption mới\nhttps://x.test/a',
     })
-    expect(schedule).toHaveBeenCalledWith('t1')
+    expect(schedule).not.toHaveBeenCalled()
     expect(result).toEqual({
       caption: 'Caption mới',
-      scheduledAt: '2026-12-20T01:30:00.000Z',
+      scheduledAt: null,
       note: null,
     })
+  })
+
+  it('AI viết lại caption của bài đã duyệt thì bài về nháp chờ duyệt lại', async () => {
+    const { svc, unschedule, captionVideo } = librarySetup({
+      status: 'queued',
+      captionSource: 'gemini',
+    })
+    await svc.regenerateCaption('v1')
+    expect(captionVideo).toHaveBeenCalledWith('m1', [], '123')
+    expect(unschedule).toHaveBeenCalledWith('t1')
+  })
+})
+
+describe('inboxService duyệt caption', () => {
+  it('duyệt bài nháp có caption thì xếp lịch theo quy tắc trang', async () => {
+    const { svc, schedule } = librarySetup({ captionSource: 'gemini' })
+    const result = await svc.approveVideo('v1')
+    expect(schedule).toHaveBeenCalledWith('t1')
+    expect(result).toEqual({ scheduledAt: '2026-12-20T01:30:00.000Z' })
+  })
+
+  it('bỏ duyệt bài đang chờ đăng thì về nháp', async () => {
+    const { svc, unschedule } = librarySetup({ status: 'queued' })
+    await svc.unapproveVideo('v1')
+    expect(unschedule).toHaveBeenCalledWith('t1')
   })
 })

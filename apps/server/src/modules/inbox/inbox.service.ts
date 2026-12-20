@@ -29,7 +29,6 @@ import {
   type PoolDto,
   type PoolKind,
   renderSpintax,
-  type ScheduleRule,
   type SettingsResponse,
   type VideoCaptionResult,
   type VideoFilters,
@@ -47,8 +46,6 @@ import {
 } from '../pools/comment-resolver'
 import type { EffectiveContentConfig } from '../pools/pools.repository'
 import { hasUnescapedLinkPlaceholder } from '../pools/pools.service'
-import { loadPacing, type PacingSource } from '../scheduling/pacing'
-import { planSchedule } from '../scheduling/plan-schedule'
 import { classifyFile, type InboxKind, mimeFromPath } from './classify-file'
 import { distribute } from './distribute'
 import {
@@ -121,21 +118,28 @@ export function createInboxService(deps: {
   removeVideos?: (
     ids: string[],
   ) => Promise<{ removed: number; skipped: number }>
-  /** `avoid` = caption đã viết cho các lần nhập trước của cùng video. */
-  captionVideo: (mediaId: string, avoid?: string[]) => Promise<string>
-  /** Sửa nội dung và xếp lịch bài nháp khi video có caption mới. */
+  /**
+   * `avoid` = caption đã viết cho các lần nhập trước của cùng video;
+   * `pageId` để Gemini đọc skill.md của trang nhận.
+   */
+  captionVideo: (
+    mediaId: string,
+    avoid?: string[],
+    pageId?: string,
+  ) => Promise<string>
+  /** Sửa nội dung bài nháp; duyệt thì xếp lịch, bỏ duyệt thì về nháp. */
   targets?: {
     update(
       id: string,
       patch: { renderedContent: string },
     ): Promise<{ status: string }>
     schedule(id: string): Promise<{ scheduledAt: string }>
+    unschedule(id: string): Promise<{ status: string }>
   }
   settings: {
     get(): Promise<Pick<SettingsResponse, 'inboxDir'>>
   }
   pages: { list(): Promise<PageDto[]> }
-  rules: { getEffectiveRule(pageId: string): Promise<ScheduleRule | null> }
   pools: {
     pick(
       pageId: string,
@@ -164,8 +168,6 @@ export function createInboxService(deps: {
   openFolder?: (dir: string) => void | Promise<void>
   now?: () => Date
   rng?: () => number
-  /** Giãn cách toàn hệ thống và độ lệch giờ; thiếu thì tắt. */
-  pacing?: PacingSource
   /** Nơi lưu kết quả gần đây, dùng chung giữa worker và API. */
   recent: InboxRecentStore
   log?: (msg: string) => void
@@ -219,28 +221,6 @@ export function createInboxService(deps: {
       candidates.map((p) => ({ id: p.id, pending: busy[p.id]?.length ?? 0 })),
     )
     return Object.keys(chosen)[0] ?? null
-  }
-
-  async function plan(pageId: string): Promise<Date | null> {
-    const rule = await deps.rules.getEffectiveRule(pageId)
-    if (!rule) return null
-    const from = now()
-    const busy = (await deps.posts.busyByPage([pageId]))[pageId] ?? []
-    const last = busy.length
-      ? new Date(Math.max(...busy.map((d) => d.getTime())))
-      : null
-    const [planned] = planSchedule({
-      mode: 'rule',
-      pageIds: [pageId],
-      now: from,
-      slotsByPage: {},
-      rulesByPage: { [pageId]: rule },
-      lastByPage: { [pageId]: last },
-      busyByPage: { [pageId]: busy },
-      rng,
-      pacing: await loadPacing(deps.pacing, from),
-    })
-    return planned?.scheduledAt ?? null
   }
 
   /** Lịch sử đăng cùng video; thiếu dữ liệu thì coi như chưa đăng lần nào. */
@@ -420,7 +400,7 @@ export function createInboxService(deps: {
       } else {
         const avoid = (await deps.imports.previousCaptions?.(sha256, 3)) ?? []
         caption = await captionFor(mediaId, claim.filename, (mid) =>
-          deps.captionVideo(mid, avoid),
+          deps.captionVideo(mid, avoid, pageId ?? undefined),
         )
         await update({
           stage: 'ready',
@@ -519,8 +499,6 @@ export function createInboxService(deps: {
     const needsAiCaption = caption.source !== 'gemini'
     const history = await historyOf(sha256)
     const repeatOnPage = history.some((h) => h.pageId === pageId)
-    const scheduledAt =
-      needsAiCaption || repeatOnPage ? null : await plan(pageId)
     const linkRules = deps.linkFormat ? await deps.linkFormat.getRules() : []
     const baseCaption = caption.text
     const notes = [`caption: ${caption.source}`]
@@ -607,34 +585,32 @@ export function createInboxService(deps: {
     }
 
     await checkDestination()
-    const draft = scheduledAt === null
+    // Mọi video nhập vào đều là nháp; chỉ khi người dùng duyệt caption mới xếp lịch.
     await deps.posts.create(
       {
         kind,
         content,
         mediaIds: [mediaId],
         pageIds: [pageId],
-        schedule: draft ? { mode: 'now' } : { mode: 'slots' },
+        schedule: { mode: 'now' },
         sourceFilename,
         targets: [
           {
             pageId,
-            scheduledAt: (scheduledAt ?? now()).toISOString(),
+            scheduledAt: now().toISOString(),
             renderedContent: content,
             renderedComment: comment,
             ...(renderedComments.length > 0 ? { renderedComments } : {}),
           },
         ],
       },
-      draft ? { draft: true } : undefined,
+      { draft: true },
     )
     const baseResult = needsAiCaption
       ? 'đã nhập: bản nháp (chưa có caption AI)'
       : repeatOnPage
         ? 'đã nhập: bản nháp (video đã đăng ở trang này, không tự đăng lại)'
-        : draft
-          ? 'đã nhập: bản nháp (trang chưa có quy tắc)'
-          : 'đã nhập: đã hẹn lịch'
+        : 'đã nhập: bản nháp chờ duyệt caption'
     return await record(
       filePath,
       notes.length > 0 ? `${baseResult} (${notes.join('; ')})` : baseResult,
@@ -699,16 +675,23 @@ export function createInboxService(deps: {
     const { status } = await deps.targets.update(video.targetId, {
       renderedContent: content,
     })
-    if (status !== 'draft')
-      return { caption: text, scheduledAt: null, note: null }
-    try {
-      const { scheduledAt } = await deps.targets.schedule(video.targetId)
-      return { caption: text, scheduledAt, note: null }
-    } catch (e) {
-      if (e instanceof HttpError && e.status === 400)
-        return { caption: text, scheduledAt: null, note: e.message }
-      throw e
+    // Caption AI mới chưa ai đọc: bài đã duyệt phải chờ duyệt lại.
+    if (source === 'gemini' && status === 'queued') {
+      await deps.targets.unschedule(video.targetId)
+      return {
+        caption: text,
+        scheduledAt: null,
+        note: 'Caption mới do AI viết, bài về nháp chờ duyệt lại.',
+      }
     }
+    return { caption: text, scheduledAt: null, note: null }
+  }
+
+  async function videoTarget(id: string) {
+    const video = await findVideo(id)
+    if (!video.targetId || !deps.targets)
+      throw new HttpError(409, 'no_post', 'Video này chưa có bài để duyệt.')
+    return { video, targetId: video.targetId, targets: deps.targets }
   }
 
   async function findVideo(id: string) {
@@ -737,8 +720,27 @@ export function createInboxService(deps: {
           'video_missing',
           'File video đã được dọn, không gửi được cho Gemini.',
         )
-      const text = (await deps.captionVideo(video.mediaId)).trim()
+      const text = (
+        await deps.captionVideo(video.mediaId, [], video.pageId ?? undefined)
+      ).trim()
       return applyCaption(id, text, 'gemini')
+    },
+    /** Duyệt caption: chỉ bài đã duyệt mới được xếp lịch tự đăng. */
+    async approveVideo(id: string): Promise<{ scheduledAt: string }> {
+      const { video, targetId, targets } = await videoTarget(id)
+      if (!video.caption?.trim())
+        throw new HttpError(
+          409,
+          'no_caption',
+          'Video chưa có caption để duyệt.',
+        )
+      const { scheduledAt } = await targets.schedule(targetId)
+      return { scheduledAt }
+    },
+    async unapproveVideo(id: string): Promise<{ status: string }> {
+      const { targetId, targets } = await videoTarget(id)
+      const { status } = await targets.unschedule(targetId)
+      return { status }
     },
     async removeVideos(ids: string[]) {
       if (!deps.removeVideos) throw new Error('Kho video chưa được kết nối')

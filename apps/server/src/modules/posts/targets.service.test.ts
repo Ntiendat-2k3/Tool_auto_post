@@ -171,6 +171,16 @@ describe('targets.schedule', () => {
   })
 })
 
+describe('targets.unschedule', () => {
+  it('bỏ duyệt bài queued: về nháp; bài đang đăng thì 409', async () => {
+    const { svc, store } = setup([row('q', 'queued'), row('p', 'publishing')])
+    const out = await svc.unschedule('q')
+    expect(out.status).toBe('draft')
+    expect(store.get('q')?.status).toBe('draft')
+    expect(await code(svc.unschedule('p'))).toBe('409:conflict')
+  })
+})
+
 describe('targets.retry / cancel', () => {
   it('retry target failed: queued, attempts 0, errorMessage null, enqueue', async () => {
     const { svc, store, enqueue } = setup([row('a', 'failed')])

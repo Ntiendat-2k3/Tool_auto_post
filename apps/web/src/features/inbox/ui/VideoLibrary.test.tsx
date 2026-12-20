@@ -80,6 +80,10 @@ function mount(
           scheduledAt: '2026-12-20T01:00:00.000Z',
           note: null,
         })
+      if (pathname.endsWith('/approve'))
+        return Response.json({ scheduledAt: '2026-12-20T01:30:00.000Z' })
+      if (pathname.endsWith('/unapprove'))
+        return Response.json({ status: 'draft' })
       if (pathname === '/api/inbox/videos/remove')
         return Response.json({ removed: 1, skipped: 0 })
       if (pathname === '/api/inbox/videos')
@@ -108,6 +112,38 @@ afterEach(() => {
 })
 
 describe('Kho nội dung', () => {
+  it('cột trạng thái: chọn Duyệt cho video chờ duyệt thì gọi duyệt, không mở chi tiết', async () => {
+    mount(() => library([{ ...clip, status: 'draft', scheduledAt: null }]))
+    const select = await screen.findByRole('combobox', {
+      name: `Trạng thái duyệt ${clip.filename}`,
+    })
+    expect(screen.getByText('Chờ duyệt')).toBeTruthy()
+    fireEvent.mouseDown(select)
+    fireEvent.click(await screen.findByText('Duyệt'))
+    await vi.waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/inbox/videos/${clip.id}/approve`,
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('video đã duyệt có thể bỏ duyệt', async () => {
+    mount(() => library([clip]))
+    const select = await screen.findByRole('combobox', {
+      name: `Trạng thái duyệt ${clip.filename}`,
+    })
+    fireEvent.mouseDown(select)
+    fireEvent.click(await screen.findByText('Bỏ duyệt'))
+    await vi.waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/inbox/videos/${clip.id}/unapprove`,
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    )
+  })
+
   it('chọn video để xóa, không chọn video đang xử lý và chỉ gửi sau xác nhận', async () => {
     mount(() =>
       library([
@@ -169,7 +205,7 @@ describe('Kho nội dung', () => {
     expect(detail.getByText('Khám phá').tagName).toBe('STRONG')
   })
 
-  it('nêu rõ video chỉ lưu nháp khi AI lỗi', async () => {
+  it('AI lỗi thì nhắc sửa caption rồi duyệt', async () => {
     mount(() =>
       library([
         {
@@ -182,7 +218,7 @@ describe('Kho nội dung', () => {
     )
     fireEvent.click(await screen.findByText('Biển.mp4'))
     expect(
-      within(await screen.findByRole('dialog')).getByText(/bài chỉ là nháp/),
+      within(await screen.findByRole('dialog')).getByText(/Chưa có caption AI/),
     ).toBeTruthy()
   })
 

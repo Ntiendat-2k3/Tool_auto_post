@@ -26,6 +26,7 @@ import {
 import { RecipientPage } from '../../../shared/ui/atoms/RecipientPage'
 import { RemoveItemsModal } from '../../../shared/ui/molecules/RemoveItemsModal'
 import { useInbox, useInboxActions, useInboxVideos } from '../inbox.api'
+import { ApprovalSelect, canApprove } from './ApprovalSelect'
 import { LibrarySettings, type SettingsSection } from './LibrarySettings'
 import {
   canRegenerate,
@@ -41,7 +42,7 @@ import './video-library.css'
 const GROUP_LABEL: Record<VideoGroup, string> = {
   processing: 'Đang xử lý',
   needs_caption: 'Cần caption',
-  draft: 'Nháp / lưu kho',
+  draft: 'Chờ duyệt / lưu kho',
   scheduled: 'Chờ đăng',
   published: 'Đã đăng',
   failed: 'Lỗi',
@@ -240,7 +241,11 @@ function VideoTable({
                 <RecipientPage name={video.pageName} />
               </td>
               <td>
-                <VideoStatus status={video.status} />
+                {canApprove(video) ? (
+                  <ApprovalSelect video={video} />
+                ) : (
+                  <VideoStatus status={video.status} />
+                )}
                 {video.scheduledAt && (
                   <small>{formatVn(video.scheduledAt, 'DD/MM · HH:mm')}</small>
                 )}
