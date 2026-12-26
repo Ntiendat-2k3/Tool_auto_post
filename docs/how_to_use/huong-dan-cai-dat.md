@@ -65,6 +65,13 @@ Chạy kiểu này thì mở **http://127.0.0.1:5173**.
 
 ### 1.4. Chạy hằng ngày
 
+**Bấm đúp `chay-tool.bat`.** File này tự bật Docker, database và tool rồi mở trình duyệt. Tool đang chạy sẵn thì chỉ mở trình duyệt.
+
+- Giữ cửa sổ đen mở, đóng là tool ngừng đăng bài (trừ khi đã bật tự chạy).
+- Muốn mở từ Desktop: bấm chuột phải vào `chay-tool.bat` → **Send to → Desktop (create shortcut)**. Đừng kéo hẳn file ra Desktop.
+
+Các lệnh tương ứng cho người quen dùng terminal:
+
 - `pnpm start`: bản chạy thật. Giao diện mở ở **http://127.0.0.1:3000**.
 - `pnpm autostart:install`: tự chạy tool mỗi khi đăng nhập Windows. Script sẽ:
   - chờ Docker
@@ -277,7 +284,8 @@ Có sẵn giá trị mặc định, chỉ đổi khi cần:
 | Tổng quan toàn "—", ghi "Cần quyền read_insights" | Token thiếu `read_insights`, làm giống dòng trên |
 | Bài không đăng dù tới giờ | Worker không chạy. Xem lại mục 1.3, khởi động lại tool |
 | Lỗi "TOKEN_ENC_KEY phải là 32 byte…" khi khởi động | Chạy `pnpm run setup`. Nếu đã có khoá cũ thì chép lại khoá đã sao lưu vào `.env` |
-| Lỗi kết nối database | Bật Docker Desktop rồi chạy `pnpm db:up` |
+| Lỗi kết nối database | Bấm đúp `chay-tool.bat` |
+| Lỗi "ports are not available" khi bật database | Cổng database bị phần mềm khác dùng. Mở `.env`, đổi cổng ở **cả hai** dòng `DATABASE_URL` và `DB_PORT` sang số khác giống nhau (ví dụ 55433), rồi bấm đúp `chay-tool.bat` |
 | Video thả vào thư mục mà không được nhận | Kiểm tra đúng định dạng MP4/MOV ≤ 1 GB, đúng tên thư mục (mục 6), và worker đang chạy |
 
 Giải thích từng con số ở Tổng quan và bảng Nội dung: `docs/report/2026-12-19-so-lieu-noi-dung.md`.

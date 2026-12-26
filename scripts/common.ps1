@@ -1,4 +1,4 @@
-﻿# Phần dùng chung của cai-dat.ps1 và cap-nhat.ps1 (nạp bằng dấu chấm).
+﻿# Phần dùng chung của cai-dat.ps1, cap-nhat.ps1 và chay-tool.ps1 (nạp bằng dấu chấm).
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = Split-Path -Parent $PSScriptRoot
@@ -104,9 +104,7 @@ function Stop-App {
   Start-Sleep -Seconds 2
 }
 
-function Install-App {
-  Invoke-Step 'Cài thư viện' { pnpm install --frozen-lockfile }
-  Invoke-Step 'Kiểm tra file .env' { pnpm run setup }
+function Start-Database {
   Invoke-Step 'Bật database' { docker compose up -d db }
   $deadline = (Get-Date).AddMinutes(2)
   while (-not (Test-Native { docker compose exec -T db pg_isready -U postgres -d tool_auto_post })) {
@@ -114,6 +112,12 @@ function Install-App {
     Start-Sleep -Seconds 2
   }
   Invoke-Step 'Cập nhật bảng trong database' { pnpm --filter server db:migrate }
+}
+
+function Install-App {
+  Invoke-Step 'Cài thư viện' { pnpm install --frozen-lockfile }
+  Invoke-Step 'Kiểm tra file .env' { pnpm run setup }
+  Start-Database
 }
 
 # Đợi tool trả lời rồi mở trình duyệt.
@@ -132,11 +136,24 @@ $openWhenReady = {
   return $false
 }
 
-function Start-App {
+function Get-AppUrl {
   $port = '3000'
   $m = Select-String -Path (Join-Path $repo '.env') -Pattern '^PORT=(\d+)' | Select-Object -First 1
   if ($m) { $port = $m.Matches[0].Groups[1].Value }
-  $url = "http://127.0.0.1:$port"
+  return "http://127.0.0.1:$port"
+}
+
+function Test-AppRunning {
+  try {
+    $health = Invoke-RestMethod "$(Get-AppUrl)/api/health" -TimeoutSec 5
+    return ($health.api -eq 'ok')
+  } catch {
+    return $false
+  }
+}
+
+function Start-App {
+  $url = Get-AppUrl
 
   $task = Get-AppTask
   if ($task) {
