@@ -1,6 +1,6 @@
 # Hướng dẫn cài đặt và kết nối ứng dụng
 
-*Cập nhật 19/12/2026.*
+*Cập nhật 26/12/2026.*
 
 Tài liệu này hướng dẫn từ máy trắng tới lúc tool tự đăng bài.
 
@@ -22,11 +22,21 @@ Tài liệu này hướng dẫn từ máy trắng tới lúc tool tự đăng b�
 
 - **Node.js**: bản mới, khuyên dùng 22 LTS trở lên.
 - **pnpm 10**: cài bằng lệnh `npm i -g pnpm@10`.
+- **Git**: để tải tool và lấy bản mới.
 - **Docker Desktop**: để chạy database Postgres. Cần bật Docker trước khi chạy tool.
 
 ### 1.2. Chạy lần đầu
 
-Mở terminal ở thư mục `D:\Tool_auto_post` rồi chạy lần lượt:
+**Cách nhanh (mỗi người một bản trên máy mình):**
+
+1. Mở terminal ở nơi muốn đặt tool, chạy `git clone https://github.com/Ntiendat-2k3/Tool_auto_post.git`.
+2. Vào thư mục `Tool_auto_post`, bấm đúp **`cai-dat.bat`**. File này tự kiểm tra phần mềm, bật Docker, tạo `.env`, tạo database rồi mở tool ở **http://127.0.0.1:3000**.
+
+> ⚠️ Dùng `git clone`, **đừng chép thư mục tool từ máy khác**: trong đó có khoá mã hoá (`.env`) và dữ liệu (`data\`) của người kia.
+>
+> Đừng đổi tên thư mục tool sau khi cài: Docker đặt tên database theo tên thư mục, đổi tên là tool mở ra database trống (dữ liệu cũ vẫn còn, đổi lại tên cũ là thấy).
+
+**Cách thủ công (cho người sửa code):** mở terminal ở thư mục tool rồi chạy lần lượt:
 
 ```bash
 pnpm install                      # cài thư viện
@@ -36,7 +46,7 @@ pnpm --filter server db:migrate   # tạo các bảng trong database
 pnpm dev                          # chạy tool (bản phát triển)
 ```
 
-Sau đó mở **http://127.0.0.1:5173**.
+Chạy kiểu này thì mở **http://127.0.0.1:5173**.
 
 > ⚠️ **Sao lưu `TOKEN_ENC_KEY` trong file `.env`.**
 > Token Facebook, App Secret, token Telegram và key Gemini đều được mã hoá bằng khoá này.
@@ -64,7 +74,9 @@ Sau đó mở **http://127.0.0.1:5173**.
   - ghi log vào `data\logs\app-YYYY-MM-DD.log`
 - `pnpm autostart:remove`: tắt tự chạy.
 
-**Sau mỗi lần cập nhật code**, chạy lại `pnpm --filter server db:migrate`, rồi khởi động lại tool để cả worker nhận code mới.
+**Khi có bản mới**, bấm đúp **`cap-nhat.bat`**. File này lấy code mới, tắt tool đang chạy, cập nhật database rồi bật lại; dữ liệu và `.env` giữ nguyên. Nên chạy lúc không có bài sắp tới giờ đăng.
+
+Làm tay thì chạy `git pull`, `pnpm install`, `pnpm --filter server db:migrate`, rồi khởi động lại tool để cả worker nhận code mới.
 
 ---
 
